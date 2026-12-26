@@ -7,13 +7,18 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from taskdive.bus import InMemoryEventBus
 from taskdive.memory.store import AuditRunRecord, TaskDiveMemoryStore
+from taskdive.sandbox.exporter import (
+    SandboxTraceBundle,
+    TraceExporter,
+    decode_frame_b64,
+)
 
 ROOT = Path(__file__).resolve().parent
 PROTOTYPES_DIR = ROOT / "prototypes"
@@ -50,16 +55,25 @@ def _load_sample_runs() -> dict[str, Any]:
 def create_studio_app(
     memory_store: TaskDiveMemoryStore | None = None,
     bus: InMemoryEventBus | None = None,
+    traces_dir: Path | str | None = None,
 ) -> FastAPI:
     """Create the FastAPI Studio application wired to TaskDiveMemoryStore."""
     store = memory_store or TaskDiveMemoryStore(":memory:")
     event_bus = bus or InMemoryEventBus()
     templates = Jinja2Templates(directory=ROOT / "templates" / "preview")
     sample_runs = _load_sample_runs()
+    exporter = TraceExporter()
+    trace_cache: dict[str, SandboxTraceBundle] = {}
+    traces_root = Path(traces_dir) if traces_dir is not None else None
+    if traces_root is not None and traces_root.is_dir():
+        for p in sorted(traces_root.glob("*.json")):
+            bundle = exporter.load_bundle(p)
+            trace_cache[bundle.bundle_id] = bundle
 
     app = FastAPI(title="TaskDive Studio", openapi_url=None)
     app.state.memory_store = store
     app.state.event_bus = event_bus
+    app.state.trace_cache = trace_cache
 
     static_dir = ROOT / "static"
     if static_dir.is_dir():
@@ -204,6 +218,62 @@ def create_studio_app(
         request: Request, run: str | None = None, step: int | None = None
     ) -> Any:
         return _render_page(request, "audit", run_id=run, step=step)
+
+    @app.get("/sandbox")
+    def sandbox_page(
+        request: Request, run: str | None = None, step: int | None = None
+    ) -> Any:
+        return _render_page(request, "sandbox", run_id=run, step=step or 1)
+
+    @app.get("/api/sandbox/traces")
+    def api_list_sandbox_traces() -> dict[str, Any]:
+        items = [
+            {
+                "bundle_id": b.bundle_id,
+                "run_id": b.run_id,
+                "title": b.title,
+                "app_name": b.app_name,
+                "step_count": len(b.steps),
+                "zero_egress_verified": b.zero_egress_verified,
+                "roi_telemetry": b.roi_telemetry.model_dump(),
+            }
+            for b in trace_cache.values()
+        ]
+        return {"traces": items, "count": len(items)}
+
+    @app.post("/api/sandbox/traces", status_code=201)
+    def api_register_sandbox_trace(bundle: SandboxTraceBundle) -> dict[str, Any]:
+        trace_cache[bundle.bundle_id] = bundle
+        if traces_root is not None:
+            exporter.export_json(bundle, traces_root / f"{bundle.bundle_id}.json")
+        return {"bundle_id": bundle.bundle_id, "step_count": len(bundle.steps)}
+
+    @app.get("/api/sandbox/traces/{bundle_id}")
+    def api_get_sandbox_trace(bundle_id: str) -> dict[str, Any]:
+        bundle = trace_cache.get(bundle_id)
+        if bundle is None:
+            raise HTTPException(
+                status_code=404, detail=f"Unknown trace bundle '{bundle_id}'"
+            )
+        return bundle.model_dump()
+
+    @app.get("/api/sandbox/traces/{bundle_id}/steps/{step_index}/frame")
+    def api_get_sandbox_step_frame(bundle_id: str, step_index: int) -> Response:
+        bundle = trace_cache.get(bundle_id)
+        if bundle is None:
+            raise HTTPException(
+                status_code=404, detail=f"Unknown trace bundle '{bundle_id}'"
+            )
+        if not 1 <= step_index <= len(bundle.steps):
+            raise HTTPException(
+                status_code=404, detail=f"Unknown step_index {step_index}"
+            )
+        png_bytes = decode_frame_b64(bundle.steps[step_index - 1].masked_frame_b64)
+        if png_bytes is None:
+            raise HTTPException(
+                status_code=404, detail="No scrubbed frame recorded for this step"
+            )
+        return Response(content=png_bytes, media_type="image/png")
 
     return app
 
