@@ -150,9 +150,9 @@ flowchart LR
 - [x] Refine HUD status feedback for automatic blocker healing and deterministic recovery replays. [Recovery feedback](docs/native-hud.md#recovery-feedback)
 
 ### Mithun — Systems & Backend Engineer
-- [ ] Implement ROI-Scoped SSIM (`scikit-image`) + UIA Property Delta (`Name`, `Value`, `IsEnabled`, focus) state verification (`taskdive/agents/` / verifier).
-- [ ] Build the SQLite Audit Ledger & Episodic Visual Recovery Store (`taskdive/memory/`) caching `(app_signature, blocker_class) -> recovery_plan`.
-- [ ] Implement FastAPI backend routes (`/workflows`, `/audit`, telemetry JSON APIs) under `web/` and unit tests for SSIM tolerances and SQLite recovery hits.
+- [x] Implement ROI-Scoped SSIM (`scikit-image`) + UIA Property Delta (`Name`, `Value`, `IsEnabled`, focus) state verification (`taskdive/agents/` / verifier).
+- [x] Build the SQLite Audit Ledger & Episodic Visual Recovery Store (`taskdive/memory/`) caching `(app_signature, blocker_class) -> recovery_plan`.
+- [x] Implement FastAPI backend routes (`/workflows`, `/audit`, telemetry JSON APIs) under `web/` and unit tests for SSIM tolerances and SQLite recovery hits.
 
 ### Prithiv — UI Designer
 - [ ] Implement Audit Inspector UI filter bars, latency/egress telemetry summary cards, and expandable JSON/step detail drawers.
