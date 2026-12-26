@@ -1,0 +1,20 @@
+{% macro icon(name, alt="") -%}
+<img class="icon" src="/static/assets/icons/{{ name }}.svg" alt="{{ alt }}" width="18" height="18">
+{%- endmacro %}
+
+{% macro risk_badge(risk_tier, label=None) -%}
+{%- set defaults = {
+  "SAFE_READ": "Read only",
+  "REVERSIBLE_UI": "Reversible",
+  "EXTERNAL_COMMIT": "Approval required"
+} -%}
+<span class="badge" data-risk="{{ risk_tier }}">{{ label or defaults.get(risk_tier, risk_tier) }}</span>
+{%- endmacro %}
+
+{% macro state_badge(state, label=None) -%}
+<span class="badge" data-state="{{ state }}">{{ label or state }}</span>
+{%- endmacro %}
+
+{% macro egress_badge(text="0 KB Cloud Egress") -%}
+<span class="badge badge--egress-zero">{{ icon("egress-zero") }}{{ text }}</span>
+{%- endmacro %}
