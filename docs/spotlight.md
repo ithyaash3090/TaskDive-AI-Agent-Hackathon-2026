@@ -23,6 +23,12 @@ the OS or an input method reserves a shortcut. Tab and Enter retain normal butto
 The prototype advances manually so reviewers can inspect each transition. Confidence
 values are examples. CSS binds the outline to its target during resizing.
 
+## Approval Pill preview
+
+Start the [Studio preview](studio.md) and open [Approval Pill](http://127.0.0.1:8765/hud/approval)
+under Prototypes. Select a sample to inspect the shared risk badge, keycaps or edit
+validation. Use the Spotlight simulation to exercise the shortcuts and approval flow.
+
 ## Implementation handoff
 
 Phase 2 replaces the sample targets with UI Automation or cropped vision bounds and

@@ -128,7 +128,7 @@ flowchart LR
 - [x] Build the OS Kinematics Executor (`SendInput` / `PyAutoGUI`) with strictly keystroke-time token re-hydration from the in-memory vault plus unit tests.
 
 ### Prithiv — UI Designer
-- [ ] Style Approval Pill risk-tier visuals, keyboard shortcut keycaps (`Enter`, `Esc`, `E`), and inline edit validation indicators.
+- [x] Style Approval Pill risk-tier visuals, keyboard shortcut keycaps (`Enter`, `Esc`, `E`), and inline edit validation indicators. [Approval Pill preview](docs/spotlight.md#approval-pill-preview)
 - [ ] Build Workflow Studio (`/workflows`) interactive table rows, filter controls, and execution status panels.
 
 **Phase 3 Exit Gate:** Irreversible actions reliably pause at the Approval Pill, tokenized secrets re-hydrate only at keystroke execution, and Phase 3 clears `main` CI.

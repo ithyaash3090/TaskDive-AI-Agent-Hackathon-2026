@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .approval import MAX_PAYLOAD, edit_error
-from .styles import render_qss
+from .styles import RISK_BADGE_STYLES, render_qss
 
 
 class ApprovalPill(QFrame):
@@ -27,27 +27,62 @@ class ApprovalPill(QFrame):
         self.setAccessibleName("Review external action")
         self.setStyleSheet(
             render_qss("""
-            QLabel#operation { font-size: 18px; font-weight: 600; }
-            QLabel#warning { color: {{danger}}; }
+            QLabel#operation { font-size: 18px; font-weight: 600; color: {{ink}}; }
+            QLabel#riskBadge {
+                border-radius: 6px; padding: 3px 9px;
+                font-size: 12px; font-weight: 600;
+            }
+            QLabel#riskBadge[risk="SAFE_READ"] {
+                color: {{read}}; background: {{read-bg}};
+            }
+            QLabel#riskBadge[risk="REVERSIBLE_UI"] {
+                color: {{change}}; background: {{change-bg}};
+            }
+            QLabel#riskBadge[risk="EXTERNAL_COMMIT"] {
+                color: {{commit}}; background: {{commit-bg}};
+            }
+            QLabel#warning { color: {{danger}}; font-weight: 600; }
             QLabel#note { color: {{muted}}; font-size: 13px; }
             QLabel#drawer { color: {{accent}}; font-weight: 600; }
-            QLabel#shortcuts { color: {{muted}}; font-size: 12px; }
+            QLabel#shortcutHint { color: {{muted}}; font-size: 12px; }
+            QLabel#shortcutKey {
+                color: {{muted}}; background: {{surface}};
+                border: 1px solid {{line}}; border-bottom-width: 2px;
+                border-radius: 5px; padding: 1px 5px;
+                font-family: "Cascadia Mono", "Consolas", monospace;
+                font-size: 12px;
+            }
             QPlainTextEdit { background: {{canvas}}; border: 1px solid {{line}};
                 border-radius: 9px; padding: 9px; }
             QPlainTextEdit:focus { border: 2px solid {{accent}}; }
+            QPlainTextEdit[validationState="editing"] {
+                border: 2px solid {{accent}}; background: {{surface}};
+            }
+            QPlainTextEdit[validationState="valid"] {
+                border: 2px solid {{read}}; background: {{surface}};
+            }
+            QPlainTextEdit[validationState="invalid"] {
+                border: 2px solid {{danger}}; background: {{danger-bg}};
+            }
             QPushButton { min-height: 24px; }
             QPushButton#abort { color: {{danger}}; background: {{danger-bg}}; }
+            QPushButton#abort:hover { background: {{line}}; }
             QPushButton#primary[external="true"]:enabled { background: {{commit}}; color: white; }
             QPushButton#primary[external="true"]:hover:enabled { background: {{ink}}; }
+            QPushButton#primary:disabled { background: {{inset}}; color: {{muted}}; }
         """)
         )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
+        title_row = QHBoxLayout()
         self.title = QLabel(objectName="operation")
         self.title.setTextFormat(Qt.PlainText)
         self.title.setWordWrap(True)
-        layout.addWidget(self.title)
+        self.risk_badge = QLabel(objectName="riskBadge")
+        title_row.addWidget(self.title, 1)
+        title_row.addWidget(self.risk_badge)
+        layout.addLayout(title_row)
         heading = QHBoxLayout()
         self.drawer = QLabel("Edit masked message", objectName="drawer")
         self.counter = QLabel(objectName="note")
@@ -81,10 +116,22 @@ class ApprovalPill(QFrame):
         self.buttons.addWidget(self.edit)
         self.buttons.addWidget(self.accept)
         layout.addLayout(self.buttons)
-        self.shortcuts = QLabel(objectName="shortcuts")
-        self.shortcuts.setWordWrap(True)
-        layout.addWidget(self.shortcuts)
+        shortcuts = QHBoxLayout()
+        self.approve_key, self.approve_hint = self._add_shortcut(shortcuts, "Enter", "approves")
+        self._add_shortcut(shortcuts, "Esc", "aborts")
+        self.edit_key, self.edit_hint = self._add_shortcut(shortcuts, "E", "edits")
+        shortcuts.addStretch()
+        layout.addLayout(shortcuts)
         self.hide()
+
+    def _add_shortcut(self, row, key, hint):
+        pair = QHBoxLayout()
+        keycap = QLabel(key, objectName="shortcutKey")
+        caption = QLabel(hint, objectName="shortcutHint")
+        pair.addWidget(keycap)
+        pair.addWidget(caption)
+        row.addLayout(pair)
+        return keycap, caption
 
     def set_compact(self, compact):
         self.buttons.setDirection(
@@ -104,6 +151,12 @@ class ApprovalPill(QFrame):
             self.hide()
             return
         self.title.setText(f"{pending.action.capitalize()}  →  {pending.destination}")
+        tier = pending.step.risk_tier.value
+        badge_meta = RISK_BADGE_STYLES.get(tier, RISK_BADGE_STYLES["EXTERNAL_COMMIT"])
+        self.risk_badge.setText(badge_meta["label"])
+        self.risk_badge.setProperty("risk", tier)
+        self.risk_badge.style().unpolish(self.risk_badge)
+        self.risk_badge.style().polish(self.risk_badge)
         self.edit.setVisible(bool(pending.payload))
         self.render_payload()
         self.show()
@@ -116,16 +169,17 @@ class ApprovalPill(QFrame):
         self.note.setVisible(self.editing)
         self.body.setFixedHeight(128 if self.editing else 84)
         self.body.setReadOnly(not self.editing)
+        self.body.setProperty("validationState", "editing" if self.editing else "idle")
+        self.body.style().unpolish(self.body)
+        self.body.style().polish(self.body)
         self.body.setPlainText(self.review.payload or "No text payload")
         self.edit.setText("Discard edits" if self.editing else "Edit")
         self.accept.setText("Request review" if self.editing else "Approve")
-        if self.editing:
-            keys = "Ctrl+Enter requests review  ·  Esc aborts"
-        else:
-            keys = "Enter approves  ·  Esc aborts"
-            if self.review.payload:
-                keys += "  ·  E edits"
-        self.shortcuts.setText(keys)
+        self.approve_key.setText("Ctrl+Enter" if self.editing else "Enter")
+        self.approve_hint.setText("requests review" if self.editing else "approves")
+        show_edit_key = bool(self.review.payload) and not self.editing
+        self.edit_key.setVisible(show_edit_key)
+        self.edit_hint.setVisible(show_edit_key)
         self.accept.setProperty("external", not self.editing)
         self.accept.style().unpolish(self.accept)
         self.accept.style().polish(self.accept)
@@ -140,6 +194,15 @@ class ApprovalPill(QFrame):
         self.warning.setText(error)
         self.warning.setVisible(bool(error))
         self.note.setVisible(not error)
+        if error:
+            val_state = "invalid"
+        elif proposed != self.review.payload:
+            val_state = "valid"
+        else:
+            val_state = "editing"
+        self.body.setProperty("validationState", val_state)
+        self.body.style().unpolish(self.body)
+        self.body.style().polish(self.body)
         self.accept.setEnabled(not error and proposed != self.review.payload)
 
     def toggle_edit(self):

@@ -104,10 +104,14 @@ def test_compact_pill_keeps_controls_in_bounds(hud, qt):
     publish(hud, qt, step=step())
     pill = hud.pill
     assert hud.compact
-    assert "Enter approves" in pill.shortcuts.text()
+    keycaps = pill.findChildren(type(pill.approve_key), "shortcutKey")
+    assert {key.text() for key in keycaps if key.isVisible()} == {"Enter", "Esc", "E"}
+    assert pill.approve_hint.text() == "approves"
     pill.edit.click()
     qt.processEvents()
     assert pill.isVisible() and not pill.body.isReadOnly()
     assert pill.rect().contains(pill.accept.geometry())
     assert pill.rect().contains(pill.abort.geometry())
-    assert "Ctrl+Enter requests review" in pill.shortcuts.text()
+    assert {key.text() for key in keycaps if key.isVisible()} == {"Ctrl+Enter", "Esc"}
+    assert pill.approve_hint.text() == "requests review"
+    assert all(pill.rect().contains(key.geometry()) for key in keycaps if key.isVisible())

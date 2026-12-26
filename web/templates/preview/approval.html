@@ -1,0 +1,15 @@
+{% extends "preview/base.html" %}
+
+{% block assets %}
+<link rel="stylesheet" href="/static/css/approval-pill.css">
+{% endblock %}
+
+{% block content %}
+<p class="muted">Compare sample states below. Try the controls and shortcuts in the <a href="/hud">Spotlight simulation</a>.</p>
+<nav class="stack approval-preview-samples" aria-label="Approval Pill samples">
+  {% for key, example in samples.items() %}
+  <a class="btn" href="/hud/approval?sample={{ key }}"{% if key == sample %} aria-current="page"{% endif %}>{{ example[0] }}</a>
+  {% endfor %}
+</nav>
+{% include "partials/approval_pill.html" %}
+{% endblock %}

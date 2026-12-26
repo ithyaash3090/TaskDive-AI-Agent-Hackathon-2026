@@ -12,6 +12,7 @@ from fastapi.templating import Jinja2Templates
 from taskdive.hud.examples import SAMPLES as FRAME_SAMPLES
 
 from .audit_frames import compare_roi, png, sample_frame
+from .scaffolding import create_templates
 
 ROOT = Path(__file__).resolve().parent
 SAMPLES = ROOT / "prototypes"
@@ -28,6 +29,15 @@ RISKS = {
     "EXTERNAL_COMMIT": "Approval required",
 }
 templates = Jinja2Templates(directory=ROOT / "templates" / "preview")
+approval_templates = create_templates()
+APPROVAL_SAMPLES = {
+    "read": ("Read only", "Read invoice total", "SAFE_READ", None, "Invoice [INVOICE_ID_1]"),
+    "draft": ("Reversible", "Fill mail draft", "REVERSIBLE_UI", None, "Reminder for [INVOICE_ID_1]"),
+    "review": ("Approval required", "Send reminder", "EXTERNAL_COMMIT", None, "Reminder for [INVOICE_ID_1]"),
+    "editing": ("Editing", "Send reminder", "EXTERNAL_COMMIT", "editing", "Reminder for [INVOICE_ID_1]"),
+    "valid": ("Valid edit", "Send reminder", "EXTERNAL_COMMIT", "valid", "Updated reminder for [INVOICE_ID_1]"),
+    "invalid": ("Invalid edit", "Send reminder", "EXTERNAL_COMMIT", "invalid", "Updated reminder"),
+}
 app = FastAPI(openapi_url=None)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
@@ -55,6 +65,34 @@ def design():
 @app.get("/hud")
 def hud():
     return FileResponse(SAMPLES / "hud.html")
+
+
+@app.get("/hud/approval")
+def approval_pill(request: Request, sample: str = "review"):
+    if sample not in APPROVAL_SAMPLES:
+        raise HTTPException(404, "Unknown Approval Pill sample")
+    _, title, tier, validation, payload = APPROVAL_SAMPLES[sample]
+    return approval_templates.TemplateResponse(
+        request=request,
+        name="preview/approval.html",
+        context={
+            "page": "approval",
+            "page_title": "Approval Pill",
+            "pages": PAGES,
+            "key": "invoice",
+            "step": 1,
+            "samples": APPROVAL_SAMPLES,
+            "sample": sample,
+            "action_title": title,
+            "risk_tier": tier,
+            "consequence": "Mail → Send to [EMAIL_1]" if tier == "EXTERNAL_COMMIT" else "",
+            "editing": validation is not None,
+            "validation_state": validation,
+            "masked_payload": payload,
+            "sample_only": True,
+            "show_actions": tier == "EXTERNAL_COMMIT",
+        },
+    )
 
 
 @app.get("/audit/frame/{run}/{step}/{view}")

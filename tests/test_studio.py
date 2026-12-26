@@ -46,7 +46,7 @@ def test_layouts_and_assets_stay_local(page, studio, width):
             failures.append(response.url) if response.status >= 400 else None
         ),
     )
-    for path in ["/", "/audit", "/sandbox", "/design", "/hud", "/privacy"]:
+    for path in ["/", "/audit", "/sandbox", "/design", "/hud", "/hud/approval", "/privacy"]:
         response = page.goto(studio + path)
         assert response.ok
         assert "connect-src 'none'" in response.headers["content-security-policy"]
@@ -54,6 +54,40 @@ def test_layouts_and_assets_stay_local(page, studio, width):
         expect(page.locator("h1")).to_be_visible()
     assert all(url.startswith(studio + "/") for url in requests)
     assert not failures
+
+
+def test_approval_pill_sample_styles_and_validation(page, studio):
+    page.goto(studio + "/workflows")
+    page.get_by_role("link", name="Approval Pill").click()
+    samples = page.get_by_role("navigation", name="Approval Pill samples")
+    pill = page.get_by_role("region", name="Approval Pill")
+    for label, tier, color in [
+        ("Read only", "SAFE_READ", "rgb(8, 102, 80)"),
+        ("Reversible", "REVERSIBLE_UI", "rgb(45, 80, 172)"),
+        ("Approval required", "EXTERNAL_COMMIT", "rgb(148, 59, 11)"),
+    ]:
+        samples.get_by_role("link", name=label, exact=True).click()
+        expect(pill).to_have_attribute("data-risk-tier", tier)
+        expect(pill).to_have_css("border-top-color", color)
+        expect(pill.locator(".badge")).to_have_text(label)
+        if tier != "EXTERNAL_COMMIT":
+            expect(pill.locator(".approval-pill__actions")).to_have_count(0)
+    expect(pill.locator("kbd")).to_have_text(["Esc", "E", "Enter"])
+    expect(pill.locator("kbd").first).to_have_css("border-bottom-width", "2px")
+
+    for label, state, color in [
+        ("Editing", "editing", "rgb(66, 71, 218)"),
+        ("Invalid edit", "invalid", "rgb(176, 40, 67)"),
+        ("Valid edit", "valid", "rgb(8, 102, 80)"),
+    ]:
+        samples.get_by_role("link", name=label, exact=True).click()
+        field = pill.get_by_role("textbox", name="Edit masked payload")
+        expect(field).to_have_attribute("aria-invalid", str(state == "invalid").lower())
+        expect(field).to_have_css("border-top-color", color)
+        expect(pill.locator(f".validation-indicator--{state}")).to_be_visible()
+        expect(pill.locator(".approval-pill__actions")).to_have_attribute("inert", "")
+        disabled = pill.locator(".approval-pill__btn--approve").get_attribute("disabled")
+        assert (disabled is not None) == (state != "valid")
 
 
 def test_queue_selection_and_recovery_branch(page, studio):
