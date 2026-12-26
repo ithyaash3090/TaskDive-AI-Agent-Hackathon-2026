@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Design system · TaskDive</title>
+  <link rel="stylesheet" href="../static/design/specimen.css">
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="brand">TaskDive</div>
+      <span class="muted">Design system</span>
+      <span class="badge">Phase 1</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <h1>Interface foundations</h1>
+    <p class="muted">Shared styles for the desktop HUD and Workflow Studio</p>
+    <div class="grid">
+      <section class="stage" aria-label="Desktop preview">
+        <div class="hud">
+          <div class="brand">Spotlight</div>
+          <kbd>Ctrl + Space</kbd>
+          <h2>Match invoice totals to the ledger</h2>
+          <div class="pair">
+            <span class="badge" data-risk="SAFE_READ">Read only</span>
+            <span class="muted">Finding the amount field</span>
+          </div>
+        </div>
+        <small>HUD &nbsp; / &nbsp; 94% fill &nbsp; · &nbsp; 24 px blur</small>
+      </section>
+      <section class="panel risks">
+        <h2>Action risk</h2>
+        <div>
+          <span class="badge" data-risk="SAFE_READ">Read only</span>
+          <code>SAFE_READ</code>
+          <p>Inspect a field without changing the app.</p>
+        </div>
+        <div>
+          <span class="badge" data-risk="REVERSIBLE_UI">Reversible</span>
+          <code>REVERSIBLE_UI</code>
+          <p>Fill a draft that the operator can undo.</p>
+        </div>
+        <div>
+          <span class="badge" data-risk="EXTERNAL_COMMIT">Approval required</span>
+          <code>EXTERNAL_COMMIT</code>
+          <p>Pause before sending, submitting or deleting.</p>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Color roles</h2>
+        <div class="palette">
+          <div><i class="ink"></i>Ink</div>
+          <div><i class="muted-swatch"></i>Muted</div>
+          <div><i class="line"></i>Line</div>
+          <div><i class="canvas"></i>Canvas</div>
+          <div><i class="accent"></i>Action</div>
+          <div><i class="danger"></i>Error</div>
+        </div>
+      </section>
+      <section class="panel type">
+        <h2>Typography</h2>
+        <div class="pair"><strong>Workflow Studio</strong><code>26–32 / 650</code></div>
+        <div class="pair"><span>Review the next action</span><code>14 / 400</code></div>
+        <div class="pair"><code>[INVOICE_ID_1]</code><code>12 / Mono</code></div>
+      </section>
+      <section class="panel">
+        <h2>Elevation</h2>
+        <div class="levels">
+          <div>Panel</div><div>Popover</div><div>HUD</div>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Spacing and corners</h2>
+        <div class="scale"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <p>4 px grid &nbsp; · &nbsp; 8 px controls &nbsp; · &nbsp; 14 px panels &nbsp; · &nbsp; 20 px HUD</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

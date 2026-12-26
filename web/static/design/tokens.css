@@ -1,0 +1,54 @@
+/* TaskDive • shared desktop and browser roles. All text faces resolve locally. */
+:root {
+  color-scheme: light;
+  --canvas: #f6f7fa;
+  --surface: #ffffff;
+  --inset: #eff1f6;
+  --ink: #171d30;
+  --muted: #586278;
+  --line: #dde1ea;
+  --control: #798398;
+  --accent: #4247da;
+  --accent-hover: #3338b9;
+  --tint: #edeeff;
+  --read: #086650;
+  --read-bg: #dcf7ec;
+  --change: #2d50ac;
+  --change-bg: #e7efff;
+  --commit: #943b0b;
+  --commit-bg: #ffeed9;
+  --danger: #b02843;
+  --danger-bg: #ffedf0;
+
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --caption: 0.75rem;
+  --body: 0.875rem;
+  --lead: 1rem;
+  --heading: 1.125rem;
+  --title: clamp(1.625rem, 3vw, 2rem);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --r-control: 8px;
+  --r-panel: 14px;
+  --r-hud: 20px;
+  --elevation-1: 0 2px 4px #151a3605, 0 1px 2px #151a3605;
+  --elevation-2: 0 8px 30px #141d4314, 0 2px 6px #141d4310;
+  --elevation-3: 0 24px 60px #07114542, 0 4px 16px #07114524;
+  --hud-fill: rgb(255 255 255 / 94%);
+  --hud-blur: 24px;
+  --quick: 140ms;
+  --settle: 220ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --quick: 0ms; --settle: 0ms; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root { --hud-fill: var(--surface); --hud-blur: 0px; --line: var(--control); }
+}
