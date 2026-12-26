@@ -43,7 +43,7 @@ def _prewarm_ocr_before_qt() -> RapidOCRAdapter | None:
         return None
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, on_ready=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument(
@@ -184,8 +184,20 @@ def main(argv: list[str] | None = None) -> int:
             owned_runner.stop()
 
     app.aboutToQuit.connect(_cleanup)
+    if on_ready is not None:
+        on_ready(window)
     return app.exec_()
 
 
 if __name__ == "__main__":
+    # Also upgrade existing sign-in shortcuts when their checkout is updated.
+    if (
+        sys.platform == "win32"
+        and sys.argv[1:] in ([], ["--background"])
+        and MODEL.is_file()
+        and local_models_available()
+    ):
+        from scripts.spotlight_launcher import main as launch_tray
+
+        sys.exit(launch_tray([]))
     sys.exit(main())

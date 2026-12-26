@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import zipfile
 from dataclasses import dataclass
@@ -13,7 +14,8 @@ from pathlib import Path
 import numpy as np
 
 CORPUS = Path(__file__).with_name("desktop_intents.json")
-WEIGHTS = Path(__file__).resolve().parents[2] / ".taskdive/models/spotlight-intents.npz"
+STATE = Path(os.environ.get("TASKDIVE_STATE_DIR", Path(__file__).resolve().parents[2] / ".taskdive"))
+WEIGHTS = STATE / "models/spotlight-intents.npz"
 VERSION = b"spotlight-ridge-v1"
 
 

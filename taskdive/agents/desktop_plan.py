@@ -16,7 +16,7 @@ from taskdive.config import VLMConfig
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import LlamaServerClient, LlamaServerRunner
 
-STATE = Path(__file__).resolve().parents[2] / ".taskdive"
+STATE = Path(os.environ.get("TASKDIVE_STATE_DIR", Path(__file__).resolve().parents[2] / ".taskdive"))
 MODEL = STATE / "models/qwen2.5-3b-instruct-q4_k_m.gguf"
 NLP_CONFIG = VLMConfig(
     port=8081,

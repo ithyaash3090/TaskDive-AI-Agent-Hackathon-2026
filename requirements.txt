@@ -19,6 +19,7 @@ rapidfuzz>=3.9.0
 # Native OS UIA & input automation
 PyAutoGUI>=0.9.54
 uiautomation>=2.0.20; sys_platform == "win32"
+comtypes>=1.4; sys_platform == "win32"
 
 # Desktop HUD & overlays
 PyQt5==5.15.11

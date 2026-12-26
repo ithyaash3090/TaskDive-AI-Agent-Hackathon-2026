@@ -9,7 +9,7 @@
 
 ## Set up Spotlight on a Windows laptop
 
-**Use Windows x64 and 64-bit Python 3.12.** Allow internet access for the first setup. Each laptop downloads its own dependencies, CPU build of `llama-server`, and Qwen2.5-Instruct 3B model (about 2.1 GB). Command recognition runs on that laptop. You can use the 3B controller without a dedicated GPU or a cloud API key.
+**Use Windows x64 and 64-bit Python 3.12.** Allow internet access for the first setup. Each laptop downloads its own dependencies, CPU build of `llama-server`, Qwen2.5-Instruct 3B, Qwen3-VL 4B and the vision projector (about 5.1–5.4 GB of model files). Command recognition runs on that laptop. You can use the 3B controller without a dedicated GPU or a cloud API key.
 
 ### First run
 
@@ -21,7 +21,7 @@
    ```
 
 2. Double-click [**Setup-Spotlight.cmd**](Setup-Spotlight.cmd) in the project folder or run `.\Setup-Spotlight.cmd` in PowerShell. If an older copy is running, first right-click its tray icon and choose **Quit TaskDive**.
-3. Leave the console open until you see **four PASS lines** and **Spotlight is ready**. Setup creates `.venv`, checks the model download, trains the small English intent classifier and tests command recognition without touching your apps. It then starts Spotlight in the system tray.
+3. Leave the console open until you see **four PASS lines** and **Spotlight is ready**. Setup creates `.venv`, checks the model download, trains the small English intent classifier and tests command recognition without touching your apps. It starts **Hybrid AI** in the system tray and adds **Ctrl+Space** at Windows sign-in for this user. Pass `--no-startup` to skip both.
 4. Press **Ctrl+Space**, release the keys, type `Could you pull up Notepad for me?` and press **Enter**. Notepad should open or come to the front. Try `Open Calculator and calculate 6 times 7` to check that the controller can click the buttons and verify **42**.
 
 Spotlight performs real actions. Leave the target visible while it works. **Esc** interrupts subsequent actions. In tray mode, **×** hides the bar and **Ctrl+Space** brings it back. See [supported requests and limits](docs/native-hud.md#live-desktop-control).
@@ -37,7 +37,7 @@ Open PowerShell in the project folder. Choose one launch option.
 | Start now and at Windows sign-in | `.\scripts\spotlight.ps1 -Install` |
 | Disable sign-in launch | `.\scripts\spotlight.ps1 -Remove` |
 
-The 3B server starts automatically on `127.0.0.1:8081`. Tray mode can also use the optional 4B vision agent on port 8080 if available. **Use `--desktop` for the same 3B-only behavior across laptops.** The separate `--live` option selects the 4B agent. [Full model setup](SETUP.md) covers both.
+The default tray launcher checks GitHub at launch and every five minutes. After a successful main build, it switches to the new hybrid controller once the bar is hidden and idle. Commands and screen data stay local. See [updates, offline mode and installation on existing laptops](SETUP.md#automatic-updates).
 
 ### If commands aren't recognized
 
@@ -51,7 +51,7 @@ Quit the tray app and run the local checks from the project folder.
 - **All checks pass but the shortcut fails** — Start the window with `--desktop --no-hotkey` if another app uses Ctrl+Space.
 - **The app opens but an action fails** — Try one action at a time. Check that the target is installed, visible and running at the same Windows privilege level as Spotlight. Menu labels currently use English.
 
-For more diagnostics, see the [laptop checklist](SETUP.md#spotlight-on-another-windows-laptop). To update a Git checkout, quit TaskDive, run `git pull --ff-only` on `main` and rerun setup.
+For more diagnostics, see the [laptop checklist](SETUP.md#spotlight-on-another-windows-laptop). The launcher updates its own runtime cache and leaves your Git checkout alone.
 
 ## Approval demo
 

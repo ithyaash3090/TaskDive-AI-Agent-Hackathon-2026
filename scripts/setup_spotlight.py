@@ -111,6 +111,10 @@ def run(check_only: bool) -> None:
     else:
         setup.download_nlp_model()
         IntentModel.train(CORPUS.read_bytes()).save(WEIGHTS)
+    print("Verifying Qwen3-VL-4B and the vision projector.")
+    setup.download_qwen_vl_models(
+        setup.detect_host_profile().recommended_mmproj, check_only=check_only
+    )
     print(f"Loaded {len(load_intents().labels)} intent classes.")
     check_planner()
     check_desktop()
@@ -119,6 +123,7 @@ def run(check_only: bool) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-startup", action="store_true", help="Skip tray launch and sign-in registration")
     parser.add_argument(
         "--check", action="store_true", help="Only verify an existing installation"
     )
@@ -145,6 +150,8 @@ def main() -> int:
     if not args.check:
         setup.install_python_requirements()
     run(args.check)
+    if not args.check and not args.no_startup:
+        setup.install_spotlight()
     return 0
 
 

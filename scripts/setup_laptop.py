@@ -29,6 +29,11 @@ MMPROJ_FILENAMES = {
     "q8": "mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf",
     "f16": "mmproj-Qwen3VL-4B-Instruct-F16.gguf",
 }
+VISION_SHA256 = {
+    MODEL_FILENAME: "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a",
+    MMPROJ_FILENAMES["q8"]: "30ba2c7dd3127a4561b6cba9d13d0f711c91bdb38742e2f56d73c8cb596bd06d",
+    MMPROJ_FILENAMES["f16"]: "256f3a43bd4205ffef48d6b92715e1e70b5b0e9aef06522584967513a9985331",
+}
 LLAMA_RELEASES_API = (
     "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=3"
 )
@@ -214,30 +219,33 @@ def install_llama_server(backend: str) -> Path:
     return binary
 
 
-def download_qwen_vl_models(mmproj_tier: str) -> tuple[Path, Path]:
-    """Download quantized Qwen3-VL-4B-Instruct and mmproj GGUF files locally."""
-    from huggingface_hub import hf_hub_download
+def download_qwen_vl_models(mmproj_tier: str, *, check_only=False) -> tuple[Path, Path]:
+    """Reuse verified local vision weights without requiring a network connection."""
+    paths = MODELS_DIR / MODEL_FILENAME, MODELS_DIR / MMPROJ_FILENAMES[mmproj_tier]
+    for path in paths:
+        if not path.exists() and not check_only:
+            from huggingface_hub import hf_hub_download
 
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    mmproj_file = MMPROJ_FILENAMES[mmproj_tier]
+            print(f"Downloading {path.name} from {HF_MODEL_REPO}...")
+            hf_hub_download(repo_id=HF_MODEL_REPO, filename=path.name,
+                            local_dir=str(MODELS_DIR))
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != VISION_SHA256[path.name]:
+                raise RuntimeError(f"Unexpected SHA-256 for {path.name}. Check the download.")
+    return paths
 
-    print(f"Downloading {MODEL_FILENAME} from {HF_MODEL_REPO}...")
-    llm_path = Path(
-        hf_hub_download(
-            repo_id=HF_MODEL_REPO,
-            filename=MODEL_FILENAME,
-            local_dir=str(MODELS_DIR),
-        )
-    )
-    print(f"Downloading {mmproj_file} from {HF_MODEL_REPO}...")
-    mmproj_path = Path(
-        hf_hub_download(
-            repo_id=HF_MODEL_REPO,
-            filename=mmproj_file,
-            local_dir=str(MODELS_DIR),
-        )
-    )
-    return llm_path, mmproj_path
+
+def install_spotlight():
+    """Register the same hybrid launcher for ZIP and Git installations."""
+    launcher = ROOT_DIR / "scripts/spotlight_launcher.py"
+    python = ROOT_DIR / ".venv/Scripts/python.exe"
+    if not python.is_file():
+        raise RuntimeError("Create .venv in the project folder or run Setup-Spotlight.cmd.")
+    subprocess.run([str(python), "-I", str(launcher), "--worker", "bundled", "--check"], check=True)
+    subprocess.run([str(python), "-I", str(launcher), "--install"], check=True)
+    subprocess.Popen([str(python.with_name("pythonw.exe")), "-I", str(launcher)],
+                     cwd=ROOT_DIR, creationflags=subprocess.CREATE_NO_WINDOW)
+    print("Hybrid Spotlight starts now and at sign-in. It checks GitHub main every 5 minutes.")
 
 
 def verify_nlp_model(path: Path) -> None:
@@ -360,6 +368,7 @@ def main() -> int:
         description="TaskDive cross-laptop dependency, llama-server, and model setup."
     )
     parser.add_argument("--all", action="store_true", help="Run full local setup")
+    parser.add_argument("--no-startup", action="store_true", help="Skip Spotlight launch and sign-in registration")
     parser.add_argument("--install-deps", action="store_true", help="Install pip deps")
     parser.add_argument("--dev", action="store_true", help="Include dev/CI deps")
     parser.add_argument(
@@ -418,7 +427,10 @@ def main() -> int:
     if args.all or args.download_nlp:
         download_nlp_model()
     if args.all or args.check:
-        return run_environment_check(profile)
+        result = run_environment_check(profile)
+        if not result and args.all and not args.no_startup and platform.system() == "Windows":
+            install_spotlight()
+        return result
     return 0
 
 

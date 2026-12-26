@@ -2,10 +2,7 @@
 
 ## Open Spotlight from any app
 
-After [setup](../SETUP.md), run `.\scripts\spotlight.ps1 -Install` in PowerShell
-from the repository root. This starts the Windows controller in the tray now
-and at sign-in using this checkout's `.venv`. For this session only, omit
-`-Install` or run `python -m taskdive.hud --background`.
+[Windows setup](../SETUP.md) enables the hybrid tray and Ctrl+Space at sign-in by default. The [updater](../SETUP.md#automatic-updates) checks for passing builds of `main` every five minutes and only switches when the command bar is hidden and idle. Run `.\scripts\spotlight.ps1` to start it again after quitting.
 
 Hold **Ctrl** and press **Space** once. Keeping the keys down opens the bar
 once. Release them to type, then press **Enter** to run a command. Press
@@ -26,11 +23,10 @@ Try `Can you pull up Notepad and jot down "Remember the meeting"?`,
 `make this window bigger` or `what's eight plus twelve?`.
 If the app asks for clarification, name the application and request one action.
 
-From the repository root on Windows, activate a Python 3.11+ environment. For a new installation, run the following commands. The [full setup](../SETUP.md) also includes the separate vision model.
+From the repository root on Windows, activate a Python 3.11+ environment. For a new installation, run the following commands. The [full setup](../SETUP.md) includes the vision model and starts the hybrid tray.
 
 ```powershell
-python scripts/setup_laptop.py --install-deps --install-llama --download-nlp
-python -m taskdive.hud
+.\Setup-Spotlight.cmd
 ```
 
 On Windows, the default launcher selects the local controller when Qwen 3B is

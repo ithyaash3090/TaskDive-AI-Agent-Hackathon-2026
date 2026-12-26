@@ -461,8 +461,11 @@ class LlamaServerRunner:
         env.pop("HTTPS_PROXY", None)
         self._process = subprocess.Popen(
             cmd,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
+            # A tray launch has no console or reader to drain a full log pipe.
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             text=True,
             env=env,
         )
