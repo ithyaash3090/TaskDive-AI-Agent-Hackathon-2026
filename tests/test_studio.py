@@ -71,6 +71,24 @@ def test_queue_selection_and_recovery_branch(page, studio):
     expect(page.locator(".sample-window:visible")).to_contain_text("Expenses")
 
 
+def test_audit_recovery_attempts_rejoin_the_timeline(page, studio):
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.goto(studio + "/audit?run=ledger&step=1")
+    page.get_by_role("link", name="Recovery branch FOCUS_LOSS").click()
+    branch = page.locator("#recovery-branch")
+    expect(branch.locator(".attempts li")).to_have_count(2)
+    expect(branch.locator(".attempts li").first).to_contain_text("Retry")
+    expect(branch.locator(".attempts li").last).to_contain_text("Verified")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    branch.get_by_role("link", name="Resume at step 3 · Compare amounts").click()
+    expect(page.locator("#step-title")).to_have_text("Compare amounts")
+    expect(page.locator("#step-detail .route")).to_have_text("Tier 2 · Vision crop")
+    expect(page.locator(".timeline [aria-current=step]")).to_contain_text(
+        "Compare amounts"
+    )
+    assert "step=3" in urlsplit(page.url).query
+
+
 def test_command_preset_opens_the_matching_hud(page, studio):
     page.goto(studio + "/workflows")
     page.get_by_label("Sample command").select_option("draft")

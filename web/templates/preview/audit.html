@@ -1,4 +1,10 @@
 {% extends "base.html" %}
+{% block assets %}
+<link rel="stylesheet" href="/static/audit.css">
+{% endblock %}
+{% macro route_badge(item) -%}
+<span class="route {{ item.route }}">{{ "Tier 1 · UIA" if item.route == "UIA" else "Tier 2 · Vision crop" }}</span>
+{%- endmacro %}
 {% block content %}
 <dl class="panel stats">
   <div><dt>Total step time</dt><dd>{{ total_ms }} ms</dd></div>
@@ -7,36 +13,68 @@
   <div><dt>Cloud egress</dt><dd>Unmeasured</dd></div>
 </dl>
 <div class="workspace audit">
-  <section class="panel">
-    <div class="section-head"><h2>Step timeline</h2><span class="muted caption">{{ run.id }}</span></div>
+  <section class="panel" aria-labelledby="timeline-title">
+    <div class="section-head"><h2 id="timeline-title">Step timeline</h2><span class="muted caption">{{ run.id }}</span></div>
     <ol class="timeline">
       {% for item in run.steps %}
       <li>
         <a class="run-row" href="/audit?run={{ key }}&amp;step={{ loop.index }}#step-detail"
            {% if step == loop.index %}aria-current="step"{% endif %}>
           <span class="index">{{ loop.index }}</span>
-          <div>
+          <div class="step-label">
             <h3>{{ item.name }}</h3>
-            <p class="muted caption">{{ item.app }}{% if item.blocker %} · Recovery{% endif %}</p>
+            <p class="muted caption">{{ item.app }}</p>
           </div>
-          <span class="route {{ item.route }}">{{ item.route }}</span>
+          {{ route_badge(item) }}
           <span class="mono">{{ item.ms }} ms</span>
         </a>
+        {% if item.blocker %}
+        <a class="branch-link" href="/audit?run={{ key }}&amp;step={{ loop.index }}#recovery-branch">
+          {{ icon("back") }}Recovery branch <code>{{ item.blocker }}</code>
+        </a>
+        {% endif %}
       </li>
       {% endfor %}
     </ol>
   </section>
-  <section class="panel run-card" id="step-detail">
+  <section class="panel run-card" id="step-detail" aria-labelledby="step-title">
     <p class="eyebrow">Step {{ step }} of {{ run.steps|length }}</p>
-    <h2>{{ current.name }}</h2>
+    <h2 id="step-title">{{ current.name }}</h2>
     {{ risk(current) }}
     <p class="detail">{{ current.detail }}</p>
     <dl class="facts">
-      <div><dt>Grounding</dt><dd>{{ "Tier 1 · UIA" if current.route == "UIA" else "Tier 2 · Vision crop" }}</dd></div>
+      <div><dt>Grounding</dt><dd>{{ route_badge(current) }}</dd></div>
       <div><dt>Target</dt><dd>{{ current.app }} / {{ current.field }}</dd></div>
       <div><dt>Visible value</dt><dd><code>{{ current.masked }}</code></dd></div>
       {% if current.blocker %}<div><dt>Recovered from</dt><dd><code>{{ current.blocker }}</code></dd></div>{% endif %}
     </dl>
+    {% if current.blocker %}
+    <section id="recovery-branch" aria-labelledby="recovery-title" tabindex="-1">
+      <h3 id="recovery-title">Recovery branch</h3>
+      {% if current.recovery %}
+      <ol class="attempts">
+        {% for attempt in current.recovery.attempts %}
+        <li>
+          <div class="stack">
+            <span class="eyebrow">Attempt {{ attempt.number }}</span>
+            <span class="outcome" data-outcome="{{ attempt.outcome }}">{{ attempt.outcome }}</span>
+          </div>
+          <h4>{{ attempt.action }}</h4>
+          <p class="muted caption">{{ attempt.source }} · {{ attempt.detail }}</p>
+        </li>
+        {% endfor %}
+      </ol>
+      {% if current.recovery.resume_step %}
+      {% set next_step = current.recovery.resume_step %}
+      <a class="resume-link" href="/audit?run={{ key }}&amp;step={{ next_step }}#step-detail">
+        {{ icon("chevron") }}Resume at step {{ next_step }} · {{ run.steps[next_step - 1].name }}
+      </a>
+      {% endif %}
+      {% else %}
+      <p class="muted caption">This trace includes only the blocker type.</p>
+      {% endif %}
+    </section>
+    {% endif %}
     <a class="btn primary" href="/sandbox?run={{ key }}&amp;step={{ step }}">{{ icon("play") }}View frame</a>
   </section>
 </div>

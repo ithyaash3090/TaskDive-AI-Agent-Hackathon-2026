@@ -80,7 +80,26 @@
         "ms": 36,
         "risk": "REVERSIBLE_UI",
         "detail": "Focus moved to a notification. The workflow returned to the ledger before comparing totals.",
-        "blocker": "FOCUS_LOSS"
+        "blocker": "FOCUS_LOSS",
+        "recovery": {
+          "attempts": [
+            {
+              "number": 1,
+              "source": "Cached action",
+              "action": "Refocus the ledger table",
+              "outcome": "Retry",
+              "detail": "The notification still held focus."
+            },
+            {
+              "number": 2,
+              "source": "Local fallback",
+              "action": "Activate the ledger window and refocus the table",
+              "outcome": "Verified",
+              "detail": "The ledger reported focus on the expense table."
+            }
+          ],
+          "resume_step": 3
+        }
       },
       {
         "name": "Compare amounts",
