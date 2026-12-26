@@ -177,6 +177,14 @@ def start_language_server() -> None:
             raise DesktopError("Port 8081 is not serving the installed Qwen 3B model.")
 
 
+_CREATIVE_WRITE_RE = re.compile(
+    r"\b(?:about\s+(?:your ?self|ur ?self|yourselves|ai|taskdive)|in\s+\d+\s+words|"
+    r"\d+\s+words|essay|poem|story|paragraph|summary|article|blog|notes\s+on|"
+    r"explain|describe|introduce\s+(?:your ?self|ur ?self))\b",
+    re.IGNORECASE,
+)
+
+
 def _prepare(command: str, enclave: PIIEnclave) -> tuple[str, str | None]:
     """Keep literal text out of the prompt and out of action matching."""
     if not command or len(command) > 800 or not command.isprintable():
@@ -191,9 +199,12 @@ def _prepare(command: str, enclave: PIIEnclave) -> tuple[str, str | None]:
     token = None
     if literal:
         start, end = literal.span(literal.lastindex)
+        raw_literal = command[start:end]
+        if literal.lastindex == 4 and _CREATIVE_WRITE_RE.search(raw_literal):
+            raise DesktopError("Creative or long-form generation requires Vision AI.")
         if end - start > 512:
             raise DesktopError("Insert at most 512 characters at a time.")
-        token = enclave.vault.tokenize("TEXT", command[start:end])
+        token = enclave.vault.tokenize("TEXT", raw_literal)
         command = command[:start] + token + command[end:]
     safe = enclave.sanitize_text(command)
     return normalize_request(safe, token, _available_apps_map(), MENUS, APPS), token

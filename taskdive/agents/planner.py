@@ -251,6 +251,7 @@ class PlannerAgent:
             system_prompt=bundle.system_prompt,
             user_prompt=bundle.user_prompt,
             image_bytes=masked_image_png,
+            max_tokens=1536,
         )
         if not raw_plan.steps and safe_elements:
             compact_bundle = build_planning_prompt(
@@ -263,6 +264,7 @@ class PlannerAgent:
                 system_prompt=compact_bundle.system_prompt,
                 user_prompt=compact_bundle.user_prompt,
                 image_bytes=masked_image_png,
+                max_tokens=1536,
             )
         if not raw_plan.steps:
             raise PlannerError("Planner returned an empty step list.")
@@ -270,10 +272,13 @@ class PlannerAgent:
         compiled_steps: list[PlannedStep] = []
         annotations: list[StepAnnotation] = []
         blocked_reasons: list[str] = []
+        launched_new_window = False
 
         for raw_step in raw_plan.steps:
             target = self._resolve_target(raw_step.target_element_id, safe_elements)
             action_norm = raw_step.action_type.strip().lower()
+            if action_norm in {"launch", "open", "open_app"}:
+                launched_new_window = True
             is_pointer_action = action_norm in {
                 "click",
                 "double_click",
@@ -318,7 +323,7 @@ class PlannerAgent:
                     control_type="Window",
                     bounds=frame_bounds,
                     source=GroundSource.UIA_FAST_PATH,
-                    window_title=safe_window,
+                    window_title="" if launched_new_window else safe_window,
                 )
             elif (
                 target is None

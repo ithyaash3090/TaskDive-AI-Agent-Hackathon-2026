@@ -337,7 +337,7 @@ class RecoveryAgent:
         router: HybridGroundingRouter | None = None,
         anchor_registry: AnchorRegistry | None = None,
         bus: InMemoryEventBus | None = None,
-        sleep_fn: Callable[[float], None] = time.sleep,
+        sleep_fn: Callable[[float], None] | None = None,
     ) -> None:
         self.store: EpisodicRecoveryStore = store or InMemoryRecoveryCache()
         self.classifier = classifier or BlockerClassifier()
@@ -345,7 +345,7 @@ class RecoveryAgent:
         self.router = router
         self.anchor_registry = anchor_registry
         self._bus = bus
-        self._sleep = sleep_fn
+        self._sleep = sleep_fn or time.sleep
 
     def _emit(
         self, topic: EventTopic, run_id: str | None, payload: dict[str, Any]
