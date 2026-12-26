@@ -229,7 +229,7 @@ class WhatsAppSender:
                 return panel, edit
         raise DesktopError("Couldn’t verify the WhatsApp contact picker.")
 
-    def _select(self, name):
+    def _select(self, name, *, open_chat=True):
         panel, edit = self._picker()
         value = edit.GetValuePattern()
         if not value or value.Value:
@@ -266,6 +266,19 @@ class WhatsAppSender:
                 raise DesktopError(_NARROW)
             index = contact_index(name, names)
             selected = names[index]
+            if not open_chat:
+                # Chat management must not open an unread conversation.
+                back = _one(
+                    c for c in _walk(panel, depth=4)
+                    if c.ControlTypeName == "ButtonControl" and c.Name == "Back"
+                    and c.IsEnabled and not c.IsOffscreen
+                )
+                if not back:
+                    raise DesktopError("Couldn’t close the contact picker.")
+                self._check()
+                back.GetInvokePattern().Invoke()
+                self.desktop.cancel.wait(0.35)
+                return selected
 
             def visible_row():
                 current = settled()

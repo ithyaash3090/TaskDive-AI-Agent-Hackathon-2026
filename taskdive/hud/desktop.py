@@ -7,6 +7,7 @@ import threading
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 
 from taskdive import AgentState, EventTopic, ExecutionEvent
+from taskdive.agents.app_controls import parse_control
 from taskdive.agents.desktop_language import RejectedCommand
 from taskdive.agents.desktop_plan import (
     NLP_CONFIG,
@@ -15,6 +16,8 @@ from taskdive.agents.desktop_plan import (
     start_language_server,
 )
 from taskdive.agents.whatsapp import parse_whatsapp
+from taskdive.agents.media_controls import parse_media
+from taskdive.agents.whatsapp_actions import parse_whatsapp_action
 from taskdive.agents.windows_desktop import WindowsDesktop
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import (
@@ -113,8 +116,15 @@ class DesktopRunner(QObject):
             self._publish(run_id, AgentState.GROUNDING, "Interpreting request…")
             # Only the operator's literal request can authorize this action. It is
             # deliberately absent from the model's Action schema and tool list.
-            message = parse_whatsapp(command)
-            steps = [message] if message else compile_command(command, None, enclave).steps
+            direct = (
+                parse_whatsapp(command)
+                or parse_whatsapp_action(command)
+                or parse_media(command)
+                or parse_control(
+                    command, foreground=getattr(self.window, "last_external_hwnd", None)
+                )
+            )
+            steps = [direct] if direct else compile_command(command, None, enclave).steps
             if stop.is_set():
                 return
             with self.input_lock, auto.UIAutomationInitializerInThread():
@@ -148,7 +158,7 @@ class DesktopRunner(QObject):
                 self._publish(
                     run_id,
                     AgentState.GROUNDING,
-                    "Switching to Qwen3-VL-4B Vision + HITL…",
+                    "Switching to local vision…",
                 )
                 target_hwnd = getattr(self.window, "last_external_hwnd", None)
                 self.vision_fallback.run_sync(run_id, command, target_hwnd=target_hwnd)

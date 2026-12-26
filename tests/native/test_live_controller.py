@@ -97,6 +97,31 @@ def test_direct_whatsapp_send_is_local_and_private(live_window):
     assert "Alex T" not in history and "private greeting" not in history
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "Delete my last message to Alex M on WhatsApp",
+        "WhatsApp video call Alex M",
+        "Archive Alex M on WhatsApp",
+        "Check WhatsApp status",
+        "In Paint, click Brushes",
+        "open Spotify and play Sunrise by Example",
+    ],
+)
+def test_explicit_controls_run_locally_without_model_or_second_prompt(live_window, command):
+    window, controller = live_window
+    window.controller.vision_fallback = Mock()
+    controller.perform.side_effect = ["Command requested"]
+    window.command.setText(command)
+    QTest.keyClick(window.command, Qt.Key_Return)
+    wait_for(lambda: not window.session.active)
+    controller.perform.assert_called_once()
+    assert window.session.state == AgentState.COMPLETED
+    assert window.session.pending is None
+    assert "Alex M" not in repr(window.session.bus.history())
+    window.controller.vision_fallback.run_sync.assert_not_called()
+
+
 def test_failed_escape_registration_prevents_all_actions(live_window):
     window, controller = live_window
     window.stop_key.register.return_value = False

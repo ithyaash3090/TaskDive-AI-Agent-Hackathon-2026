@@ -92,6 +92,47 @@ Keep the window in front until the command finishes. If submission is
 unconfirmed, check the chat before retrying. A cleared composer confirms
 submission in the app and does not guarantee delivery.
 
+### Cross-app commands
+
+Pressing Enter starts supported live commands without another TaskDive
+approval. Keep the target visible. A change of focus, a duplicate control or
+a missing accessibility label can stop the command. Check the app before
+retrying. App and operating system permissions remain in effect.
+
+| Example | Behavior |
+| --- | --- |
+| `In this app, click Settings` | Uses the foreground window captured before opening TaskDive. |
+| `In Paint, select Brushes` | Looks for a unique, enabled control with that label. |
+| `Turn on Shuffle in Music` | Checks the current state before toggling. |
+| `In this app, fill Title with "Trip notes"` | Fills an empty non-password field. |
+| `Search for summer in Photos` | Uses the search field and a dedicated Search button if present. |
+| `Open Spotify and play Yellow by Coldplay` | Searches the desktop client or the web player. Specify Spotify Web to force a browser. Quote a title that includes “by”. |
+| `Pause on Spotify`, `Next song on Spotify` | Uses the player's visible controls. |
+
+Use the actual label in the application. Apps with custom graphics, inaccessible
+controls, or different language settings may expose no matching control. If an
+installed app's process has a different name, focus it and say “in this app”.
+TaskDive stores its preferred control methods and standard playback button
+labels in the local state directory under `control-patterns.json`. Removing
+that file resets these preferences. It contains no typed content, song names
+or contact names. Requests to web apps use the network and may appear in the
+browser or account history.
+
+### More WhatsApp commands
+
+Use a signed-in English interface. Commands act on one contact at a time.
+
+* `Voice call Alex M on WhatsApp` and `Video call Alex M on WhatsApp` request a
+  real call. The app may need microphone and camera access.
+* `Check WhatsApp status` opens the list. `Check Alex M's WhatsApp status`
+  requests a matching visible update. Viewing it may be visible to the contact.
+* `Archive my chat with Alex M on WhatsApp` also accepts unarchive, pin and
+  unpin. Try `Mark Alex M as unread on WhatsApp` or `Open WhatsApp call history`.
+* `Delete my last text to Alex M on WhatsApp` requests **Delete for everyone**.
+  TaskDive checks the most recent visible outgoing plain text at the bottom of
+  the chat. If it cannot verify the message, the single-message dialog or the
+  requested option, it stops. Only an explicit `for me` selects local deletion.
+
 ### Other desktop commands
 
 The local planner uses Qwen2.5-Instruct 3B on `127.0.0.1:8081`. A separate
@@ -117,8 +158,9 @@ If verification fails, check the affected window before retrying.
 
 Run `python -m taskdive.hud --live` to use Qwen3-VL-4B-Instruct even when the
 3B model is installed. TaskDive uses the local server on `127.0.0.1:8080`
-or starts it if the binary and weights are available. At an external action
-checkpoint, press **Enter** to approve, **E** to edit or **Esc** to interrupt.
+or starts it if the binary and weights are available. The live desktop runner
+does not show an approval prompt. An external action proposed by vision must
+match the operator's command or execution stops. **Esc** interrupts a run.
 
 ## Simulation
 

@@ -545,6 +545,10 @@ class ClosedLoopRuntime:
                         verified = True
                         break
 
+                    if gate.risk_tier == RiskTier.EXTERNAL_COMMIT:
+                        last_detail = "External action unconfirmed. Check the app before retrying."
+                        break
+
                     if recovery_count >= self.max_recovery_attempts:
                         last_detail = (
                             f"Recovery retry bound ({self.max_recovery_attempts}) "

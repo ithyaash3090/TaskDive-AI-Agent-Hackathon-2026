@@ -14,6 +14,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from taskdive.agents.app_controls import ControlRequest, control_action
 from taskdive.agents.app_launcher import (
     AppLaunchError,
     DesktopAppResolver,
@@ -22,7 +23,9 @@ from taskdive.agents.app_launcher import (
 )
 from taskdive.agents.desktop_plan import APPS, MENUS, Action, DesktopError
 from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend
+from taskdive.agents.media_controls import MediaPlayer, MediaRequest
 from taskdive.agents.whatsapp import WhatsAppMessage, WhatsAppSender
+from taskdive.agents.whatsapp_actions import WhatsAppAction, WhatsAppController
 from taskdive.enclave import PIIEnclave, ScreenCapturer
 from taskdive.graph.uia_tree import UIATreeBuilder, get_window_geometry
 from taskdive.schemas import (
@@ -620,9 +623,15 @@ class WindowsDesktop:
             )
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
-    def perform(self, step: Action | WhatsAppMessage):
+    def perform(self, step: Action | WhatsAppMessage | WhatsAppAction | ControlRequest | MediaRequest):
+        if isinstance(step, MediaRequest):
+            return MediaPlayer(self).perform(step)
         if isinstance(step, WhatsAppMessage):
             return WhatsAppSender(self).send(step)
+        if isinstance(step, WhatsAppAction):
+            return WhatsAppController(self).perform(step)
+        if isinstance(step, ControlRequest):
+            return control_action(self, step)
         action = step.action
         if action in {"open", "switch"}:
             return self.open_app(step.value, switch=action == "switch")

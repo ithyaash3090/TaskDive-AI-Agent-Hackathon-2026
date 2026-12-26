@@ -133,6 +133,12 @@
       "url": "https://open.spotify.com",
       "native_names": ["Spotify"]
     },
+    "spotify web": {
+      "display": "Spotify Web",
+      "url": "https://open.spotify.com",
+      "native_names": [],
+      "prefer_browser": true
+    },
     "slack": {
       "display": "Slack",
       "url": "https://app.slack.com",

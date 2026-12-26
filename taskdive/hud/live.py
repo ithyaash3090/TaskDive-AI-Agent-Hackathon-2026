@@ -48,10 +48,10 @@ from taskdive.graph import (
     UIATreeSnapshot,
     WindowGeometry,
 )
-from taskdive.guard import PolicyGate, ZeroEgressMonitor
+from taskdive.guard import ZeroEgressMonitor
 from taskdive.memory.store import TaskDiveMemoryStore
 from taskdive.sandbox import SQLiteAuditLedgerAdapter, TraceExporter
-from taskdive.schemas import ApprovalDecision, PlannedStep
+from taskdive.guard.desktop import DesktopCommandGate
 
 if TYPE_CHECKING:
     from taskdive.hud.session import HudSession
@@ -212,7 +212,7 @@ class LiveHudRunner:
         worker.start()
 
     def close(self) -> None:
-        """Prevent new runs, interrupt active HITL waits, and stop owned server."""
+        """Prevent new runs, interrupt active work, and stop owned server."""
         self._closed = True
         self.session.interrupt()
         with self._lock:
@@ -267,70 +267,6 @@ class LiveHudRunner:
 
         return provide
 
-    def _build_hitl_reviewer(
-        self, run_id: str, adapter: SQLiteAuditLedgerAdapter
-    ) -> Callable[[PlannedStep, ExecutionEvent], ApprovalDecision]:
-        def review_handler(step: PlannedStep, ev: ExecutionEvent) -> ApprovalDecision:
-            request_id = str(ev.payload.get("request_id", ""))
-            done = threading.Event()
-            holder: dict[str, ApprovalDecision] = {}
-
-            def on_event(incoming: ExecutionEvent) -> None:
-                if incoming.run_id != run_id:
-                    return
-                if (
-                    incoming.topic == EventTopic.APPROVAL_DECIDED
-                    and str(incoming.payload.get("request_id", "")) == request_id
-                ):
-                    holder["decision"] = ApprovalDecision(
-                        step_id=step.step_id,
-                        approved=bool(incoming.payload.get("approved", False)),
-                        edited_payload=incoming.payload.get("edited_payload"),
-                        reason=incoming.payload.get("reason"),
-                        requires_reapproval=bool(
-                            incoming.payload.get("requires_reapproval", False)
-                        ),
-                    )
-                    done.set()
-                elif (
-                    incoming.topic == EventTopic.AGENT_STATE_CHANGED
-                    and incoming.payload.get("state") == AgentState.INTERRUPTED.value
-                ):
-                    holder["decision"] = ApprovalDecision(
-                        step_id=step.step_id,
-                        approved=False,
-                        reason="operator_interrupt",
-                    )
-                    done.set()
-
-            unsub = self.session.bus.subscribe("*", on_event)
-            try:
-                while not done.is_set() and not self._closed:
-                    done.wait(0.1)
-            finally:
-                unsub()
-
-            decision = holder.get(
-                "decision",
-                ApprovalDecision(
-                    step_id=step.step_id,
-                    approved=False,
-                    reason="session_closed",
-                ),
-            )
-            adapter.record_approval(
-                step.step_id,
-                {
-                    "decision": "APPROVED" if decision.approved else "ABORTED",
-                    "target": step.target.name if step.target else "",
-                    "sanitized_payload": step.sanitized_payload,
-                    "request_id": request_id,
-                },
-            )
-            return decision
-
-        return review_handler
-
     def _run_worker(self, run_id: str, command: str, target_hwnd: int | None) -> None:
         com_ctx = nullcontext()
         if sys.platform == "win32":
@@ -381,7 +317,7 @@ class LiveHudRunner:
                         bus=bus,
                         config=TaskDiveConfig(vlm=self.config),
                     )
-                    policy_gate = PolicyGate(bus=bus)
+                    policy_gate = DesktopCommandGate(command, bus=bus)
                     executor = OSKinematicsExecutor(
                         vault=enclave.vault,
                         policy_gate=policy_gate,
@@ -418,7 +354,6 @@ class LiveHudRunner:
                             command=command,
                             frame_provider=frame_fn,
                             uia_provider=uia_fn,
-                            review_handler=self._build_hitl_reviewer(run_id, adapter),
                             run_id=run_id,
                         )
                 finally:

@@ -7,6 +7,11 @@ import pytest
 
 from taskdive.agents import whatsapp as wa
 from taskdive.agents.desktop_language import DesktopError, RejectedCommand
+from taskdive.agents.whatsapp_actions import (
+    WhatsAppAction,
+    WhatsAppController,
+    parse_whatsapp_action,
+)
 
 
 @pytest.mark.parametrize(
@@ -101,6 +106,9 @@ class Node:
 
     def GetInvokePattern(self):
         return self
+
+    def GetPattern(self, pattern):
+        return self if pattern == "invoke" else None
 
 
 class FakeDesktop:
@@ -242,3 +250,232 @@ def test_no_second_attempt_if_send_unconfirmed(monkeypatch):
     with pytest.raises(DesktopError, match="unconfirmed"):
         wa.WhatsAppSender(d).send(wa.WhatsAppMessage("Sam", "hi"))
     d.send.Invoke.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    "phrase,action,contact",
+    [
+        ("Delete the last text sent to Jo S in WhatsApp", "delete_everyone", "Jo S"),
+        (
+            "unsend the last message I sent to Jo S on WhatsApp",
+            "delete_everyone",
+            "Jo S",
+        ),
+        ("delete my last text to Jo S on WhatsApp for me", "delete_me", "Jo S"),
+        (
+            "open WhatsApp and delete my last message to Jo S for everyone",
+            "delete_everyone",
+            "Jo S",
+        ),
+        ("open WhatsApp and video call Jo S", "video", "Jo S"),
+        ("could you make a WhatsApp video call to Jo S?", "video", "Jo S"),
+        ("voice call Jo S on Whatsap", "voice", "Jo S"),
+        ("call Jo S on WhatsApp", "voice", "Jo S"),
+        ("check WhatsApp status", "Status", ""),
+        ("check Jo S's WhatsApp status", "view_status", "Jo S"),
+        ("show status of Jo S on WhatsApp", "view_status", "Jo S"),
+        ("archive my chat with Jo S on WhatsApp", "archive", "Jo S"),
+        ("unarchive Jo S on WhatsApp", "unarchive", "Jo S"),
+        ("mark Jo S's chat as unread on WhatsApp", "mark_unread", "Jo S"),
+        ("mark chat with Jo S as read in WhatsApp", "mark_read", "Jo S"),
+        ("pin Jo S on WhatsApp", "pin", "Jo S"),
+        ("unpin Jo S on WhatsApp", "unpin", "Jo S"),
+        ("show WhatsApp call history", "Calls", ""),
+        ("view archived chats on WhatsApp", "Archived", ""),
+        ("open Jo S chat on WhatsApp", "chat", "Jo S"),
+    ],
+)
+def test_whatsapp_action_phrases(phrase, action, contact):
+    assert parse_whatsapp_action(phrase) == WhatsAppAction(action, contact)
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Do not call Jo on WhatsApp",
+        "Can I delete my last text to Jo on WhatsApp?",
+        "Delete chat with Jo on WhatsApp",
+        "delete the last text from Jo on WhatsApp",
+        "voice call Jo and Sam on WhatsApp",
+        "call him on WhatsApp",
+        "delete my last message to them on WhatsApp",
+        "call Jo if she is online on WhatsApp",
+    ],
+)
+def test_reject_unsafe_whatsapp_commands(phrase):
+    with pytest.raises(RejectedCommand):
+        parse_whatsapp_action(phrase)
+
+
+def walk_nodes(root, maxDepth, includeTop=False):
+    if includeTop:
+        yield root, 0
+    if maxDepth:
+        for child in root.GetChildren():
+            yield child, 1
+            for node, level in walk_nodes(child, maxDepth - 1):
+                yield node, level + 1
+
+
+@pytest.fixture
+def controller(monkeypatch):
+    d = FakeDesktop(monkeypatch, False)
+    d.auto.GetForegroundWindow = lambda: d.hwnd
+    d.auto.WalkControl = walk_nodes
+    d.auto.PatternId = SimpleNamespace(
+        ScrollPattern="scroll", InvokePattern="invoke", TogglePattern="toggle"
+    )
+    d.hwnd = 517
+    d.site.children = [d.main]
+    c = WhatsAppController(d)
+    c.document = d.site
+    return c
+
+
+def test_whatsapp_call_only_uses_verified_header(controller):
+    d = controller.desktop
+    voice = Node("Button", "Voice call")
+    video = Node("Button", "Video call")
+    d.main.children[0].children.extend([voice, video])
+    controller._call(d.name, "video")
+    video.Invoke.assert_called_once_with()
+    voice.Invoke.assert_not_called()
+    d.editor.Name = "Type a message to someone else"
+    with pytest.raises(DesktopError):
+        controller._call(d.name, "voice")
+    voice.Invoke.assert_not_called()
+
+
+def message_row(sender="You:", text="example"):
+    marker = Node("Group", sender)
+    return Node(
+        "DataItem",
+        "",
+        Node(
+            "Group",
+            "",
+            marker,
+            Node("Group", "", Node("Text", text)),
+            Node("Group", "", Node("Button", "Delivered 12:00")),
+        ),
+        role="row",
+    )
+
+
+@pytest.mark.parametrize(
+    "action,label",
+    [("delete_everyone", "Delete for everyone"), ("delete_me", "Delete for me")],
+)
+def test_only_requested_delete_scope_on_latest_outgoing_text(controller, action, label):
+    d = controller.desktop
+    outgoing = message_row()
+    d.main.children.extend(
+        [message_row(text="older"), outgoing, message_row("Sam:", "reply")]
+    )
+    confirm = Node("Button", label)
+    other = Node(
+        "Button",
+        "Delete for me" if action == "delete_everyone" else "Delete for everyone",
+    )
+    dialog = Node(
+        "Group", "", Node("Text", "Delete message?"), confirm, other, role="dialog"
+    )
+    menu = Node("MenuItem", "Delete")
+    menu.Invoke.side_effect = lambda: d.site.children.append(dialog)
+    confirm.Invoke.side_effect = lambda: d.site.children.remove(dialog)
+    controller._option = Mock(return_value=menu)
+    controller._delete(d.name, action)
+    assert controller._option.call_args.kwargs["inside"] is outgoing
+    confirm.Invoke.assert_called_once_with()
+    other.Invoke.assert_not_called()
+
+
+def test_never_substitute_local_delete(controller):
+    d = controller.desktop
+    d.main.children.append(message_row())
+    local = Node("Button", "Delete for me")
+    dialog = Node("Group", "", Node("Text", "Delete message?"), local, role="dialog")
+    menu = Node("MenuItem", "Delete")
+    menu.Invoke.side_effect = lambda: d.site.children.append(dialog)
+    controller._option = Mock(return_value=menu)
+    with pytest.raises(DesktopError, match="unavailable"):
+        controller._delete(d.name, "delete_everyone")
+    local.Invoke.assert_not_called()
+
+
+def test_chat_updated_before_delete(controller):
+    d = controller.desktop
+    d.main.children.append(message_row())
+    item = Node("MenuItem", "Delete")
+
+    def change(*args, **kwargs):
+        d.main.children.append(message_row(text="newer"))
+        return item
+
+    controller._option = change
+    with pytest.raises(DesktopError, match="changed"):
+        controller._delete(d.name, "delete_everyone")
+    item.Invoke.assert_not_called()
+
+
+def test_refuse_old_text_when_scrolled_or_sender_is_unverified(controller):
+    main = controller.desktop.main
+    main.children.append(message_row("Someone else:", "You:"))
+    with pytest.raises(DesktopError):
+        controller._last_text(main)
+    main.children.append(message_row())
+    main.GetPattern = lambda _: SimpleNamespace(
+        VerticallyScrollable=True, VerticalScrollPercent=74
+    )
+    with pytest.raises(DesktopError, match="Scroll"):
+        controller._last_text(main)
+
+
+def test_chat_menu_ignores_message_preview(controller):
+    d = controller.desktop
+
+    def item(name):
+        return Node(
+            "DataItem",
+            "",
+            Node(
+                "DataItem",
+                "",
+                Node("DataItem", "", Node("Group", "", Node("Text", name))),
+                Node("Text", d.name),
+            ),
+            role="row",
+        )
+
+    real = item(d.name)
+    grid = Node(
+        "DataGrid",
+        "",
+        Node("DataItem", "", Node("Text", "Chats", role="heading"), role="row"),
+        item("Other"),
+        real,
+        Node("DataItem", "", Node("Text", "Messages", role="heading"), role="row"),
+        item(d.name),
+    )
+    d.site.children.append(Node("Group", "", grid, aid="pane-side"))
+    assert controller._chat_row(d.name) is real
+    archive = Node("MenuItem", "Archive chat")
+    controller._option = Mock(return_value=archive)
+    controller._manage_row(real, d.name, "archive")
+    controller._option.assert_called_once_with(real, "Archive chat")
+    archive.Invoke.assert_called_once_with()
+
+
+def test_ambiguous_status_does_not_view_first_one(controller):
+    d = controller.desktop
+    controller._tab = Mock()
+    one = Node("Button", "", Node("DataItem", "Sam A"))
+    two = Node("Button", "", Node("DataItem", "Sam B"))
+    d.site.children.append(
+        Node("List", "", Node("ListItem", "", one), Node("ListItem", "", two))
+    )
+    with pytest.raises(DesktopError):
+        controller._status("Sam")
+    one.Invoke.assert_not_called()
+    controller._status("Sam B")
+    two.Invoke.assert_called_once_with()

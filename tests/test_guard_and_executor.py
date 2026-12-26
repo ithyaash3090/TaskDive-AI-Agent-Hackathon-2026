@@ -16,6 +16,7 @@ from taskdive.guard.egress import (
     is_loopback_address,
 )
 from taskdive.guard.policy import ActionRiskClassifier, PolicyGate
+from taskdive.guard.desktop import DesktopCommandGate
 from taskdive.schemas import (
     ApprovalDecision,
     BoundingBox,
@@ -64,6 +65,18 @@ def _node(name: str = "Submit") -> UIElementNode:
         bounds=BoundingBox(x=100, y=200, width=80, height=40),
         source=GroundSource.UIA_FAST_PATH,
     )
+
+
+def test_direct_desktop_executes_only_named_commit_without_approval():
+    bus = InMemoryEventBus()
+    gate = DesktopCommandGate("Click Submit", bus=bus)
+    step = PlannedStep(intent="Submit", action_type="click", target=_node("Submit"),
+                       risk_tier=RiskTier.EXTERNAL_COMMIT)
+    assert gate.gate_step(step,run_id="direct").allowed
+    unrelated=step.model_copy(update={"target":_node("Delete")})
+    decision=gate.gate_step(unrelated,run_id="direct")
+    assert not decision.allowed and not decision.requires_approval
+    assert not bus.history(topic=EventTopic.APPROVAL_REQUESTED,run_id="direct")
 
 
 def test_policy_gate_permits_read_and_reversible_without_hitl() -> None:

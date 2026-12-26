@@ -53,6 +53,23 @@ Quit the tray app and run the local checks from the project folder.
 
 For more diagnostics, see the [laptop checklist](SETUP.md#taskdive-on-another-windows-laptop). The launcher updates its own runtime cache and leaves your Git checkout alone.
 
+## Desktop commands
+
+Press **Ctrl+Space**, type a command, then press **Enter**. Live desktop
+commands run without a second TaskDive approval. **Esc** interrupts remaining
+steps. Windows permissions, account sign-in and app restrictions still apply.
+
+| Command | What to expect |
+| --- | --- |
+| `Open Spotify and play Yellow by Coldplay` | Searches for a song and matches the title and artist. Sign in to the player first. |
+| `In Calculator, click Open Navigation` | Invokes a visible control by its accessibility label. |
+| `In this app, turn off Shuffle` | Uses the window that had focus before Ctrl+Space. |
+| `Check WhatsApp status` | Opens the Status tab. |
+| `Archive my chat with Alex M on WhatsApp` | Matches a contact and looks up the chat menu. |
+
+See [desktop control examples and limits](docs/native-hud.md#cross-app-commands).
+Named controls depend on what each Windows application exposes.
+
 ## WhatsApp messages
 
 In the Windows command bar, `Send hi to Alex M on WhatsApp` sends immediately
@@ -94,7 +111,7 @@ Rather than copying prior single-loop VLM wrappers or cloud-assisted planners (s
 | **Privacy & PII** | Blind Gaussian blur (`v1`) or sends prompts/excerpts to Cloud (`v2`) | **Reversible Tokenized PII Enclave**: masks sensitive spans visually *and* substitutes typed tokens (`[CARD_1]`, `[EMAIL_1]`) via an ephemeral in-memory vault so reasoning stays intact with **0 KB Cloud Egress**. |
 | **Verification** | Full-frame MSE pixel diff (`v1`) or cloud review (`v2`) | **ROI-Scoped SSIM + UIA State Delta**: verifies transitions strictly within the target control's region-of-interest and accessibility property delta—immune to clocks, carets, and background noise. |
 | **Self-Healing** | Re-prompt planner on failure | **Episodic Visual Recovery Memory (SQLite)**: classifies blockers (`MODAL_POPUP`, `LOADING_LAG`, `FOCUS_DRIFT`) and caches verified recovery paths locally for instant single-step healing on repeat runs. |
-| **Action Safety** | Basic confirmation prompts | **Policy-Gated HITL Approval Pill**: risk-classifies every step (`READ` / `REVERSIBLE` / `COMMIT`) and pauses before irreversible actions (*Send, Pay, Delete, Submit*) with an interactive AR preview (`Enter` / `Esc` / `Edit`). |
+| **Action Safety** | Basic confirmation prompts | Live desktop commands run directly. The vision controller stops on unverified external actions. The offline demo supports approval, editing and cancellation. |
 | **Demo & Auditing** | Local loopback dashboard only | **Hosted Interactive Sandbox Replay ("Judge Demo Mode")**: exportable trace viewer with step scrubbing, *Raw → Token-Masked* slider, grounding heatmaps, and ROI telemetry runnable in any browser. |
 
 ---
