@@ -8,7 +8,56 @@ from string import ascii_uppercase
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
 
-from taskdive.schemas import BoundingBox
+from taskdive.schemas import BlockerClass, BoundingBox
+
+
+class ROICropProfile(BaseModel):
+    """Adaptive crop and grid settings tuned per recovery blocker class."""
+
+    blocker: BlockerClass
+    padding_px: int = Field(ge=0)
+    max_side_px: int = Field(gt=0, le=1024)
+    grid_cols: int = Field(default=6, ge=2, le=26)
+    grid_rows: int = Field(default=6, ge=2, le=26)
+
+
+RECOVERY_CROP_PROFILES: dict[BlockerClass, ROICropProfile] = {
+    BlockerClass.SPINNER_WAIT: ROICropProfile(
+        blocker=BlockerClass.SPINNER_WAIT,
+        padding_px=72,
+        max_side_px=512,
+        grid_cols=4,
+        grid_rows=4,
+    ),
+    BlockerClass.FOCUS_LOSS: ROICropProfile(
+        blocker=BlockerClass.FOCUS_LOSS,
+        padding_px=128,
+        max_side_px=640,
+        grid_cols=6,
+        grid_rows=6,
+    ),
+    BlockerClass.MODAL_POPUP: ROICropProfile(
+        blocker=BlockerClass.MODAL_POPUP,
+        padding_px=160,
+        max_side_px=768,
+        grid_cols=6,
+        grid_rows=6,
+    ),
+    BlockerClass.LAYOUT_SHIFT: ROICropProfile(
+        blocker=BlockerClass.LAYOUT_SHIFT,
+        padding_px=192,
+        max_side_px=896,
+        grid_cols=8,
+        grid_rows=8,
+    ),
+    BlockerClass.UNKNOWN: ROICropProfile(
+        blocker=BlockerClass.UNKNOWN,
+        padding_px=144,
+        max_side_px=768,
+        grid_cols=6,
+        grid_rows=6,
+    ),
+}
 
 
 class ROICropSpec(BaseModel):
@@ -45,6 +94,76 @@ def compute_roi_crop_box(
     width = max(1, min(x2 - x1, max_crop_px, screen_width - x1))
     height = max(1, min(y2 - y1, max_crop_px, screen_height - y1))
     return BoundingBox(x=x1, y=y1, width=width, height=height)
+
+
+def compute_adaptive_recovery_crop(
+    screen_width: int,
+    screen_height: int,
+    focus_box: BoundingBox | None = None,
+    *,
+    window_bounds: BoundingBox | None = None,
+    blocker: BlockerClass = BlockerClass.UNKNOWN,
+    retry_attempt: int = 1,
+) -> tuple[BoundingBox, ROICropProfile]:
+    """Compute blocker-specific ROI crop bounds that widen gently across retries."""
+    if screen_width <= 0 or screen_height <= 0:
+        raise ValueError("Screen dimensions must be positive.")
+    if retry_attempt < 1:
+        raise ValueError("retry_attempt must be >= 1.")
+
+    base = RECOVERY_CROP_PROFILES.get(
+        blocker, RECOVERY_CROP_PROFILES[BlockerClass.UNKNOWN]
+    )
+    extra_pad = min(192, (retry_attempt - 1) * 80)
+    eff_pad = base.padding_px + extra_pad
+    eff_max_side = min(1024, base.max_side_px + (retry_attempt - 1) * 128)
+    profile = ROICropProfile(
+        blocker=blocker,
+        padding_px=eff_pad,
+        max_side_px=eff_max_side,
+        grid_cols=base.grid_cols,
+        grid_rows=base.grid_rows,
+    )
+
+    anchor = focus_box or window_bounds
+    anchor_overlaps = (
+        anchor is not None
+        and anchor.x < screen_width
+        and anchor.y < screen_height
+        and anchor.right > 0
+        and anchor.bottom > 0
+    )
+    if anchor is None or not anchor_overlaps:
+        return BoundingBox(
+            x=0, y=0, width=screen_width, height=screen_height
+        ), profile
+
+    if focus_box is None and window_bounds is not None:
+        crop = compute_roi_crop_box(
+            screen_width,
+            screen_height,
+            window_bounds,
+            padding_px=extra_pad,
+            max_crop_px=max(screen_width, screen_height),
+        )
+        return crop, profile
+
+    crop_cap = min(
+        max(screen_width, screen_height),
+        max(eff_max_side, anchor.width + eff_pad * 2, anchor.height + eff_pad * 2),
+    )
+    crop = compute_roi_crop_box(
+        screen_width,
+        screen_height,
+        anchor,
+        padding_px=eff_pad,
+        max_crop_px=crop_cap,
+    )
+    if crop.right > screen_width or crop.bottom > screen_height:
+        return BoundingBox(
+            x=0, y=0, width=screen_width, height=screen_height
+        ), profile
+    return crop, profile
 
 
 def encode_roi_with_grid(

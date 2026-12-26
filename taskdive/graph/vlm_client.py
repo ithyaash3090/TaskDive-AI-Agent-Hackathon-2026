@@ -230,6 +230,7 @@ class LlamaServerClient:
         image_bytes: bytes | None = None,
         image_mime: str = "image/png",
         timeout_seconds: float | None = None,
+        max_tokens: int | None = None,
     ) -> VLMCompletionResult:
         """Run local /v1/chat/completions inference and return parsed JSON output."""
         user_content: str | list[dict[str, Any]]
@@ -252,7 +253,9 @@ class LlamaServerClient:
                 {"role": "user", "content": user_content},
             ],
             "temperature": self.config.temperature,
-            "max_tokens": self.config.max_tokens,
+            "max_tokens": (
+                max_tokens if max_tokens is not None else self.config.max_tokens
+            ),
             "response_format": {"type": "json_object"},
         }
 
@@ -313,6 +316,7 @@ class LlamaServerClient:
         image_bytes: bytes | None = None,
         image_mime: str = "image/png",
         timeout_seconds: float | None = None,
+        max_tokens: int | None = None,
     ) -> dict[str, Any]:
         """Convenience wrapper returning the parsed JSON dictionary directly."""
         return self.infer_vision_json(
@@ -321,6 +325,7 @@ class LlamaServerClient:
             image_bytes=image_bytes,
             image_mime=image_mime,
             timeout_seconds=timeout_seconds,
+            max_tokens=max_tokens,
         ).parsed
 
     def infer_typed(
@@ -331,6 +336,7 @@ class LlamaServerClient:
         image_bytes: bytes | None = None,
         image_mime: str = "image/png",
         timeout_seconds: float | None = None,
+        max_tokens: int | None = None,
     ) -> tuple[TModel, VLMCompletionResult]:
         """Run local VLM inference and validate JSON output into schema_model."""
         result = self.infer_vision_json(
@@ -339,6 +345,7 @@ class LlamaServerClient:
             image_bytes=image_bytes,
             image_mime=image_mime,
             timeout_seconds=timeout_seconds,
+            max_tokens=max_tokens,
         )
         try:
             model_obj = schema_model.model_validate(result.parsed)

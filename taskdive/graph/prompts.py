@@ -104,31 +104,80 @@ def build_recovery_prompt(
     failed_intent: str,
     blocker_hint: str = "",
     active_window: str = "",
+    *,
+    spec: ROICropSpec | None = None,
+    recent_blockers: Sequence[str] = (),
+    compact: bool = True,
 ) -> PromptBundle:
-    """Build Recovery Agent prompt for blocker classification and single-step healing."""
-    blockers = ", ".join(b.value for b in BlockerClass)
-    tiers = ", ".join(t.value for t in RiskTier)
-    system_prompt = (
-        "You are TaskDive's Episodic Recovery Agent. Inspect the UI state and "
-        "classify the blocker strictly into one of: "
-        f"{blockers}. Propose a single deterministic recovery step with risk_tier "
-        f"in [{tiers}]. Respond strictly with valid JSON containing keys: "
-        "blocker_class, recovery_action, target_description, risk_tier, rationale."
+    """Build low-token Recovery Agent prompt with single-shot ROI coordinates."""
+    blockers = "|".join(b.value for b in BlockerClass)
+    tiers = "|".join(t.value for t in RiskTier)
+    expected_keys = (
+        "blocker_class",
+        "recovery_action",
+        "target_description",
+        "bbox_1000",
+        "wait_ms",
+        "risk_tier",
+        "rationale",
     )
-    user_prompt = (
-        f"Active window: {active_window or 'unknown'}\n"
-        f"Interrupted intent: {failed_intent}\n"
-        f"Observed blocker hint: {blocker_hint or 'none'}\n"
-        "Return strict JSON only."
-    )
+
+    if compact:
+        grid_tag = (
+            f" {spec.grid_cols}x{spec.grid_rows} grid [0..1000]."
+            if spec is not None
+            else ""
+        )
+        system_prompt = (
+            f"TaskDive Recovery.{grid_tag} Return JSON only: "
+            f'{{"blocker_class":"{blockers}",'
+            '"recovery_action":"key|click|wait|reground",'
+            '"target_description":"str","bbox_1000":[x1,y1,x2,y2]|null,'
+            f'"wait_ms":int,"risk_tier":"{tiers}","rationale":"short"}}.'
+        )
+        parts = [
+            f"Win:{active_window or 'unknown'}",
+            f"Intent:{failed_intent}",
+            f"Hint:{blocker_hint or 'none'}",
+        ]
+        if spec is not None:
+            parts.append(
+                f"ROI:{spec.crop_box.width}x{spec.crop_box.height}->{spec.encoded_width}x{spec.encoded_height}"
+            )
+        if recent_blockers:
+            parts.append(f"Prev:{','.join(recent_blockers[-3:])}")
+        user_prompt = " | ".join(parts)
+    else:
+        grid_note = (
+            f"ROI uses an {spec.grid_cols}x{spec.grid_rows} coordinate grid "
+            f"({spec.encoded_width}x{spec.encoded_height} px) normalized to [0, 1000]. "
+            if spec is not None
+            else ""
+        )
+        system_prompt = (
+            "You are TaskDive's Episodic Recovery Agent. Inspect the UI state and "
+            "classify the blocker strictly into one of: "
+            f"{blockers.replace('|', ', ')}. {grid_note}"
+            "Propose a single deterministic recovery step with risk_tier in "
+            f"[{tiers.replace('|', ', ')}]. Include bbox_1000 ([x1,y1,x2,y2] or null) "
+            "and wait_ms (integer milliseconds) to avoid extra grounding round-trips. "
+            "Respond strictly with valid JSON containing keys: blocker_class, "
+            "recovery_action, target_description, bbox_1000, wait_ms, risk_tier, rationale."
+        )
+        prev_line = (
+            f"\nPrior failed blockers: {', '.join(recent_blockers[-3:])}"
+            if recent_blockers
+            else ""
+        )
+        user_prompt = (
+            f"Active window: {active_window or 'unknown'}\n"
+            f"Interrupted intent: {failed_intent}\n"
+            f"Observed blocker hint: {blocker_hint or 'none'}{prev_line}\n"
+            "Return strict JSON only."
+        )
+
     return PromptBundle(
         system_prompt=system_prompt,
         user_prompt=user_prompt,
-        expected_keys=(
-            "blocker_class",
-            "recovery_action",
-            "target_description",
-            "risk_tier",
-            "rationale",
-        ),
+        expected_keys=expected_keys,
     )
