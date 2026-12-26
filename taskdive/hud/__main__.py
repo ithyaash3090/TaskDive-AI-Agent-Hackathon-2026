@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import QApplication
 from taskdive import InMemoryEventBus
 
 from .demo import DemoRun
+from .receipt import SampleReceipt
 from .session import HudSession
 from .spotlight import Spotlight
 
@@ -25,8 +26,8 @@ def main():
     )
     app = QApplication([sys.argv[0]])
     session = HudSession(InMemoryEventBus())
-    DemoRun(session)  # Owned by the session.
     window = Spotlight(session, demo=True)
+    DemoRun(session, SampleReceipt(window))  # Owned by the session.
     window.present()
     if not args.no_hotkey:
         window.enable_hotkey()

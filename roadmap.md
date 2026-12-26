@@ -92,7 +92,7 @@ flowchart LR
 
 ### Pranav — UI/UX Lead & Frontend Designer
 - [x] Build the `Ctrl+Space` Spotlight HUD (`taskdive/hud/`) featuring command input, live step breadcrumbs, and status indicator states. [Native HUD](docs/native-hud.md)
-- [ ] Implement the transparent click-through AR target highlight overlay rendering grounded bounding boxes and confidence badges on screen.
+- [x] Implement the transparent click-through AR target highlight overlay rendering grounded bounding boxes and confidence badges on screen. [Overlay guide](docs/native-hud.md#target-overlay)
 - [ ] Design and prototype the live *Raw Frame vs. Token-Masked Frame* side-by-side preview widget for the HUD/Studio.
 
 ### Mithun — Systems & Backend Engineer

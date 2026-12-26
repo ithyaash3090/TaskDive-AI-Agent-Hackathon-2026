@@ -17,7 +17,9 @@ from PyQt5.QtWidgets import (
 from taskdive import AgentState
 
 from .hotkey import SpotlightHotkey
+from .overlay import TargetOverlay
 from .session import HudSession
+from .styles import QSS_TOKENS, render_qss
 
 STATES = {
     AgentState.IDLE: ("Ready", "neutral"),
@@ -32,31 +34,31 @@ STATES = {
     AgentState.COMPLETED: ("Completed", "done"),
 }
 
-STYLE = """
-QWidget { font: 14px "Segoe UI"; color: #171d30; }
-QFrame#card { background: rgba(255,255,255,246); border: 1px solid #dde1ea; border-radius: 20px; }
+STYLE = render_qss("""
+QWidget { font: 14px "Segoe UI"; color: {{ink}}; }
+QFrame#card { background: {{hud-fill}}; border: 1px solid {{line}}; border-radius: 20px; }
 QLabel#title { font-size: 17px; font-weight: 700; }
-QLabel#hint, QLabel#trail, QLabel#mode { color: #586278; font-size: 13px; }
+QLabel#hint, QLabel#trail, QLabel#mode { color: {{muted}}; font-size: 13px; }
 QLabel#state { border-radius: 7px; padding: 5px 10px; font-size: 13px; font-weight: 600; }
-QLabel[tone="neutral"] { color: #586278; background: #eff1f6; }
-QLabel[tone="work"] { color: #4247da; background: #edeeff; }
-QLabel[tone="wait"] { color: #943b0b; background: #ffeed9; }
-QLabel[tone="done"] { color: #086650; background: #dcf7ec; }
-QLabel[tone="error"] { color: #b02843; background: #ffedf0; }
-QLineEdit { font-size: 16px; color: #171d30; border: 2px solid #798398;
-            border-radius: 10px; background: #ffffff; padding: 9px 12px; }
-QLineEdit:focus { border-color: #4247da; }
-QLineEdit:disabled { background: #f6f7fa; border-color: #dde1ea; }
+QLabel[tone="neutral"] { color: {{muted}}; background: {{inset}}; }
+QLabel[tone="work"] { color: {{accent}}; background: {{tint}}; }
+QLabel[tone="wait"] { color: {{commit}}; background: {{commit-bg}}; }
+QLabel[tone="done"] { color: {{read}}; background: {{read-bg}}; }
+QLabel[tone="error"] { color: {{danger}}; background: {{danger-bg}}; }
+QLineEdit { font-size: 16px; color: {{ink}}; border: 2px solid {{control}};
+            border-radius: 10px; background: {{surface}}; padding: 9px 12px; }
+QLineEdit:focus { border-color: {{accent}}; }
+QLineEdit:disabled { background: {{canvas}}; border-color: {{line}}; }
 QPushButton { border: 2px solid transparent; border-radius: 9px;
-              padding: 7px 12px; background: #eff1f6; font-weight: 600; }
-QPushButton:hover { background: #dde1ea; }
-QPushButton#primary { background: #4247da; color: white; }
-QPushButton#primary:hover { background: #3338b9; }
-QPushButton#primary:disabled { background: #eff1f6; color: #586278; }
-QPushButton:focus, QPushButton#primary:focus { border-color: #171d30; }
+              padding: 7px 12px; background: {{inset}}; font-weight: 600; }
+QPushButton:hover { background: {{line}}; }
+QPushButton#primary { background: {{accent}}; color: white; }
+QPushButton#primary:hover { background: {{accent-hover}}; }
+QPushButton#primary:disabled { background: {{inset}}; color: {{muted}}; }
+QPushButton:focus, QPushButton#primary:focus { border-color: {{ink}}; }
 QPushButton#exit { background: transparent; padding: 2px; font-size: 19px; }
-QPushButton#exit:hover { background: #ffedf0; color: #b02843; }
-"""
+QPushButton#exit:hover { background: {{danger-bg}}; color: {{danger}}; }
+""")
 
 
 class Mark(QWidget):
@@ -68,7 +70,7 @@ class Mark(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#4247da"))
+        p.setBrush(QColor(QSS_TOKENS["accent"]))
         p.drawRoundedRect(self.rect(), 10, 10)
         p.setBrush(Qt.white)
         for points in [
@@ -135,6 +137,7 @@ class Spotlight(QWidget):
         self.footer.addWidget(self.trail, 1)
         self.footer.addWidget(self.hint)
         self.layout_card.addLayout(self.footer)
+        self.overlay = TargetOverlay(self)
         session.changed.connect(self.refresh)
         self.refresh()
 
@@ -221,6 +224,10 @@ class Spotlight(QWidget):
                 self.hide()
             return
         super().keyPressEvent(event)
+
+    def hideEvent(self, event):
+        self.overlay.clear()
+        super().hideEvent(event)
 
     def closeEvent(self, event):
         self.hotkey.release()
