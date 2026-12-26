@@ -135,6 +135,7 @@ class Spotlight(QWidget):
         row.addWidget(self.action)
         self.layout_card.addLayout(row)
         self.pill = ApprovalPill(self)
+        self.pill.drawerChanged.connect(self.fit_review)
         self.layout_card.addWidget(self.pill)
         self.footer = QHBoxLayout()
         self.trail = QLabel(objectName="trail")
@@ -165,7 +166,8 @@ class Spotlight(QWidget):
         self.raise_()
         self.activateWindow()
         if self.session.pending:
-            self.pill.setFocus()
+            (self.pill.body if self.pill.editing else self.pill).setFocus()
+            self.overlay.pin_review()
         else:
             (self.action if self.session.active else self.command).setFocus()
 
@@ -270,6 +272,17 @@ class Spotlight(QWidget):
         self.layout_card.activate()
         self.layout().activate()
         self.adjustSize()
+
+        if reviewing:
+            self.overlay.pin_review()
+
+    def fit_review(self):
+        self.overlay.clear()
+        self.pill.layout().activate()
+        self.layout_card.activate()
+        self.layout().activate()
+        self.adjustSize()
+        self.overlay.pin_review()
 
     def keyPressEvent(self, event):
         if self.session.pending and self.pill.handle_key(event):

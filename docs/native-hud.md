@@ -68,6 +68,21 @@ An edit has `approved=False`, `requires_reapproval=True` and masked text in
 stale and invalid decisions never grant permission. The standalone demo handles
 these responses locally. The production guard and executor must enforce the pause.
 
+## Editing and target focus
+
+Press **E** to open the drawer. Keep the bracketed tokens in their original
+order. The counter and inline warning update as you type. **Discard edits**
+restores the request. **Ctrl+Enter** requests review only after a valid change
+of up to 500 characters. It cannot approve the returned revision. **Esc** still
+aborts the whole action. Pattern checks cannot identify all personal data.
+
+During review, the amber outline uses the queued step's own target, including
+while the drawer is open. In the simulation this is the Send control in a sample
+draft. The outline stays until a decision, invalidation or replacement request.
+Hiding Spotlight hides the outline. Reopening restores the current review.
+Off-screen targets have no outline. If the target moves, invalidate the old
+request and supply a fresh one. A new grounding event during review stops the run.
+
 ## Target overlay
 
 Start a simulated run to see the outline follow the amount on a synthetic invoice.
@@ -90,7 +105,7 @@ The overlay maps the visible portion to the screen with the largest intersection
 It displays the source (UIA, Vision or Recovery) and confidence, never the control text.
 
 The window ignores pointer input and does not take focus. Spotlight moves out of
-the way when the opposite edge is clear. The outline expires after five seconds
+the way when the opposite edge is clear. Outside review the outline expires after five seconds
 without a fresh target and clears on invalid data, step changes, verification,
 recovery, interruption or hiding Spotlight. Re-publish updated geometry after
 moving a target. This view never clicks the control or grants approval.

@@ -67,6 +67,7 @@ class TargetOverlay(QWidget):
         self.expiry.timeout.connect(self.clear)
         self.label = ""
         self.home = None
+        self.pinned = False
         self.step = -1
         hud.session.runEvent.connect(self.on_event)
         hud.session.changed.connect(self.check_step)
@@ -75,6 +76,7 @@ class TargetOverlay(QWidget):
         session = self.hud.session
         if (
             not session.active
+            or (self.pinned and session.pending is None)
             or self.step != session.current
             or session.state in {AgentState.VERIFYING, AgentState.RECOVERING}
         ):
@@ -82,6 +84,7 @@ class TargetOverlay(QWidget):
 
     def clear(self):
         self.expiry.stop()
+        self.pinned = False
         self.hide()
         self.label = ""
         if self.home is not None:
@@ -105,7 +108,13 @@ class TargetOverlay(QWidget):
             return
         self.highlight(node)
 
-    def highlight(self, node: UIElementNode):
+    def pin_review(self):
+        """Use the approved geometry snapshot, never the last grounding event."""
+        pending = self.hud.session.pending
+        if pending and self.hud.isVisible():
+            self.highlight(pending.step.target, pinned=True)
+
+    def highlight(self, node: UIElementNode, *, pinned=False):
         self.clear()
         # Pick the screen with the largest visible share of the target.
         candidates = []
@@ -122,6 +131,10 @@ class TargetOverlay(QWidget):
         desktop = screen.geometry()
         name, self.color = SOURCES[node.source]
         self.label = f"{name}  ·  {node.confidence:.0%}"
+        self.pinned = pinned
+        if pinned:
+            self.label = "Approval  ·  " + self.label
+            self.color = QSS_TOKENS["commit"]
         self.step = self.hud.session.current
         width = QFontMetrics(self.font()).horizontalAdvance(self.label) + 26
         badge = badge_rect(target, desktop, width)
@@ -142,7 +155,8 @@ class TargetOverlay(QWidget):
         self.setGeometry(bounds)
         self.show()
         self.update()
-        self.expiry.start(5000)
+        if not pinned:
+            self.expiry.start(5000)
 
     def paintEvent(self, event):
         if not self.label:
