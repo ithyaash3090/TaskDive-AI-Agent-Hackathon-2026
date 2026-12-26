@@ -32,6 +32,35 @@ def emit(hud, topic, **payload):
     )
 
 
+def test_motion_follows_task_and_settles_when_hidden(hud, qt, monkeypatch):
+    monkeypatch.setattr("taskdive.hud.motion.animations_enabled", lambda: True)
+    hud.hide()
+    hud.present()
+    motion = hud.motion
+    assert motion.state() == motion.Running and motion.loopCount() == 1
+    geometry = hud.geometry()
+    motion.setCurrentTime(motion.duration() // 2)
+    assert hud.mark.progress == hud.command.progress == .5
+    assert hud.geometry() == geometry
+    motion.setCurrentTime(motion.duration())
+    assert motion.state() == motion.Stopped
+    enter(hud)
+    assert hud.mark.tone == "work" and motion.loopCount() == -1
+    hud.hide()
+    assert motion.state() == motion.Stopped and hud.mark.progress == 1
+    hud.present()
+    assert motion.state() == motion.Running
+    emit(hud, EventTopic.AGENT_STATE_CHANGED, state="COMPLETED")
+    qt.processEvents()
+    assert hud.mark.tone == "done" and motion.loopCount() == 1
+    monkeypatch.setattr("taskdive.hud.motion.animations_enabled", lambda: False)
+    hud.sync_appearance()
+    assert motion.state() == motion.Stopped
+    assert hud.mark.progress == hud.command.progress == 1
+    enter(hud)
+    assert motion.state() == motion.Stopped
+
+
 def test_command_is_transient_and_scoped(hud, qt):
     requested = []
     hud.session.commandRequested.connect(lambda *args: requested.append(args))

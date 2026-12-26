@@ -11,7 +11,6 @@ from PyQt5.QtGui import (
     QColor,
     QCursor,
     QIcon,
-    QPainter,
     QPainterPath,
     QPalette,
     QRegion,
@@ -21,7 +20,6 @@ from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMenu,
     QPushButton,
     QSizePolicy,
@@ -34,6 +32,7 @@ from taskdive import AgentState
 
 from .frames import FramePreview
 from .hotkey import VK_ESCAPE, SpotlightHotkey
+from .motion import BarMotion, CommandEdit, Mark
 from .overlay import TargetOverlay
 from .pill import ApprovalPill
 from .session import HudSession
@@ -119,42 +118,6 @@ QPushButton#openWorkflows:hover { background: {{inset}}; color: {{ink}}; }
 """
 
 
-class Mark(QWidget):
-    def __init__(self, color):
-        super().__init__()
-        self.setFixedSize(21, 21)
-        self.color = QColor(color)
-
-    def set_color(self, color):
-        self.color = QColor(color)
-        self.update()
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        # The tray build runs independently of web/static/workspace/mark.svg.
-        p.scale(self.width() / 36, self.height() / 36)
-        path = QPainterPath()
-        path.moveTo(2, 4)
-        path.lineTo(34, 4)
-        path.quadTo(36.5, 4, 35.2, 6.4)
-        path.lineTo(29.5, 13.9)
-        path.quadTo(28.5, 15.3, 26.7, 15.3)
-        path.lineTo(9.3, 15.3)
-        path.quadTo(7.5, 15.3, 6.5, 13.9)
-        path.lineTo(0.8, 6.4)
-        path.quadTo(-0.5, 4, 2, 4)
-        path.moveTo(10.2, 18)
-        path.lineTo(25.8, 18)
-        path.quadTo(28.5, 18, 27.1, 20.5)
-        path.lineTo(19.5, 31.7)
-        path.quadTo(18, 34, 16.5, 31.7)
-        path.lineTo(8.9, 20.5)
-        path.quadTo(7.5, 18, 10.2, 18)
-        p.fillPath(path, self.color)
-
-
 class Spotlight(QWidget):
     def __init__(self, session: HudSession, *, demo=False, live=False):
         super().__init__(
@@ -175,7 +138,7 @@ class Spotlight(QWidget):
         self._drag_origin = None
         self.last_external_hwnd: int | None = None
         self.setWindowTitle("TaskDive")
-        self.command = QLineEdit()
+        self.command = CommandEdit()
         self._panels = [(self, STYLE)]
         self.colors = None
         self.sync_appearance()
@@ -194,6 +157,7 @@ class Spotlight(QWidget):
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(8)
         self.mark = Mark(self.colors["accent"])
+        self.motion = BarMotion(self)
         header.addWidget(self.mark)
         self.title = QLabel("TaskDive", objectName="title")
         header.addWidget(self.title)
@@ -281,6 +245,8 @@ class Spotlight(QWidget):
 
     def sync_appearance(self):
         colors = system_colors()
+        if hasattr(self, "motion") and colors is self.colors:
+            self.motion.sync(self.mark.tone)
         if colors is self.colors:
             return
         self.colors = colors
@@ -294,8 +260,8 @@ class Spotlight(QWidget):
         palette.setColor(QPalette.PlaceholderText, QColor(colors["muted"]))
         self.setPalette(palette)
         self.command.setPalette(palette)
-        if hasattr(self, "mark"):
-            self.mark.set_color(colors["accent"])
+        if hasattr(self, "motion"):
+            self.motion.sync(self.mark.tone)
 
     def eventFilter(self, obj, event):
         if event.type() in INPUT_EVENTS and self.idle_timer.isActive():
@@ -328,6 +294,8 @@ class Spotlight(QWidget):
             # A manual drag supersedes a temporary move to reveal a target.
             self.overlay.home = None
             self._place_on(screen, remember=True)
+            if released and not self.session.active:
+                self.motion.sync(self.mark.tone, replay=True)
         self._drag_offset = None
         self._drag_origin = None
         self.header.setCursor(Qt.OpenHandCursor)
@@ -593,6 +561,7 @@ class Spotlight(QWidget):
         self.card.setProperty("hudState", hud_state)
         self.card.style().unpolish(self.card)
         self.card.style().polish(self.card)
+        self.motion.sync("wait" if reviewing else tone)
         self.status.setText(label)
         # The approval panel already shows the risk badge beside the action.
         self.status.setVisible(not reviewing and self.session.state != AgentState.IDLE)
@@ -665,9 +634,11 @@ class Spotlight(QWidget):
     def showEvent(self, event):
         self.sync_appearance()
         super().showEvent(event)
+        self.motion.sync(self.mark.tone, replay=True)
         self._sync_idle_timer()
 
     def hideEvent(self, event):
+        self.motion.settle()
         self.idle_timer.stop()
         self.overlay.clear()
         super().hideEvent(event)

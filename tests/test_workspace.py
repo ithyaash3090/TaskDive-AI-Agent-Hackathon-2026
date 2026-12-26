@@ -182,6 +182,37 @@ def test_shortcuts_and_local_assets(page, site, width, theme):
     assert all(request.startswith(root + "/") for request in requests)
 
 
+def test_scatter_tracks_the_pointer_and_respects_motion_changes(page, site):
+    root, _, drafts, _ = site
+    page.emulate_media(reduced_motion="no-preference")
+    page.goto(root)
+    art = page.locator(".tile.calc .art")
+    art.hover(force=True)
+    expect(art.locator("canvas")).to_have_count(1)
+    expect(art.locator("img")).to_have_css("opacity", "0")
+    # The pointer clears the middle of the illustration, preserving the rim.
+    page.wait_for_function("""() => {
+        const c = document.querySelector('.calc canvas');
+        if (!c) return false;
+        const ctx = c.getContext('2d');
+        const x = c.width / 2, y = c.height / 2;
+        const alpha = dx => ctx.getImageData(x + dx, y, 1, 1).data[3];
+        return alpha(0) < 12 && alpha(c.height * .24) > 60;
+    }""")
+    page.mouse.move(0, 0)
+    expect(art.locator("canvas")).to_have_count(0)
+    expect(art.locator("img")).to_have_css("opacity", "1")
+    art.hover(force=True)
+    expect(art.locator("canvas")).to_have_count(1)
+    page.emulate_media(reduced_motion="reduce")
+    expect(art.locator("canvas")).to_have_count(0)
+    page.locator(".tile.note").hover()
+    expect(page.locator(".art canvas")).to_have_count(0)
+    page.locator(".tile.note").click()
+    expect(page.get_by_label("Note text")).to_be_visible()
+    assert not drafts
+
+
 def test_saved_work_is_explicit_and_reusable_when_offline(page, site):
     root, _, drafts, state = site
     state["connected"] = False
