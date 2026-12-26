@@ -11,6 +11,11 @@ import numpy as np
 from pydantic import BaseModel, Field
 from rapidfuzz import fuzz
 
+from taskdive.agents.risk_summary import (
+    StepAnnotation,
+    annotate_step,
+    sanitize_step_for_hitl,
+)
 from taskdive.bus import InMemoryEventBus
 from taskdive.config import TaskDiveConfig
 from taskdive.enclave.enclave import PIIEnclave
@@ -59,6 +64,7 @@ class CompiledPlan(BaseModel):
     sanitized_command: str
     window_title: str = ""
     steps: list[PlannedStep]
+    annotations: list[StepAnnotation] = Field(default_factory=list)
     latency_ms: float = Field(ge=0.0)
     blocked_reasons: list[str] = Field(default_factory=list)
 
@@ -209,6 +215,7 @@ class PlannerAgent:
             raise PlannerError("Planner returned an empty step list.")
 
         compiled_steps: list[PlannedStep] = []
+        annotations: list[StepAnnotation] = []
         blocked_reasons: list[str] = []
 
         for raw_step in raw_plan.steps:
@@ -241,7 +248,7 @@ class PlannerAgent:
                 model_risk=raw_step.risk_tier,
             )
 
-            step = PlannedStep(
+            raw_compiled = PlannedStep(
                 intent=safe_intent,
                 action_type=raw_step.action_type,
                 target=target,
@@ -249,10 +256,15 @@ class PlannerAgent:
                 risk_tier=risk_tier,
                 rationale=safe_rationale,
             )
+            step = sanitize_step_for_hitl(raw_compiled, enclave=self.enclave)
+            note = annotate_step(step, enclave=self.enclave)
+            if not step.rationale:
+                step = step.model_copy(update={"rationale": note.plain_summary})
             err = step.readiness_error()
             if err is not None:
                 blocked_reasons.append(f"{step.step_id}: {err}")
             compiled_steps.append(step)
+            annotations.append(note)
 
         if self._bus is not None:
             bus_steps = [
@@ -260,9 +272,11 @@ class PlannerAgent:
                     "step_id": step.step_id,
                     "action_type": step.action_type,
                     "risk_tier": step.risk_tier.value if step.risk_tier else None,
+                    "risk_label": note.risk_label,
+                    "plain_summary": note.plain_summary,
                     "ready": step.readiness_error() is None,
                 }
-                for step in compiled_steps
+                for step, note in zip(compiled_steps, annotations, strict=True)
             ]
             self._bus.publish(
                 ExecutionEvent(
@@ -282,6 +296,7 @@ class PlannerAgent:
             sanitized_command=safe_command,
             window_title=safe_window,
             steps=compiled_steps,
+            annotations=annotations,
             latency_ms=completion.latency_ms,
             blocked_reasons=blocked_reasons,
         )
