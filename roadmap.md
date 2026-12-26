@@ -141,7 +141,7 @@ flowchart LR
 
 ### Ithyaash — Team Lead & AI / Model Architect
 - [x] Implement the Blocker Classifier & Recovery Agent (`taskdive/agents/`) handling `MODAL_POPUP`, `SPINNER_WAIT`, `FOCUS_LOSS`, and `LAYOUT_SHIFT`.
-- [ ] Connect the complete closed-loop runtime (`Enclave -> Hybrid Graph -> Policy Guard -> Executor -> Verifier -> Recovery`) with deterministic retry bounds.
+- [x] Connect the complete closed-loop runtime (`Enclave -> Hybrid Graph -> Policy Guard -> Executor -> Verifier -> Recovery`) with deterministic retry bounds.
 - [ ] Optimize local VLM recovery prompts and fallback ROI crop padding to reduce retry latency on dynamic UIs.
 
 ### Pranav — UI/UX Lead & Frontend Designer
