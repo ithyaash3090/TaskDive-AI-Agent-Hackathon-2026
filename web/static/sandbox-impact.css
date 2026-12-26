@@ -1,0 +1,61 @@
+.sandbox-analysis {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+  align-items: start;
+  gap: var(--space-6);
+  margin-top: var(--space-6);
+}
+.diff-body, .impact-body { padding: 0 var(--space-6) var(--space-6); }
+.diff-view { position: relative; --raw-share: 0%; }
+.diff-view img { display: block; width: 100%; height: auto; border-radius: var(--r-control); }
+#diff-raw {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--raw-share)) 0 0);
+}
+#diff-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--raw-share);
+  width: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--surface);
+  pointer-events: none;
+}
+.diff-label { display: block; margin-top: var(--space-4); font-weight: 600; }
+#diff-split { width: 100%; margin: 8px 0 0; min-height: 22px; accent-color: var(--accent); }
+.diff-caption { display: flex; justify-content: space-between; gap: 8px; }
+#diff-status { margin-top: 8px; }
+.impact-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-radius: var(--r-control);
+  background: var(--tint);
+}
+.impact-results > div { padding: 12px; min-width: 0; }
+.impact-results dd { font-size: 1.375rem; font-weight: 650; overflow-wrap: anywhere; }
+.impact-results dt { font-size: var(--caption); font-weight: 600; }
+#impact-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin: var(--space-4) 0;
+}
+#impact-form label { display: grid; gap: 4px; font-size: var(--caption); font-weight: 600; }
+#impact-form input {
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: var(--surface);
+}
+#impact-form input:invalid { border-color: var(--danger); }
+@media (max-width: 920px) {
+  .sandbox-analysis { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 660px) {
+  .diff-body, .impact-body { padding-inline: var(--space-4); }
+}

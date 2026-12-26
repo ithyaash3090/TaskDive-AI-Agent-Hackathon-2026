@@ -1,0 +1,49 @@
+<div class="sandbox-analysis">
+  <section class="panel diff-panel" aria-labelledby="diff-title"
+           data-frame-root="/audit/frame/{{ key }}/">
+    <div class="section-head">
+      <div>
+        <h2 id="diff-title">Redaction comparison</h2>
+        <p class="caption muted" id="diff-step">Step {{ step }} · {{ current.name }}</p>
+      </div>
+      <span class="caption muted">Fictional frame</span>
+    </div>
+    <div class="diff-body">
+      <div class="diff-view" id="diff-view">
+        <img id="diff-masked" src="/audit/frame/{{ key }}/{{ step }}/masked" width="640" height="340"
+             alt="Sample frame with detected values replaced by tokens">
+        <img id="diff-raw" width="640" height="340" alt="" hidden>
+        <span id="diff-divider" aria-hidden="true" hidden></span>
+      </div>
+      <label class="diff-label" for="diff-split">Reveal raw sample</label>
+      <input type="range" id="diff-split" min="0" max="100" value="0" disabled aria-describedby="diff-caption">
+      <div id="diff-caption" class="diff-caption caption muted">
+        <span>Token-masked only</span>
+        <span>Raw only</span>
+      </div>
+      <p class="caption muted" id="diff-status" role="status">Raw image hidden.</p>
+    </div>
+  </section>
+  <section class="panel impact-panel" aria-labelledby="impact-title">
+    <div class="section-head">
+      <div>
+        <h2 id="impact-title">Estimated monthly impact</h2>
+        <p class="caption muted">Scenario estimates for {{ run.name }}</p>
+      </div>
+    </div>
+    <div class="impact-body">
+      <dl class="impact-results" aria-live="polite">
+        <div><dt>Cloud cost avoided</dt><dd id="impact-cost">—</dd></div>
+        <div><dt>Human hours saved</dt><dd id="impact-hours">—</dd></div>
+      </dl>
+      <form id="impact-form" aria-describedby="impact-note">
+        <label>Runs per month<input type="number" id="impact-runs" value="100" min="0" max="1000000" step="1" required></label>
+        <label>Cloud calls per run<input type="number" id="impact-calls" value="{{ run.steps|length }}" min="0" max="10000" step="1" required></label>
+        <label>USD per cloud call<input type="number" id="impact-price" value="0.02" min="0" max="10000" step="0.001" required></label>
+        <label>Manual minutes per run<input type="number" id="impact-manual" value="4" min="0" max="1440" step="0.1" required></label>
+        <label>Review minutes per run<input type="number" id="impact-review" value="1" min="0" max="1440" step="0.1" required></label>
+      </form>
+      <p class="caption muted" id="impact-note">Estimates compare a cloud-per-step baseline with local processing and manual work with operator review. Inputs are editable assumptions.</p>
+    </div>
+  </section>
+</div>

@@ -173,7 +173,7 @@ flowchart LR
 
 ### Pranav — UI/UX Lead & Frontend Designer
 - [x] Design and implement the Hosted Interactive Judge Sandbox Replay UI (`/sandbox`) with step-by-step scrubbing and AR/UIA/VLM grounding overlays. [Replay guide](docs/studio.md#trace-navigation)
-- [ ] Build the interactive *Raw Frame ↔ Token-Masked Frame* Before/After PII Redaction Diff Slider and ROI impact dashboard (cloud cost avoided + human hours saved).
+- [x] Build the interactive *Raw Frame ↔ Token-Masked Frame* Before/After PII Redaction Diff Slider and ROI impact dashboard (cloud cost avoided + human hours saved). [Redaction and impact](docs/studio.md#redaction-and-impact)
 - [ ] Conduct a comprehensive UI/UX polish pass across the Spotlight HUD, AR Overlay, Approval Pill, Studio, and Judge Sandbox Replay portal.
 
 ### Mithun — Systems & Backend Engineer

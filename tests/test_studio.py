@@ -201,6 +201,49 @@ def test_recorded_recovery_repeat_and_seek(page, studio):
     expect(page.locator("#seek")).to_have_value("3")
 
 
+def test_sandbox_redaction_slider_reloads_for_the_selected_step(page, studio):
+    page.set_viewport_size({"width": 360, "height": 800})
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    page.goto(studio + "/sandbox?run=invoice&step=3")
+    slider = page.get_by_role("slider", name="Reveal raw sample")
+    raw = page.locator("#diff-raw")
+    expect(raw).to_be_hidden()
+    assert not any(url.endswith("/raw") for url in requests)
+    with page.expect_response("**/audit/frame/invoice/3/raw"):
+        slider.press("End")
+    expect(raw).to_be_visible()
+    slider.press("ArrowLeft")
+    expect(slider).to_have_attribute("aria-valuetext", "99% raw sample")
+    expect(page.locator("#diff-divider")).to_be_visible()
+    slider.press("Escape")
+    expect(raw).to_be_hidden()
+    page.locator("#seek").press("ArrowRight")
+    expect(slider).to_have_value("0")
+    expect(page.locator("#diff-step")).to_have_text("Step 4 · Review send")
+    expect(page.locator("#diff-masked")).to_have_attribute(
+        "src", "/audit/frame/invoice/4/masked"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_sandbox_impact_calculates_and_handles_invalid_inputs(page, studio):
+    page.goto(studio + "/sandbox")
+    cost = page.locator("#impact-cost")
+    hours = page.locator("#impact-hours")
+    expect(cost).to_have_text("$8.00")
+    expect(hours).to_have_text("5 h")
+    page.get_by_label("Runs per month").fill("60")
+    page.get_by_label("Cloud calls per run").fill("2")
+    page.get_by_label("USD per cloud call").fill("0.25")
+    page.get_by_label("Review minutes per run").fill("5")
+    expect(cost).to_have_text("$30.00")
+    expect(hours).to_have_text("-1 h")
+    page.get_by_label("Review minutes per run").fill("-1")
+    expect(cost).to_have_text("—")
+    expect(hours).to_have_text("—")
+
+
 @pytest.mark.parametrize("key", RUNS)
 def test_all_trace_links_have_matching_content(page, studio, key):
     page.goto(studio + "/sandbox")
