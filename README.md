@@ -7,21 +7,51 @@
 
 ---
 
-## Control Windows with Spotlight
+## Set up Spotlight on a Windows laptop
 
-On a new Windows x64 laptop, install Python 3.12 x64 and double-click
-[`Setup-Spotlight.cmd`](Setup-Spotlight.cmd) in an extracted copy of this project.
-The launcher installs the local 3B controller, trains the intent classifier,
-tests command recognition and starts Spotlight in the tray. See the
-[new laptop checklist](SETUP.md#spotlight-on-another-windows-laptop) if commands fail.
+**Use Windows x64 and 64-bit Python 3.12.** Allow internet access for the first setup. Each laptop downloads its own dependencies, CPU build of `llama-server`, and Qwen2.5-Instruct 3B model (about 2.1 GB). Command recognition runs on that laptop. You can use the 3B controller without a dedicated GPU or a cloud API key.
 
-To open Spotlight from any app, run `.\scripts\spotlight.ps1 -Install` once in PowerShell after [local setup](SETUP.md). This starts TaskDive in the Windows tray now and at sign-in. **Hold Ctrl and press Space** to open the bar. Release the keys to type. **×** hides it until the next shortcut. See [tray controls and removal](docs/native-hud.md#open-spotlight-from-any-app).
+### First run
 
-For a foreground session instead, run `python -m taskdive.hud` on Windows. In Spotlight, type `Open Notepad and type Hello`, then press **Enter**. This acts on your desktop. Try `Open Calculator and calculate 6 times 7` or `Maximize Notepad`. **Esc** interrupts a run. See [supported commands and limits](docs/native-hud.md).
+1. In GitHub, select **Code → Download ZIP** and extract the whole folder to a writable location. If you use Git, clone the repository instead.
 
-Qwen2.5-Instruct 3B translates text into a short plan on localhost. Windows UI Automation identifies candidate controls. OpenCV checks the visible target before the controller clicks it. Spotlight verifies the result and stops if the target changes or a check fails.
+   ```powershell
+   git clone https://github.com/ithyaash3090/TaskDive-AI-Agent-Hackathon-2026.git
+   cd TaskDive-AI-Agent-Hackathon-2026
+   ```
 
-Windows selects this controller when the 3B model is installed. Use `--desktop` to select it explicitly or `--live` for the Qwen3-VL-4B vision agent on port 8080. Without the 3B model, Spotlight selects the vision agent if its server or local model files are available and otherwise opens the demo.
+2. Double-click [**Setup-Spotlight.cmd**](Setup-Spotlight.cmd) in the project folder or run `.\Setup-Spotlight.cmd` in PowerShell. If an older copy is running, first right-click its tray icon and choose **Quit TaskDive**.
+3. Leave the console open until you see **four PASS lines** and **Spotlight is ready**. Setup creates `.venv`, checks the model download, trains the small English intent classifier and tests command recognition without touching your apps. It then starts Spotlight in the system tray.
+4. Press **Ctrl+Space**, release the keys, type `Could you pull up Notepad for me?` and press **Enter**. Notepad should open or come to the front. Try `Open Calculator and calculate 6 times 7` to check that the controller can click the buttons and verify **42**.
+
+Spotlight performs real actions. Leave the target visible while it works. **Esc** interrupts subsequent actions. In tray mode, **×** hides the bar and **Ctrl+Space** brings it back. See [supported requests and limits](docs/native-hud.md#live-desktop-control).
+
+### Run it again
+
+Open PowerShell in the project folder. Choose one launch option.
+
+| Goal | Command |
+| --- | --- |
+| Start in the tray for this session | `.\.venv\Scripts\pythonw.exe -m taskdive.hud --background` |
+| Open the 3B controller in a window on any configured PC | `.\.venv\Scripts\python.exe -m taskdive.hud --desktop` |
+| Start now and at Windows sign-in | `.\scripts\spotlight.ps1 -Install` |
+| Disable sign-in launch | `.\scripts\spotlight.ps1 -Remove` |
+
+The 3B server starts automatically on `127.0.0.1:8081`. Tray mode can also use the optional 4B vision agent on port 8080 if available. **Use `--desktop` for the same 3B-only behavior across laptops.** The separate `--live` option selects the 4B agent. [Full model setup](SETUP.md) covers both.
+
+### If commands aren't recognized
+
+Quit the tray app and run the local checks from the project folder.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\setup_spotlight.py --check
+```
+
+- **Missing files or interrupted download** — Rerun `Setup-Spotlight.cmd`. Git excludes the virtual environment, server binaries and model files.
+- **All checks pass but the shortcut fails** — Start the window with `--desktop --no-hotkey` if another app uses Ctrl+Space.
+- **The app opens but an action fails** — Try one action at a time. Check that the target is installed, visible and running at the same Windows privilege level as Spotlight. Menu labels currently use English.
+
+For more diagnostics, see the [laptop checklist](SETUP.md#spotlight-on-another-windows-laptop). To update a Git checkout, quit TaskDive, run `git pull --ff-only` on `main` and rerun setup.
 
 ## Approval demo
 

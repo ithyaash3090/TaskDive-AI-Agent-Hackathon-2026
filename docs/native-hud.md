@@ -33,9 +33,12 @@ python scripts/setup_laptop.py --install-deps --install-llama --download-nlp
 python -m taskdive.hud
 ```
 
-On Windows, Spotlight selects this controller when the Qwen 3B model is installed.
-Use `--desktop` to select it explicitly. Without that model, Spotlight checks for
-the vision agent described below and falls back to the offline demo.
+On Windows, the default launcher selects the local controller when Qwen 3B is
+installed. Use `--desktop` to run only that controller. When the 4B vision
+agent is also available, the default launcher and tray mode use **Hybrid AI**.
+Hybrid mode can pass unsupported requests to the vision agent before desktop
+execution starts. Without 3B, the default launcher checks for the vision agent
+and falls back to the offline demo. Tray mode requires the 3B setup.
 
 Press **Ctrl+Space** to show the command bar. Type one request and press **Enter**.
 Spotlight releases focus before using the mouse or keyboard. Leave the target
@@ -55,8 +58,12 @@ Use `--no-hotkey` to leave Ctrl+Space free.
 | `Open a new tab` | Uses the active supported browser, Notepad or File Explorer. Next and previous tab also work on versions with tabs. |
 | `Scroll down` | Scrolls the center of the foreground window and checks for a visible change. |
 
-Supported apps are Notepad, Calculator, Paint, File Explorer, Edge, Chrome,
-Brave, Firefox, Visual Studio Code, Word and Excel, when installed. Use
+The native controller supports Notepad, Calculator, Paint, File Explorer, Edge,
+Chrome, Brave, Firefox, Visual Studio Code, Word and Excel, when installed.
+You can also request a standalone launch of an app in the
+[app catalog](../taskdive/agents/app_catalog.json), such as WhatsApp or Spotify.
+Some launches open the web version if the desktop app is unavailable.
+Those websites may use the internet. Model inference stays local. Use
 English menu labels. Text insertion is limited to a verified Notepad editor
 and 512 characters per request. Quote literal text that resembles commands.
 Copy changes the system clipboard. The controller does not run shell commands,
@@ -71,8 +78,7 @@ Run `python scripts/train_spotlight.py` to rebuild the classifier or append
 `--evaluate tests/fixtures/spotlight_commands.json` to check plans without
 executing them. The fixtures are regression examples for supported commands.
 
-Qwen converts the
-command into at most eight validated actions. Literal text is held in a
+Qwen converts the command into at most eight validated actions. Literal text is held in a
 temporary vault until insertion. Screenshots are processed in memory.
 Windows UI Automation provides control identities and bounds. OpenCV checks
 edges and matches each target against a fresh, wider crop. The controller

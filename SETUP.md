@@ -6,7 +6,9 @@
 2. Double-click **Setup-Spotlight.cmd** from the extracted folder. Leave the console open. The first run uses the internet to install dependencies, the CPU version of llama-server and the 2.1 GB Qwen2.5-Instruct 3B model. Rerun after an interrupted download to resume. A verified model already in `.taskdive/models/` is reused.
 3. Wait for four **PASS** lines and the readiness message. These test the planner without clicking or typing on the desktop. The launcher starts the tray app for this session. Press **Ctrl+Space**, then type `Could you pull up Notepad for me?` and press **Enter**. Leave the target window visible while it works.
 
-The app trains a small classifier from the included English examples and uses the 3B model on `127.0.0.1:8081`. Each computer does this locally. You can copy the verified `.taskdive/models/qwen2.5-3b-instruct-q4_k_m.gguf` to the same location on another authorized PC before setup to save bandwidth. Keep the Python environment and server process local to each machine. The vision model and projector are optional for this controller.
+The app trains a small classifier from the included English examples and uses the 3B model on `127.0.0.1:8081`. Each computer does this locally. You can copy the verified `.taskdive/models/qwen2.5-3b-instruct-q4_k_m.gguf` to the same location on another authorized PC before setup to save bandwidth. Keep the Python environment and server process local to each machine.
+
+The vision model and projector are optional. Tray mode uses hybrid planning when the local vision agent is available. For a consistent 3B-only session, quit the tray instance and run `.\.venv\Scripts\python.exe -m taskdive.hud --desktop`. The window should say **Local desktop · Qwen 3B**.
 
 To check an installation again, open PowerShell in the extracted folder and run
 
