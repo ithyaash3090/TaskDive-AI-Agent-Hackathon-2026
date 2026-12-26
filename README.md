@@ -7,6 +7,10 @@
 
 ---
 
+## Phase 1 design previews
+
+Open [the design system](web/prototypes/design.html) in a local browser after cloning the repository. The [design guide](docs/design-system.md) maps visual roles and interaction rules to the desktop HUD and Studio.
+
 ## The Problem
 
 Millions of critical back-office and cross-application workflows—reconciling invoices, updating legacy ERPs, extracting records from internal dashboards, and transferring structured data across desktop tools—still run inside software that exposes **no APIs**.

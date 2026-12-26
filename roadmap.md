@@ -64,7 +64,7 @@ flowchart LR
 - [ ] Author VLM prompt templates and ROI coordinate-grid encoding specs for cropped UI grounding; lead Phase 1 PR reviews.
 
 ### Pranav — UI/UX Lead & Frontend Designer
-- [ ] Define the TaskDive UI/UX design system (color palette, typography, elevation tokens, HUD translucency, and risk-tier visual language).
+- [x] Define the TaskDive UI/UX design system (color palette, typography, elevation tokens, HUD translucency, and risk-tier visual language). [Design guide](docs/design-system.md)
 - [ ] Create interactive wireframes and state flows for the `Ctrl+Space` Spotlight HUD, AR bounding-box overlay, and HITL Approval Pill.
 - [ ] Design information architecture and page layouts for the FastAPI Studio (`/workflows`, `/audit`, and `/sandbox` Judge Replay).
 
