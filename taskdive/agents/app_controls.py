@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from collections import deque
 from dataclasses import dataclass
 from functools import wraps
@@ -187,7 +188,11 @@ def _refreshable(lookup):
 @_refreshable
 def _document(window, origin):
     """Only match top-level visible documents of a catalog HTTPS origin."""
-    queue = deque([window])
+    # Chromium can keep a previous tab's renderer as a window child. UIA
+    # reports it as visible even though it is outside the browser's view.
+    children = window.GetChildren()
+    views = [c for c in children if getattr(c, "ClassName", "") == "BrowserRootView"]
+    queue = deque(views or children)
     for _ in range(600):
         if not queue:
             break
@@ -212,22 +217,48 @@ def _bind_web(desktop, plan, *, new_page=False, matches=None):
     if not origin:
         raise DesktopError("Invalid catalog site.")
 
-    @_refreshable
-    def active():
-        window = desktop.auto.GetForegroundControl()
-        if not window or not window.NativeWindowHandle:
-            return None
-        pid = window.ProcessId
-        if not any(
-            p.pid == pid
-            and p.exeName.casefold() == Path(plan.executable).name.casefold()
-            for p in desktop.auto.GetProcesses(False)
-        ):
+    auto = desktop.auto
+    browser = Path(plan.executable).name.casefold()
+    previous = auto.GetForegroundWindow()
+    can_focus = bool(previous and matches)
+    next_check = time.monotonic() + 0.7
+
+    def page(window, pids):
+        if not window or not window.NativeWindowHandle or window.ProcessId not in pids:
             return None
         document = _document(window, origin)
         if document and (matches is None or matches(document.GetValuePattern().Value)):
+            return document
+        return None
+
+    @_refreshable
+    def active():
+        nonlocal can_focus, next_check
+        desktop.check()
+        window = auto.GetForegroundControl()
+        pids = {
+            p.pid for p in auto.GetProcesses(False) if p.exeName.casefold() == browser
+        }
+        if not window or window.NativeWindowHandle != previous:
+            can_focus = False
+        document = page(window, pids)
+        if document and auto.GetForegroundWindow() == window.NativeWindowHandle:
             desktop.hwnd = window.NativeWindowHandle
             return document
+        # A browser may open the new tab behind the app that launched it.
+        # Only request focus once for a unique, verified search destination.
+        if can_focus and time.monotonic() >= next_check:
+            next_check = time.monotonic() + 0.7
+            candidates = [
+                w
+                for w in auto.GetRootControl().GetChildren()
+                if w.NativeWindowHandle != previous and page(w, pids)
+            ]
+            if len(candidates) == 1:
+                can_focus = False
+                desktop.check()
+                if auto.GetForegroundWindow() == previous:
+                    candidates[0].SetFocus()
         return None
 
     if not new_page:

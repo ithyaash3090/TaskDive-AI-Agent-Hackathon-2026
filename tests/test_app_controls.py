@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
 
+from taskdive.agents import app_controls
 from taskdive.agents.app_controls import (
     ControlRequest,
     control_action,
@@ -257,3 +258,76 @@ def test_stale_heading_retried_before_dispatch(desktop):
     desktop.wait = lambda predicate, *_: predicate() or predicate()
     control_action(desktop, parse_control("click Save in Notes"))
     invoke.Invoke.assert_called_once()
+
+
+def test_ignore_detached_chromium_renderer():
+    old = node("Document", "Old")
+    current = node("Document", "Current")
+    old.GetValuePattern = lambda: SimpleNamespace(Value="https://example.com/old")
+    current.GetValuePattern = lambda: SimpleNamespace(Value="https://example.com/new")
+    view = node("Pane", "")
+    view.ClassName = "BrowserRootView"
+    view.GetChildren = lambda: [current]
+    window = node("Window", "")
+    window.GetChildren = lambda: [old, view]
+    assert app_controls._document(window, "example.com") is current
+    current.IsOffscreen = True
+    assert app_controls._document(window, "example.com") is None
+
+
+@pytest.mark.parametrize("scenario", ["unique", "duplicate", "switched", "wrong query"])
+def test_only_focus_unique_search_if_user_stayed_put(desktop, monkeypatch, scenario):
+    auto = desktop.auto
+    browser = node("Window", "")
+    browser.ProcessId = 44
+    browser.NativeWindowHandle = 42
+    current = desktop.root
+    doc = node("Document", "Result")
+    url = "https://example.com/search?q=one"
+    doc.GetValuePattern = lambda: SimpleNamespace(
+        Value=url if scenario != "wrong query" else "https://example.com/search?q=other"
+    )
+    browser.GetChildren = lambda: [doc]
+
+    def focus():
+        nonlocal current
+        current = browser
+
+    browser.SetFocus = Mock(side_effect=focus)
+    auto.GetProcesses = lambda _: [SimpleNamespace(pid=44, exeName="chrome.exe")]
+    auto.GetForegroundWindow = lambda: current.NativeWindowHandle
+    auto.GetForegroundControl = lambda: current
+    windows = [browser, browser] if scenario == "duplicate" else [browser]
+    auto.GetRootControl = lambda: SimpleNamespace(GetChildren=lambda: windows)
+
+    def launch(plan):
+        nonlocal current
+        if scenario == "switched":
+            current = SimpleNamespace(NativeWindowHandle=90, ProcessId=45)
+
+    monkeypatch.setattr(app_controls, "execute_launch_resolution", launch)
+    monkeypatch.setattr(
+        app_controls, "time", SimpleNamespace(monotonic=Mock(side_effect=range(15)))
+    )
+
+    def wait(predicate, message, timeout):
+        for _ in range(3):
+            if result := predicate():
+                return result
+        raise DesktopError(message)
+
+    desktop.wait = wait
+    plan = SimpleNamespace(url=url, executable="chrome.exe")
+
+    def bind():
+        return app_controls._bind_web(
+            desktop, plan, new_page=True, matches=lambda v: v == url
+        )
+
+    if scenario == "unique":
+        assert bind() is doc
+        browser.SetFocus.assert_called_once()
+    else:
+        with pytest.raises(DesktopError):
+            bind()
+        browser.SetFocus.assert_not_called()
