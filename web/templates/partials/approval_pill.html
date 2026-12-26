@@ -26,20 +26,22 @@
       id="approval-payload-input"
       class="approval-pill__textarea"
       maxlength="500"
+      aria-describedby="approval-payload-validation"
+      {% if sample_only %}readonly{% endif %}
       aria-invalid="{{ 'true' if val_state == 'invalid' else 'false' }}">{{ payload_text }}</textarea>
 
     {% if val_state == "invalid" %}
-    <p class="validation-indicator validation-indicator--invalid" role="alert">
+    <p id="approval-payload-validation" class="validation-indicator validation-indicator--invalid" role="alert">
       {{ icon("status-error") }}
       <span>{{ validation_message | default("Keep all masked tokens in order (1–500 chars).") }}</span>
     </p>
     {% elif val_state == "valid" %}
-    <p class="validation-indicator validation-indicator--valid" role="status">
+    <p id="approval-payload-validation" class="validation-indicator validation-indicator--valid" role="status">
       {{ icon("status-verified") }}
       <span>{{ validation_message | default("Masked tokens intact. Ready for re-approval.") }}</span>
     </p>
     {% else %}
-    <p class="validation-indicator validation-indicator--editing">
+    <p id="approval-payload-validation" class="validation-indicator validation-indicator--editing">
       <span>{{ validation_message | default("Keep tokens in order. Edits require fresh approval.") }}</span>
     </p>
     {% endif %}
@@ -48,7 +50,8 @@
   <div class="approval-pill__payload" aria-label="Masked payload preview">{{ payload_text or "No text payload" }}</div>
   {% endif %}
 
-  <div class="approval-pill__actions">
+  {% if show_actions | default(true) %}
+  <div class="approval-pill__actions"{% if sample_only %} inert{% endif %}>
     <button type="button" class="approval-pill__btn approval-pill__btn--abort">
       <span>Abort</span>
       <kbd class="keycap">Esc</kbd>
@@ -67,4 +70,5 @@
       <kbd class="keycap">{{ "Ctrl+Enter" if is_editing else "Enter" }}</kbd>
     </button>
   </div>
+  {% endif %}
 </section>

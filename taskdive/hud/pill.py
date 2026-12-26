@@ -44,7 +44,14 @@ class ApprovalPill(QFrame):
             QLabel#warning { color: {{danger}}; font-weight: 600; }
             QLabel#note { color: {{muted}}; font-size: 13px; }
             QLabel#drawer { color: {{accent}}; font-weight: 600; }
-            QLabel#shortcuts { color: {{muted}}; font-size: 12px; }
+            QLabel#shortcutHint { color: {{muted}}; font-size: 12px; }
+            QLabel#shortcutKey {
+                color: {{muted}}; background: {{surface}};
+                border: 1px solid {{line}}; border-bottom-width: 2px;
+                border-radius: 5px; padding: 1px 5px;
+                font-family: "Cascadia Mono", "Consolas", monospace;
+                font-size: 12px;
+            }
             QPlainTextEdit { background: {{canvas}}; border: 1px solid {{line}};
                 border-radius: 9px; padding: 9px; }
             QPlainTextEdit:focus { border: 2px solid {{accent}}; }
@@ -109,10 +116,22 @@ class ApprovalPill(QFrame):
         self.buttons.addWidget(self.edit)
         self.buttons.addWidget(self.accept)
         layout.addLayout(self.buttons)
-        self.shortcuts = QLabel(objectName="shortcuts")
-        self.shortcuts.setWordWrap(True)
-        layout.addWidget(self.shortcuts)
+        shortcuts = QHBoxLayout()
+        self.approve_key, self.approve_hint = self._add_shortcut(shortcuts, "Enter", "approves")
+        self._add_shortcut(shortcuts, "Esc", "aborts")
+        self.edit_key, self.edit_hint = self._add_shortcut(shortcuts, "E", "edits")
+        shortcuts.addStretch()
+        layout.addLayout(shortcuts)
         self.hide()
+
+    def _add_shortcut(self, row, key, hint):
+        pair = QHBoxLayout()
+        keycap = QLabel(key, objectName="shortcutKey")
+        caption = QLabel(hint, objectName="shortcutHint")
+        pair.addWidget(keycap)
+        pair.addWidget(caption)
+        row.addLayout(pair)
+        return keycap, caption
 
     def set_compact(self, compact):
         self.buttons.setDirection(
@@ -156,13 +175,11 @@ class ApprovalPill(QFrame):
         self.body.setPlainText(self.review.payload or "No text payload")
         self.edit.setText("Discard edits" if self.editing else "Edit")
         self.accept.setText("Request review" if self.editing else "Approve")
-        if self.editing:
-            keys = "Ctrl+Enter requests review  ·  Esc aborts"
-        else:
-            keys = "Enter approves  ·  Esc aborts"
-            if self.review.payload:
-                keys += "  ·  E edits"
-        self.shortcuts.setText(keys)
+        self.approve_key.setText("Ctrl+Enter" if self.editing else "Enter")
+        self.approve_hint.setText("requests review" if self.editing else "approves")
+        show_edit_key = bool(self.review.payload) and not self.editing
+        self.edit_key.setVisible(show_edit_key)
+        self.edit_hint.setVisible(show_edit_key)
         self.accept.setProperty("external", not self.editing)
         self.accept.style().unpolish(self.accept)
         self.accept.style().polish(self.accept)

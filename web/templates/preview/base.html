@@ -12,7 +12,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>{{ pages[page][0] }} · TaskDive Studio</title>
+  <title>{{ page_title or pages[page][0] }} · TaskDive Studio</title>
   <link rel="stylesheet" href="/static/studio.css">
   <script defer src="/static/studio.js"></script>
   {% block assets %}{% endblock %}
@@ -31,6 +31,7 @@
     <nav aria-label="Prototypes">
       <p class="eyebrow">Prototypes</p>
       <a href="/hud">{{ icon("spot") }}Spotlight HUD {{ icon("out") }}</a>
+      <a href="/hud/approval"{% if page == "approval" %} aria-current="page"{% endif %}>{{ icon("shield") }}Approval Pill</a>
       <a href="/design">{{ icon("palette") }}Design system {{ icon("out") }}</a>
     </nav>
     <div class="sidebar-foot">{{ icon("shield") }}<div>Local preview<p class="muted caption">No agent connected</p></div></div>
@@ -40,7 +41,7 @@
     <header class="page-title">
       <div>
         <p class="eyebrow">TaskDive Studio</p>
-        <h1>{{ pages[page][0] }}</h1>
+        <h1>{{ page_title or pages[page][0] }}</h1>
       </div>
       <span class="sample">{{ icon("flask") }}Sample data</span>
     </header>

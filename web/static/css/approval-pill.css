@@ -4,6 +4,10 @@
 @import url("./tokens.css");
 @import url("./badges.css");
 
+.approval-preview-samples {
+  margin-block: var(--space-3) var(--space-6);
+}
+
 .approval-pill {
   display: flex;
   flex-direction: column;
