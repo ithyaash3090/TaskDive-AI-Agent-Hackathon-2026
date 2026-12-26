@@ -1,0 +1,263 @@
+/* TaskDive • Spotlight HUD Visual States & Micro-Transitions
+ * Covers: listening, grounding, executing, interrupted
+ * Reuses Phase 1 tokens (tokens.css) and badge styles (badges.css).
+ */
+@import url("./tokens.css");
+@import url("./badges.css");
+
+.spotlight-hud {
+  position: relative;
+  max-width: 680px;
+  padding: var(--space-4) var(--space-6);
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: var(--r-hud);
+  box-shadow: var(--elevation-3);
+  transition:
+    border-color var(--settle) ease,
+    box-shadow var(--settle) ease,
+    background-color var(--quick) ease,
+    transform var(--quick) ease;
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .spotlight-hud {
+    background: var(--hud-fill);
+    backdrop-filter: blur(var(--hud-blur));
+  }
+}
+
+.spotlight-hud__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.spotlight-hud__title {
+  font-size: var(--heading);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.spotlight-hud__status {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.hud-state-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+  transition: transform var(--quick) ease, opacity var(--quick) ease;
+}
+
+.spotlight-hud__input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.spotlight-hud__input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  font: 400 var(--lead)/1.4 var(--sans);
+  transition: border-color var(--quick) ease, box-shadow var(--quick) ease;
+}
+
+.spotlight-hud__input:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Progress Bar Micro-Transition */
+.hud-progress {
+  height: 3px;
+  margin-top: var(--space-3);
+  border-radius: 999px;
+  background: var(--inset);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity var(--settle) ease;
+}
+
+.hud-progress__bar {
+  height: 100%;
+  width: 38%;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: translateX(-100%);
+}
+
+/* Step Breadcrumb Pills */
+.hud-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-steps__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--inset);
+  color: var(--muted);
+  font-size: var(--caption);
+  font-weight: 500;
+  transition:
+    background-color var(--settle) ease,
+    color var(--settle) ease,
+    transform var(--quick) ease;
+}
+
+.hud-steps__item[aria-current="step"] {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 650;
+  transform: translateY(-1px);
+}
+
+.spotlight-hud__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  color: var(--muted);
+  font-size: var(--caption);
+}
+
+/* Visual State 1: Listening (Ready for command / voice input) */
+.spotlight-hud[data-hud-state="listening"] {
+  border-color: var(--accent);
+  box-shadow: var(--elevation-3), 0 0 0 3px var(--tint);
+}
+
+.spotlight-hud[data-hud-state="listening"] .hud-state-dot {
+  animation: hud-pulse 1.6s ease-in-out infinite;
+}
+
+/* Visual State 2: Grounding (Tier-1 UIA / Tier-2 ROI VLM target lookup) */
+.spotlight-hud[data-hud-state="grounding"] {
+  border-color: var(--change);
+  box-shadow: var(--elevation-3), 0 0 0 3px var(--change-bg);
+}
+
+.spotlight-hud[data-hud-state="grounding"] .hud-state-dot {
+  animation: hud-scan 1.1s ease-in-out infinite;
+}
+
+.spotlight-hud[data-hud-state="grounding"] .hud-progress {
+  opacity: 1;
+}
+
+.spotlight-hud[data-hud-state="grounding"] .hud-progress__bar {
+  background: var(--change);
+  animation: hud-indeterminate 1.4s ease-in-out infinite;
+}
+
+/* Visual State 3: Executing (Active step kinematics & verification) */
+.spotlight-hud[data-hud-state="executing"] {
+  border-color: var(--accent);
+  box-shadow: var(--elevation-3), 0 0 0 4px var(--ar-glow);
+}
+
+.spotlight-hud[data-hud-state="executing"] .hud-progress {
+  opacity: 1;
+}
+
+.spotlight-hud[data-hud-state="executing"] .hud-progress__bar {
+  background: var(--accent);
+  animation: hud-indeterminate 1.1s linear infinite;
+}
+
+/* Visual State 4: Interrupted (Esc halt / blocker pause) */
+.spotlight-hud[data-hud-state="interrupted"] {
+  border-color: var(--commit);
+  box-shadow: var(--elevation-3), 0 0 0 3px var(--commit-bg);
+}
+
+.spotlight-hud[data-hud-state="interrupted"] .hud-state-dot {
+  animation: none;
+  transform: scale(1);
+}
+
+.spotlight-hud[data-hud-state="interrupted"] .hud-progress {
+  opacity: 0;
+}
+
+@keyframes hud-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.3);
+  }
+}
+
+@keyframes hud-scan {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes hud-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(360%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spotlight-hud,
+  .spotlight-hud__input,
+  .hud-state-dot,
+  .hud-progress,
+  .hud-steps__item {
+    transition-duration: 0ms;
+  }
+
+  .spotlight-hud[data-hud-state="listening"] .hud-state-dot,
+  .spotlight-hud[data-hud-state="grounding"] .hud-state-dot,
+  .spotlight-hud[data-hud-state="grounding"] .hud-progress__bar,
+  .spotlight-hud[data-hud-state="executing"] .hud-progress__bar {
+    animation: none;
+  }
+
+  .hud-progress__bar {
+    transform: translateX(0);
+    width: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .spotlight-hud {
+    border: 2px solid ButtonText;
+  }
+}
