@@ -7,6 +7,7 @@ import threading
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 
 from taskdive import AgentState, EventTopic, ExecutionEvent
+from taskdive.agents.app_launcher import AppLaunchError
 from taskdive.agents.desktop_language import RejectedCommand
 from taskdive.agents.desktop_plan import (
     NLP_CONFIG,
@@ -148,10 +149,10 @@ class DesktopRunner(QObject):
                     result = desktop.perform(step)
                 if not stop.is_set():
                     self._publish(run_id, AgentState.COMPLETED, result)
-        except (DesktopError, VLMClientError) as exc:
+        except (DesktopError, AppLaunchError, VLMClientError) as exc:
             if (
                 not started_execution
-                and not isinstance(exc, RejectedCommand)
+                and not isinstance(exc, (RejectedCommand, AppLaunchError))
                 and self.vision_fallback is not None
                 and not stop.is_set()
             ):
@@ -164,7 +165,7 @@ class DesktopRunner(QObject):
                 target_hwnd = getattr(self.window, "last_external_hwnd", None)
                 self.vision_fallback.run_sync(run_id, command, target_hwnd=target_hwnd)
                 return
-            if isinstance(exc, DesktopError):
+            if isinstance(exc, (DesktopError, AppLaunchError)):
                 message = str(exc)
             elif isinstance(exc, (VLMTimeoutError, VLMUnavailableError)):
                 message = "Local Vision model did not respond on port 8080. Run setup_laptop.py --check."

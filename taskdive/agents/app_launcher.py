@@ -132,6 +132,10 @@ _FILE_CATEGORY_EXTS: dict[str, frozenset[str]] = {
     "powerpoint": frozenset({".ppt", ".pptx"}),
     "ppt": frozenset({".ppt", ".pptx"}),
     "presentation": frozenset({".ppt", ".pptx"}),
+    "video": frozenset({".mp4", ".mkv", ".avi", ".mov", ".webm"}),
+    "audio": frozenset({".mp3", ".wav", ".flac", ".m4a"}),
+    "code": frozenset({".py", ".js", ".ts", ".html", ".css", ".json", ".c", ".cpp", ".java"}),
+    "archive": frozenset({".zip", ".rar", ".7z"}),
     "file": frozenset(),
 }
 
@@ -154,6 +158,14 @@ _USER_FILE_EXTS = frozenset(
         ".jpg",
         ".jpeg",
         ".webp",
+        ".mp4",
+        ".mkv",
+        ".mp3",
+        ".wav",
+        ".py",
+        ".json",
+        ".html",
+        ".zip",
         ".url",
         ".lnk",
     }

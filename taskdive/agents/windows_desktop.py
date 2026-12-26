@@ -416,12 +416,11 @@ class WindowsDesktop:
     def _open_catalog_app(self, app: str) -> str:
         try:
             resolution = DesktopAppResolver().resolve_launch_plan(app)
+            before_hwnd = self.auto.GetForegroundWindow()
+            self.check()
+            execute_launch_resolution(resolution)
         except AppLaunchError as exc:
             raise DesktopError(str(exc)) from exc
-
-        before_hwnd = self.auto.GetForegroundWindow()
-        self.check()
-        execute_launch_resolution(resolution)
 
         def activated():
             window = self.auto.GetForegroundControl()

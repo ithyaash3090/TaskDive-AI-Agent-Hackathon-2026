@@ -312,20 +312,27 @@ def _bind(desktop, app, *, plan=None, search=None):
         return desktop.auto.ControlFromHandle(desktop.hwnd)
     try:
         plan = plan or DesktopAppResolver().resolve_launch_plan(app)
+        execute_flag = plan.kind == "browser_url"
     except AppLaunchError as exc:
-        raise DesktopError("Couldn’t locate that application on this PC.") from exc
+        raise DesktopError(str(exc)) from exc
     # The general app launcher can suggest approximate matches. Never operate
     # a control in a fuzzy match or an unrelated browser tab.
-    if plan.kind == "browser_url":
+    if execute_flag:
         if search and _origin(plan.url) in _SEARCH_ROUTES:
             return _search_page(desktop, plan, search)
-        return _bind_web(desktop, plan)
+        try:
+            return _bind_web(desktop, plan)
+        except AppLaunchError as exc:
+            raise DesktopError(str(exc)) from exc
     if plan.kind in {"file", "folder"}:
         raise DesktopError("Open the file first, then use ‘in this app’.")
     if _ident(plan.display_name) != _ident(app.removesuffix(".exe")):
         raise DesktopError("Use the exact installed desktop app name.")
     desktop.check()
-    execute_launch_resolution(plan)
+    try:
+        execute_launch_resolution(plan)
+    except AppLaunchError as exc:
+        raise DesktopError(str(exc)) from exc
 
     def active():
         window = desktop.auto.GetForegroundControl()
