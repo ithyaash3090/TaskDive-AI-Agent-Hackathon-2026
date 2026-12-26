@@ -506,3 +506,67 @@ def test_ambiguous_status_does_not_view_first_one(controller):
     one.Invoke.assert_not_called()
     controller._status("Sam B")
     two.Invoke.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    "command,action,contact,web",
+    [
+        ("go to whatsapp and call Jo S", "voice", "Jo S", False),
+        ("switch to WhatsApp web and video call Jo S", "video", "Jo S", True),
+        ("call Jo S", "voice", "Jo S", False),
+        ("video call Alex Smith", "video", "Alex Smith", False),
+    ],
+)
+def test_go_to_whatsapp_and_bare_call_actions(command, action, contact, web):
+    parsed = parse_whatsapp_action(command)
+    assert parsed == WhatsAppAction(action, contact, web)
+
+
+def test_go_to_whatsapp_send_and_safe_non_call_phrases():
+    assert wa.parse_whatsapp("go to whatsapp and send hi to Sam") == wa.WhatsAppMessage(
+        "Sam", "hi"
+    )
+    assert parse_whatsapp_action("How do I call Jo S?") is None
+    assert parse_whatsapp_action("open notepad and type call Jo S") is None
+    with pytest.raises(RejectedCommand):
+        parse_whatsapp_action("call him")
+    with pytest.raises(RejectedCommand):
+        parse_whatsapp_action("call history")
+
+
+def test_whatsapp_sender_reuses_open_window_without_relaunch(monkeypatch):
+    site = Node("Document", "")
+    site.Value = "https://web.whatsapp.com/"
+    win = Node("Window", "WhatsApp - Google Chrome", site)
+    win.NativeWindowHandle = 777
+    win.ProcessId = 4242
+    root = Node("Pane", "Desktop", win)
+    proc = SimpleNamespace(pid=4242, exeName="chrome.exe")
+
+    auto = SimpleNamespace(
+        GetProcesses=lambda _: [proc],
+        GetRootControl=lambda: root,
+        GetForegroundControl=lambda: win,
+    )
+    desktop = SimpleNamespace(
+        auto=auto,
+        hwnd=0,
+        check=lambda: None,
+        wait=lambda fn, _msg, _sec=15: fn(),
+    )
+    sender = wa.WhatsAppSender(desktop)
+    sender._check = Mock()
+    sender._focus_window = Mock()
+
+    plan = SimpleNamespace(
+        kind="browser_url",
+        executable=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    )
+    monkeypatch.setattr(wa.DesktopAppResolver, "resolve_launch_plan", Mock(return_value=plan))
+    launch = Mock()
+    monkeypatch.setattr(wa, "execute_launch_resolution", launch)
+
+    sender._open(web=False)
+    launch.assert_not_called()
+    sender._focus_window.assert_called_once_with(win)
+    sender._check.assert_called_once_with()

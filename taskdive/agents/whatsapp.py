@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ctypes
 import re
+import sys
 import unicodedata
 from collections import deque
 from dataclasses import dataclass
@@ -20,7 +22,7 @@ from taskdive.agents.executor import _win32_send_unicode_text
 _APP = r"whats\s?app?(?: web)?"
 _PREFIX = re.compile(
     rf"^(?:please |(?:can|could) you (?:please )?)?"
-    rf"(?:(?:open|launch|start) (?P<app>{_APP})(?:,? (?:and then|and|then) |, ))?"
+    rf"(?:(?:open|launch|start|go to|switch to|bring up|pull up) (?P<app>{_APP})(?:,? (?:and then|and|then) |, ))?"
     r"send +(?P<body>.+)$",
     re.I,
 )
@@ -135,6 +137,49 @@ class WhatsAppSender:
         self.desktop = desktop
         self.auto = desktop.auto
 
+    def _existing_window(self, processes):
+        get_root = getattr(self.auto, "GetRootControl", None)
+        get_procs = getattr(self.auto, "GetProcesses", None)
+        if not callable(get_root) or not callable(get_procs):
+            return None
+        pids = {
+            p.pid
+            for p in get_procs(False)
+            if getattr(p, "exeName", "").lower() in processes
+        }
+        if not pids:
+            return None
+        root = get_root()
+        if root is None:
+            return None
+        for win in root.GetChildren():
+            hwnd = getattr(win, "NativeWindowHandle", 0)
+            if not hwnd or getattr(win, "ProcessId", None) not in pids:
+                continue
+            if not getattr(win, "IsOffscreen", False):
+                for node in _walk(win, depth=18):
+                    if (
+                        node.ControlTypeName == "DocumentControl"
+                        and _site(node)
+                        and not node.IsOffscreen
+                    ):
+                        return win
+            elif "whatsapp" in (getattr(win, "Name", "") or "").lower():
+                return win
+        return None
+
+    def _focus_window(self, window) -> None:
+        hwnd = getattr(window, "NativeWindowHandle", 0)
+        if hwnd and sys.platform == "win32":
+            user32 = ctypes.windll.user32
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)
+            user32.SetForegroundWindow(hwnd)
+            return
+        focus = getattr(window, "SetFocus", None)
+        if callable(focus):
+            focus()
+
     def _open(self, web):
         desktop = self.desktop
         desktop.check()
@@ -142,15 +187,28 @@ class WhatsAppSender:
             plan = DesktopAppResolver().resolve_launch_plan(
                 "whatsapp web" if web else "whatsapp"
             )
-            execute_launch_resolution(plan)
         except AppLaunchError as exc:
             raise DesktopError("Install WhatsApp or a supported browser.") from exc
 
         processes = (
             {Path(plan.executable).name.lower()}
             if plan.kind == "browser_url"
-            else {"whatsapp.root.exe", "whatsapp.exe", "whatsappdesktop.exe"}
+            else {
+                "whatsapp.root.exe",
+                "whatsapp.exe",
+                "whatsappdesktop.exe",
+                "applicationframehost.exe",
+            }
         )
+
+        existing = self._existing_window(processes)
+        if existing is not None:
+            self._focus_window(existing)
+        else:
+            try:
+                execute_launch_resolution(plan)
+            except AppLaunchError as exc:
+                raise DesktopError("Install WhatsApp or a supported browser.") from exc
 
         def opened():
             window = self.auto.GetForegroundControl()

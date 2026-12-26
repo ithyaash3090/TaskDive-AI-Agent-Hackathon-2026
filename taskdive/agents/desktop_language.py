@@ -323,14 +323,17 @@ def normalize_request(safe: str, token: str | None, apps, menus, native_apps) ->
     phrases = [_phrase(part, token, apps, menus) for part in pieces]
     # Catalog launches can open a browser. Do not treat that browser as the
     # named native application's editor or apply follow-up actions to it.
-    for phrase in phrases:
+    for index, phrase in enumerate(phrases):
         for key in apps.keys() - native_apps.keys():
             if phrase.lower().split(" and ", 1)[0] in {
                 prefix + apps[key][0] for prefix in ("open ", "switch to ", "close ")
-            } and (
-                len(phrases) != 1 or not phrase.lower().startswith(("open ", "close "))
-            ):
-                raise DesktopError(
-                    "Open that app by itself before requesting another action."
-                )
+            }:
+                if len(phrases) == 1 and phrase.lower() == f"switch to {apps[key][0]}":
+                    phrases[index] = f"open {apps[key][0]}"
+                elif (
+                    len(phrases) != 1 or not phrase.lower().startswith(("open ", "close "))
+                ):
+                    raise DesktopError(
+                        "Open that app by itself before requesting another action."
+                    )
     return " and ".join(phrases)

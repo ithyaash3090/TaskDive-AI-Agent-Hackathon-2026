@@ -404,8 +404,39 @@ def _compile_library_nlp(safe: str) -> Plan:
 
 
 _DIRECT_OPEN_FILE_RE = re.compile(
-    r"^(?:open|launch|start|show|pull up|load|view)\s+(?P<target>.+)$",
+    r"^(?:open|launch|start|show|pull up|load|view|go to)\s+(?P<target>.+)$",
     re.IGNORECASE,
+)
+_VAGUE_OPEN_TARGETS = frozenset(
+    {
+        "anything",
+        "something",
+        "nothing",
+        "everything",
+        "it",
+        "this",
+        "that",
+        "there",
+        "here",
+        "one",
+        "some",
+        "someone",
+        "anyone",
+        "tab",
+        "new tab",
+        "a new tab",
+        "blank tab",
+        "a blank tab",
+        "window",
+        "menu",
+        "app",
+        "application",
+        "program",
+        "file",
+        "folder",
+        "home",
+        "settings",
+    }
 )
 _DIRECT_CLOSE_WINDOW_RE = re.compile(
     r"^(?:close|quit|exit|shut(?: down)?)\s+(?:(?:the|my|this|existing|exisiting|current|currently|open|opened|running|active)\s+)*(?P<target>.+?)(?:\s+(?:app|application|window|program))?$",
@@ -463,7 +494,12 @@ def parse_direct_desktop_action(
             target_norm == k or target_norm in aliases
             for k, aliases in all_apps.items()
         )
-        if not is_known_app and is_safe_app_launch_target(target):
+        if (
+            not is_known_app
+            and target_norm not in _VAGUE_OPEN_TARGETS
+            and not re.search(r"\bor\b", target_norm)
+            and is_safe_app_launch_target(target)
+        ):
             app_resolver = resolver or DesktopAppResolver()
             try:
                 res = app_resolver.resolve_file_or_folder_launch(target)
@@ -473,6 +509,12 @@ def parse_direct_desktop_action(
                 return Action(action="open", value=target)
             if has_hint:
                 raise RejectedCommand(f"Could not find '{target}' on Desktop.")
+            try:
+                app_resolver.resolve_launch_plan(target)
+            except AppLaunchError:
+                pass
+            else:
+                return Action(action="open", value=target)
 
     close_match = _DIRECT_CLOSE_WINDOW_RE.fullmatch(clean)
     if close_match:
