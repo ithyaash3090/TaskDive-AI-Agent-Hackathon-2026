@@ -10,7 +10,8 @@ from fastapi.templating import Jinja2Templates
 
 from taskdive.hud.examples import SAMPLES as FRAME_SAMPLES
 
-from .audit_frames import FrameView, compare_roi, sample_frame, sample_frame_png
+from .audit_frames import FrameView, sample_frame_png
+from .audit_views import audit_context, audit_samples
 from .scaffolding import create_templates
 from .workflow_views import sample_workflows
 
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parent
 SAMPLES = ROOT / "prototypes"
 RUNS = json.loads((SAMPLES / "runs.json").read_text(encoding="utf-8"))
 WORKFLOWS = sample_workflows(RUNS)
+AUDIT_SAMPLES = audit_samples(RUNS)
 PAGES = {
     "workflows": ("Workflows", "grid"),
     "audit": ("Audit inspector", "list"),
@@ -118,11 +120,17 @@ def studio(request: Request, page: str, run: str = "invoice", step: int | None =
     if not 1 <= step <= len(steps):
         raise HTTPException(404, "Unknown sample step")
     current = steps[step - 1]
-    roi_score = None
     if page == "audit":
-        roi_score = compare_roi(
-            sample_frame(current, before=True), sample_frame(current)
-        ).similarity
+        return templates.TemplateResponse(
+            request=request,
+            name="audit.html",
+            context={
+                "page": page,
+                "pages": PAGES,
+                "risks": RISKS,
+                **audit_context(AUDIT_SAMPLES, run, step, current),
+            },
+        )
     return templates.TemplateResponse(
         request=request,
         name=f"{page}.html",
@@ -136,7 +144,6 @@ def studio(request: Request, page: str, run: str = "invoice", step: int | None =
             "run": selected,
             "step": step,
             "current": current,
-            "roi_score": roi_score,
             "risks": RISKS,
             "total_ms": sum(item["ms"] for item in steps),
             "trace_cards": RUNS if page == "sandbox" else None,

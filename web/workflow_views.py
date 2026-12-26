@@ -27,7 +27,7 @@ def sample_workflows(runs):
     }
 
 
-def _positive_metric(value):
+def positive_metric(value):
     if type(value) is int and value > 0:
         return value
     if type(value) is float and isfinite(value) and value > 0:
@@ -44,7 +44,7 @@ def ledger_workflow(run: AuditRunRecord, records: list[AuditStepRecord]):
             "name": item.intent or item.action_type or item.step_id,
             "risk": item.risk_tier,
             "route": GROUNDING.get(item.ground_source),
-            "ms": _positive_metric(item.latency_ms),
+            "ms": positive_metric(item.latency_ms),
         }
         for item in records
     ]
@@ -59,7 +59,7 @@ def ledger_workflow(run: AuditRunRecord, records: list[AuditStepRecord]):
         "steps": steps,
         "timed_steps": len(timings),
         "step_ms": sum(timings) if timings else None,
-        "elapsed_ms": _positive_metric(run.metadata.get("elapsed_ms")),
+        "elapsed_ms": positive_metric(run.metadata.get("elapsed_ms")),
         # A zero is also written for newly created runs before there is any measurement.
-        "egress_kb": _positive_metric(run.cloud_egress_kb),
+        "egress_kb": positive_metric(run.cloud_egress_kb),
     }

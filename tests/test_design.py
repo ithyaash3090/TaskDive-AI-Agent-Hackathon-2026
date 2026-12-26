@@ -33,6 +33,9 @@ def luminance(role):
         ("change", "change-bg"),
         ("commit", "commit-bg"),
         ("danger", "danger-bg"),
+        ("ink", "commit-bg"),
+        ("ink", "read-bg"),
+        ("commit", "surface"),
     ],
 )
 def test_text_contrast(foreground, background):

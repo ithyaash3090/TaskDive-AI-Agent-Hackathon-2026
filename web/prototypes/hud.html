@@ -33,7 +33,7 @@
           <button type="button" data-mode="draft">Draft reminder</button>
           <button type="button" data-mode="send">Send reminder</button>
         </div>
-        <p id="hint" role="alert" hidden>Choose one of the three sample commands to continue.</p>
+        <p id="hint" class="notice" data-tone="error" role="alert" hidden>Choose one of the three sample commands to continue.</p>
       </form>
       <ol id="steps" hidden>
         <li>Read invoice</li>
@@ -44,7 +44,7 @@
       <form id="editor" autocomplete="off" hidden>
         <label for="payload">Reminder text · Use sample data only</label>
         <textarea id="payload" rows="3" maxlength="180" required spellcheck="false"></textarea>
-        <p id="validation" role="alert" hidden>Enter a message and keep the [INVOICE_ID_1] token.</p>
+        <p id="validation" class="notice" data-tone="error" role="alert" hidden>Enter a message and keep the [INVOICE_ID_1] token.</p>
         <div class="actions">
           <button class="btn" id="discard" type="button">Discard edits</button>
           <button class="btn primary">Save for review</button>

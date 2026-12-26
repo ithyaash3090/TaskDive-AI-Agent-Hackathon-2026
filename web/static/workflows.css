@@ -87,32 +87,6 @@
 .examples .btn { font-size: var(--caption); }
 .workflow-workspace { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
 .workflow-list { min-width: 0; }
-.workflow-filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
-  align-items: end;
-  gap: var(--space-3);
-  padding: var(--space-4);
-}
-.workflow-filters > div {
-  display: grid;
-  gap: var(--space-1);
-}
-.workflow-filters label {
-  font-size: var(--caption);
-  font-weight: 600;
-}
-.workflow-filters input, .workflow-filters select {
-  width: 100%;
-  min-width: 0;
-  min-height: 40px;
-}
-.workflow-filters input {
-  border: 1px solid var(--control);
-  border-radius: var(--r-control);
-  padding-inline: var(--space-3);
-}
-.workflow-filters .btn { justify-self: start; color: var(--accent); }
 .workflow-count { margin: 0; padding: var(--space-2) var(--space-4); }
 .workflow-table { border-collapse: separate; border-spacing: 0; width: 100%; table-layout: fixed; }
 .workflow-table th {
@@ -142,22 +116,9 @@
 .workflow-table .workflow-link:hover, .workflow-table .workflow-link[aria-current] { background: transparent; }
 .workflow-subtitle { display: block; margin-top: var(--space-1); }
 .workflow-workspace .status { white-space: normal; overflow-wrap: anywhere; }
-.workflow-workspace .status::before { flex: none; }
-.workflow-workspace .status[data-state] { color: var(--muted); }
-.workflow-workspace .status[data-state="Completed"] { color: var(--read); }
-.workflow-workspace .status:is([data-state="Needs approval"], [data-state="Awaiting approval"]) { color: var(--commit); }
-.workflow-workspace .status:is([data-state="Running"], [data-state="Executing"], [data-state="Grounding"], [data-state="Verifying"]) { color: var(--accent); }
-.workflow-workspace .status:is([data-state="Recovered"], [data-state="Recovering"]) { color: var(--change); }
-.workflow-workspace .status:is([data-state="Failed"], [data-state="Interrupted"]) { color: var(--danger); }
 .workflow-empty { padding: var(--space-6) var(--space-4); border-top: 1px solid var(--line); }
 .workflow-empty p { margin-top: var(--space-1); }
 .workflow-refresh-message { margin-bottom: var(--space-3); color: var(--muted); }
-.workflow-refresh-message[data-error="true"] {
-  padding: var(--space-3);
-  color: var(--danger);
-  background: var(--danger-bg);
-  border-radius: var(--r-control);
-}
 #refresh-workflows[aria-disabled="true"] { opacity: .65; cursor: wait; }
 .inspection-title { overflow-wrap: anywhere; }
 .inspection-title h2 { margin-bottom: var(--space-1); }

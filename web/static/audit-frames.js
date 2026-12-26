@@ -8,6 +8,23 @@ const frameContext = document.querySelector("#frame-context");
 const roiLegend = document.querySelector("#roi-legend");
 let frameMode = "masked";
 
+const frames = [referenceFrame, comparisonFrame];
+const modeDescriptions = {
+  raw: "Compare the same frame with and without fictional values.",
+  delta: "Color shows structural change within the outlined control. SSIM of 1.000 means identical structure.",
+  masked: "The outline marks the target control.",
+};
+
+function updateFrameStatus() {
+  const loading = frames.some(frame => !frame.complete);
+  const failed = !loading && frames.some(frame => frame.naturalWidth === 0);
+  frameContext.dataset.error = String(failed);
+  frameContext.textContent = loading ? "Loading sample frames…"
+    : failed ? "A sample frame could not load. Choose a frame view to retry."
+      : modeDescriptions[frameMode];
+  roiLegend.hidden = frameMode !== "delta" || loading || failed;
+}
+
 function showFrame(mode) {
   const raw = mode === "raw";
   const delta = mode === "delta";
@@ -19,12 +36,14 @@ function showFrame(mode) {
   document.querySelector("#reference-caption").textContent = (raw ? "After" : "Before") + " · Token-masked";
   document.querySelector("#comparison-caption").textContent = raw ? "After · Raw sample" :
     delta ? "After · ROI delta" : "After · Token-masked";
-  frameContext.textContent = raw ? "Compare the same frame with and without fictional values." :
-    delta ? "Color shows structural change within the outlined control. SSIM of 1.000 means identical structure." :
-    "The outline marks the target control.";
-  roiLegend.hidden = !delta;
+  updateFrameStatus();
 }
 
+for (const frame of frames) {
+  frame.addEventListener("load", updateFrameStatus);
+  frame.addEventListener("error", updateFrameStatus);
+}
+updateFrameStatus();
 for (const button of frameModes) {
   button.disabled = false;
   button.addEventListener("click", () => showFrame(button.dataset.frameMode));

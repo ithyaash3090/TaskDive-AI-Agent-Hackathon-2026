@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ from taskdive.sandbox.exporter import (
 )
 
 from .audit_frames import FrameView, sample_frame_png
+from .audit_views import audit_context, audit_ledger_run, audit_samples
 from .replay_views import trace_replay
 from .workflow_views import ledger_workflow, sample_workflows
 
@@ -67,6 +69,7 @@ def create_studio_app(
     templates = Jinja2Templates(directory=ROOT / "templates" / "preview")
     sample_runs = _load_sample_runs()
     workflow_samples = sample_workflows(sample_runs)
+    recorded_audits = audit_samples(sample_runs)
     exporter = TraceExporter()
     trace_cache: dict[str, SandboxTraceBundle] = {}
     traces_root = Path(traces_dir) if traces_dir is not None else None
@@ -140,78 +143,6 @@ def create_studio_app(
         plans = [p.model_dump(mode="json") for p in store.list_recovery_plans()]
         return {"recovery_plans": plans, "count": len(plans)}
 
-    def _render_page(
-        request: Request,
-        page: str,
-        run_id: str | None = None,
-        step: int | None = None,
-    ) -> Any:
-        runs_map: dict[str, Any] = dict(sample_runs)
-        db_runs = store.list_runs(limit=20)
-        for r in db_runs:
-            _, db_steps = store.get_run_detail(r.run_id)
-            rendered_steps = [
-                {
-                    "title": s.intent,
-                    "action": s.action_type,
-                    "risk": s.risk_tier or "REVERSIBLE_UI",
-                    "route": "UIA" if s.ground_source == "UIA_FAST_PATH" else "VLM",
-                    "ms": int(round(s.latency_ms)),
-                    "target": s.step_id,
-                }
-                for s in db_steps
-            ]
-            if not rendered_steps:
-                rendered_steps = [
-                    {
-                        "title": r.status.title(),
-                        "action": "read",
-                        "risk": "SAFE_READ",
-                        "route": "UIA",
-                        "ms": 0,
-                        "target": "pending",
-                    }
-                ]
-            runs_map[r.run_id] = {
-                "title": r.command,
-                "app": r.window_title or "Desktop",
-                "steps": rendered_steps,
-            }
-
-        selected_key = (
-            run_id if (run_id and run_id in runs_map) else next(iter(runs_map), "")
-        )
-        selected = runs_map.get(
-            selected_key, {"title": "Empty", "app": "Desktop", "steps": []}
-        )
-        steps_list = selected.get("steps", [])
-        step_idx = (
-            step
-            if (step is not None and 1 <= step <= len(steps_list))
-            else max(1, len(steps_list))
-        )
-        current = steps_list[step_idx - 1] if steps_list else {}
-
-        roi_score = float(current.get("roi_ssim", 1.0)) if page == "audit" else None
-        return templates.TemplateResponse(
-            request=request,
-            name=f"{page}.html",
-            context={
-                "page": page,
-                "pages": PAGES,
-                "samples": (),
-                "runs": runs_map,
-                "key": selected_key,
-                "run": selected,
-                "step": step_idx,
-                "current": current,
-                "roi_score": roi_score,
-                "risks": RISKS,
-                "total_ms": sum(int(item.get("ms", 0)) for item in steps_list),
-                "uia": sum(item.get("route") == "UIA" for item in steps_list),
-            },
-        )
-
     @app.get("/workflows")
     def workflows_page(
         request: Request, run: str | None = None, step: int | None = None
@@ -251,7 +182,41 @@ def create_studio_app(
     def audit_page(
         request: Request, run: str | None = None, step: int | None = None
     ) -> Any:
-        return _render_page(request, "audit", run_id=run, step=step)
+        available = {}
+        frame_step = None
+        error = None
+        key = run or ""
+        try:
+            available = {item.run_id: audit_ledger_run(item, ()) for item in store.list_runs(limit=20)}
+            key = key or next(iter(available), "")
+            record, records = store.get_run_detail(key) if key else (None, [])
+            if record:
+                available[key] = audit_ledger_run(record, records)
+            available = {**recorded_audits, **available}
+            if key and key not in available:
+                error = "This run is unavailable. Choose another run."
+        except sqlite3.Error:
+            available = {}
+            error = "The audit ledger could not be read. Reload Audit Inspector to try again."
+
+        selected = available.get(key)
+        count = len(selected["steps"]) if selected else 0
+        index = step if step is not None and 1 <= step <= count else count
+        if selected and selected is recorded_audits.get(key) and index:
+            frame_step = sample_runs[key]["steps"][index - 1]
+        return templates.TemplateResponse(
+            request=request,
+            name="audit.html",
+            context={
+                "page": "audit",
+                "pages": {slug: item for slug, item in PAGES.items() if slug != "privacy"},
+                "risks": RISKS,
+                "ledger_view": True,
+                "audit_error": error,
+                **audit_context(available, key if selected else "", index, frame_step),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/sandbox")
     def sandbox_page(

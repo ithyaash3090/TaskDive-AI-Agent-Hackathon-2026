@@ -155,8 +155,8 @@ flowchart LR
 - [x] Implement FastAPI backend routes (`/workflows`, `/audit`, telemetry JSON APIs) under `web/` and unit tests for SSIM tolerances and SQLite recovery hits.
 
 ### Prithiv — UI Designer
-- [ ] Implement Audit Inspector UI filter bars, latency/egress telemetry summary cards, and expandable JSON/step detail drawers.
-- [ ] Polish visual consistency, contrast, and responsive layouts across HUD notifications and Studio/Audit pages.
+- [x] Implement Audit Inspector UI filter bars, latency/egress telemetry summary cards, and expandable JSON/step detail drawers.
+- [x] Polish visual consistency, contrast, and responsive layouts across HUD notifications and Studio/Audit pages.
 
 **Phase 4 Exit Gate:** Repeat blocker encounters heal deterministically from SQLite episodic memory, `/workflows` and `/audit` render live runs, and Phase 4 clears `main` CI.
 

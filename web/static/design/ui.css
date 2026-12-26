@@ -58,12 +58,14 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   border: 1px solid var(--line);
   border-radius: var(--r-control);
   color: var(--ink);
-  transition: background-color var(--quick);
+  transition: background-color var(--quick), border-color var(--quick), color var(--quick);
 }
 .btn:hover:not(:disabled) { background: var(--inset); }
+.btn:active:not(:disabled) { border-color: var(--accent); }
 .btn.primary { background: var(--accent); border-color: transparent; color: var(--surface); }
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
 .btn.ghost { border-color: transparent; background: transparent; }
+.btn:disabled { background: var(--inset); color: var(--muted); border-color: var(--line); opacity: 1; }
 .brand { font-size: 1.25rem; letter-spacing: -.045em; color: var(--ink); font-weight: 700; }
 .brand::before {
   content: "";
@@ -79,6 +81,18 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   border: 1px solid var(--line);
   border-radius: var(--r-panel);
   box-shadow: var(--elevation-1);
+}
+.notice {
+  padding: var(--space-3);
+  border-radius: var(--r-control);
+  background: var(--inset);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.notice[data-tone="error"], .notice[data-error="true"] {
+  border-inline-start: 3px solid var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 .hud {
   background: var(--surface);
