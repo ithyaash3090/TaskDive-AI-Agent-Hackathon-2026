@@ -145,7 +145,7 @@ flowchart LR
 - [ ] Optimize local VLM recovery prompts and fallback ROI crop padding to reduce retry latency on dynamic UIs.
 
 ### Pranav — UI/UX Lead & Frontend Designer
-- [ ] Design and implement the Audit Inspector UI (`/audit`) displaying step timelines, Tier-1 vs. Tier-2 routing badges, and recovery branches.
+- [x] Design and implement the Audit Inspector UI (`/audit`) displaying step timelines, Tier-1 vs. Tier-2 routing badges, and recovery branches. [Audit walkthrough](docs/studio.md#audit-timeline)
 - [ ] Implement the interactive *Raw Frame ↔ Token-Masked Frame* inspection view and ROI-SSIM delta heatmap display inside `/audit`.
 - [ ] Refine HUD status feedback for automatic blocker healing and deterministic recovery replays.
 

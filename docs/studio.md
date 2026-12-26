@@ -35,6 +35,18 @@ detail moves below the list. Row links lead directly to that detail. All actions
 are available by keyboard, including arrow keys on the replay slider. Ctrl+Space
 in Workflows opens the selected Spotlight example.
 
+## Audit timeline
+
+Open **Audit inspector** and choose a run. Select a timeline step to see its
+risk, masked value and target. **Tier 1 · UIA** indicates Windows accessibility
+grounding. **Tier 2 · Vision crop** indicates a cropped vision lookup.
+The run and step stay in the URL so the same detail opens from a bookmark or replay.
+
+Choose **Expense reconciliation** and open **Recovery branch** to inspect the
+cached attempt, the fallback and its verification. Select **Resume at step 3**
+to follow the recorded run after focus returns. This sample uses fictional
+attempts while the runtime ledger is being built.
+
 ## Trace navigation
 
 A run key selects a sample and the one-based step selects a moment in it. Audit
