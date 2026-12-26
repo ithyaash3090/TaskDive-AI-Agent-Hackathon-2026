@@ -41,6 +41,8 @@ QWidget { font: 14px "Segoe UI"; color: {{ink}}; }
 QFrame#card { background: {{hud-fill}}; border: 1px solid {{line}}; border-radius: 20px; }
 QLabel#title { font-size: 17px; font-weight: 700; }
 QLabel#hint, QLabel#trail, QLabel#mode { color: {{muted}}; font-size: 13px; }
+QLabel#recovery { color: {{muted}}; background: {{canvas}}; border: 1px solid {{line}};
+                  border-radius: 8px; padding: 8px 10px; font-size: 13px; }
 QLabel#state { border-radius: 7px; padding: 5px 10px; font-size: 13px; font-weight: 600; }
 QLabel[tone="neutral"] { color: {{muted}}; background: {{inset}}; }
 QLabel[tone="work"] { color: {{accent}}; background: {{tint}}; }
@@ -149,6 +151,10 @@ class Spotlight(QWidget):
         self.compare.setCheckable(True)
         self.footer.addWidget(self.compare)
         self.layout_card.addLayout(self.footer)
+        self.recovery_notice = QLabel(objectName="recovery")
+        self.recovery_notice.setWordWrap(True)
+        self.recovery_notice.setTextFormat(Qt.PlainText)
+        self.layout_card.addWidget(self.recovery_notice)
         self.overlay = TargetOverlay(self)
         self.preview = FramePreview(self)
         self.layout_card.addWidget(self.preview)
@@ -228,6 +234,31 @@ class Spotlight(QWidget):
             label = "Waiting for revised action"
         elif reviewing:
             label = "◆  Approval required"
+        recovery = self.session.recovery
+        show_recovery = (
+            recovery is not None
+            and not reviewing
+            and self.session.state
+            in {
+                AgentState.RECOVERING,
+                AgentState.VERIFYING,
+                AgentState.GROUNDING,
+                AgentState.COMPLETED,
+                AgentState.FAILED,
+            }
+        )
+        self.recovery_notice.setVisible(show_recovery)
+        if show_recovery:
+            self.recovery_notice.setText(recovery.detail())
+            if active:
+                label, tone = {
+                    "healing": ("Recovering", "wait"),
+                    "checking": ("Verifying recovery", "work"),
+                    "restored": ("Recovered", "done"),
+                    "retry": ("Recovery not verified", "wait"),
+                }[recovery.phase]
+        else:
+            self.recovery_notice.clear()
         self.title.setText("Review action" if reviewing else "Spotlight")
         if reviewing:
             self.compare.setChecked(False)

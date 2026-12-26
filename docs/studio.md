@@ -68,6 +68,7 @@ replay links preserve the selected step. Samples include the following paths.
 
 - [Invoice reminder](http://127.0.0.1:8765/sandbox?run=invoice&step=4) pauses before sending. Toggle **Mask values** to compare the fictional address with its typed token. Replaying the last step never grants approval.
 - [Expense reconciliation](http://127.0.0.1:8765/audit?run=ledger&step=2) shows recovery from focus loss. Follow **View frame** to see the restored ledger window.
+- On the [recorded focus-loss step](http://127.0.0.1:8765/sandbox?run=ledger&step=2), choose **Replay recovery** to see the blocker and both attempts in order. Restart the sequence with the same button or move to the next step with the player controls.
 - [Arrange workspace](http://127.0.0.1:8765/audit?run=notes) illustrates a completed UIA-only trace with no external commit.
 
 ## Scope and handoff

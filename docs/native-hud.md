@@ -38,12 +38,27 @@ bus retains history. Send progress as `ExecutionEvent` objects with that run ID.
 | `AGENT_STATE_CHANGED` | `state` matching AgentState and optional `step_id` | Updates the status and highlights the active step. |
 | `APPROVAL_REQUESTED` | `step` and optional unique `request_id` | Pauses for a decision on one external action. |
 | `APPROVAL_DECIDED` | ApprovalDecision fields, `request_id`, `target_id` | Returns the operator's decision to the local guard. |
-| `BLOCKER_DETECTED`, `RECOVERY_APPLIED` | Optional `step_id` | Shows recovery and return to grounding. |
+| `BLOCKER_DETECTED` | `blocker`, optional `step_id`, `attempt`, `max_attempts`, `cached` | Identifies the blocker and retry progress. |
+| `RECOVERY_APPLIED` | Matching step and attempt | Shows verification in progress. |
+| `STATE_VERIFIED` | Matching step and attempt, boolean `passed` | Shows recovery confirmed or the need for another attempt. |
 | `EGRESS_ALERT` | No text required | Shows failure and stops accepting updates for that run. |
 
 Terminal states ignore late updates. Qt queues events from worker threads.
 Close the window when done to remove the subscription. Test with
 `python -m pytest tests/native`. The default headless tests do not reserve a real shortcut.
+
+## Recovery feedback
+
+Enter **Recover ledger** in the standalone HUD to replay focus loss, a failed
+cached attempt and a verified fallback. Repeat the command to see the same
+sequence. **Stop** or Esc interrupts the replay.
+
+The HUD shows a distinct verification state after a recovery action. It marks
+the step recovered after receiving a passing result for that attempt. Workers
+should publish the same run ID, step ID and attempt number across the three
+events. Attempts increase within a recovery sequence. The runtime owns blocker
+classification, retry limits and dispatch. The HUD displays the worker's state
+and keeps pending approvals separate from recovery feedback.
 
 ## Approval Pill
 
