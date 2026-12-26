@@ -1,5 +1,11 @@
 """Planner, executor, verifier, and episodic recovery agents."""
 
+from taskdive.agents.executor import (
+    ExecutionOutcome,
+    OSBackend,
+    OSKinematicsExecutor,
+    PyAutoGUIBackend,
+)
 from taskdive.agents.planner import (
     CompiledPlan,
     PlannerAgent,
@@ -22,9 +28,13 @@ from taskdive.agents.steering import (
 
 __all__ = [
     "CompiledPlan",
+    "ExecutionOutcome",
     "InterruptReason",
+    "OSBackend",
+    "OSKinematicsExecutor",
     "PlannerAgent",
     "PlannerError",
+    "PyAutoGUIBackend",
     "RISK_LABELS",
     "RunController",
     "StepAnnotation",
