@@ -101,7 +101,7 @@ flowchart LR
 - [x] Add unit and mock-tree tests covering UIA resolution, relative-offset anchor invariance, and grounding latency budget assertions.
 
 ### Prithiv — UI Designer
-- [ ] Style Spotlight HUD visual states (listening, grounding, executing, interrupted) and smooth micro-transitions.
+- [x] Style Spotlight HUD visual states (listening, grounding, executing, interrupted) and smooth micro-transitions.
 - [ ] Implement reusable web UI cards, step timeline pills, and the `0 KB Cloud Egress` status badge component in `web/`.
 
 **Phase 2 Exit Gate:** Hybrid Graph resolves both native UIA controls and cropped VLM targets locally, and all Phase 2 PRs pass CI into `main`.

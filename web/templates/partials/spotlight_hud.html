@@ -1,0 +1,56 @@
+{% from "partials/macros.html" import icon %}
+{%- set current_state = hud_state | default("listening") -%}
+{%- set state_labels = {
+  "listening": "Listening",
+  "grounding": "Grounding",
+  "executing": "Executing",
+  "interrupted": "Interrupted"
+} -%}
+<section
+  class="spotlight-hud"
+  data-hud-state="{{ current_state }}"
+  aria-label="Spotlight HUD">
+  <div class="spotlight-hud__head">
+    <span class="spotlight-hud__title">{{ hud_title | default("Spotlight") }}</span>
+    <span
+      class="badge spotlight-hud__status"
+      data-hud-badge
+      data-state="{{ current_state }}"
+      aria-live="polite">
+      <span class="hud-state-dot" aria-hidden="true"></span>
+      {{ icon("status-" ~ current_state) }}
+      <span data-hud-label>{{ state_labels.get(current_state, current_state) }}</span>
+    </span>
+  </div>
+
+  <div class="spotlight-hud__input-row">
+    <input
+      class="spotlight-hud__input"
+      type="text"
+      aria-label="Spotlight command"
+      placeholder="{{ hud_placeholder | default('Describe a desktop task…') }}"
+      {% if current_state in ('grounding', 'executing') %}disabled{% endif %}>
+    <kbd class="keycap">Ctrl + Space</kbd>
+  </div>
+
+  <div class="hud-progress" aria-hidden="true">
+    <div class="hud-progress__bar"></div>
+  </div>
+
+  {% if hud_steps %}
+  <ol class="hud-steps" aria-label="Execution steps">
+    {% for item in hud_steps %}
+    <li
+      class="hud-steps__item"
+      {% if item.current %}aria-current="step"{% endif %}>
+      {{ item.label }}
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+
+  <div class="spotlight-hud__foot">
+    <span>Press <kbd class="keycap">Esc</kbd> to interrupt</span>
+    <span class="badge badge--egress-zero">{{ icon("egress-zero") }}0 KB Cloud Egress</span>
+  </div>
+</section>

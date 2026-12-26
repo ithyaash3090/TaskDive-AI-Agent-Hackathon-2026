@@ -12,8 +12,21 @@ QWidget {
 QFrame#SpotlightHud,
 QFrame#ApprovalPill {
   background-color: rgba(255, 255, 255, 240);
-  border: 1px solid #dde1ea;
+  border: 2px solid #dde1ea;
   border-radius: 20px;
+}
+
+QFrame#SpotlightHud[hudState="listening"],
+QFrame#SpotlightHud[hudState="executing"] {
+  border-color: #4247da;
+}
+
+QFrame#SpotlightHud[hudState="grounding"] {
+  border-color: #2d50ac;
+}
+
+QFrame#SpotlightHud[hudState="interrupted"] {
+  border-color: #943b0b;
 }
 
 QFrame#ArHighlightOverlay {

@@ -1,6 +1,6 @@
 """Frameless Spotlight command bar with a run-scoped status strip."""
 
-from PyQt5.QtCore import QEvent, QPoint, Qt
+from PyQt5.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt
 from PyQt5.QtGui import QColor, QCursor, QPainter, QPolygon
 from PyQt5.QtWidgets import (
     QApplication,
@@ -21,7 +21,7 @@ from .hotkey import SpotlightHotkey
 from .overlay import TargetOverlay
 from .pill import ApprovalPill
 from .session import HudSession
-from .styles import QSS_TOKENS, render_qss
+from .styles import QSS_TOKENS, map_agent_state_to_hud_state, render_qss
 
 STATES = {
     AgentState.IDLE: ("Ready", "neutral"),
@@ -38,7 +38,11 @@ STATES = {
 
 STYLE = render_qss("""
 QWidget { font: 14px "Segoe UI"; color: {{ink}}; }
-QFrame#card { background: {{hud-fill}}; border: 1px solid {{line}}; border-radius: 20px; }
+QFrame#card { background: {{hud-fill}}; border: 2px solid {{line}}; border-radius: 20px; }
+QFrame#card[hudState="listening"],
+QFrame#card[hudState="executing"] { border-color: {{accent}}; }
+QFrame#card[hudState="grounding"] { border-color: {{change}}; }
+QFrame#card[hudState="interrupted"] { border-color: {{commit}}; }
 QLabel#title { font-size: 17px; font-weight: 700; }
 QLabel#hint, QLabel#trail, QLabel#mode { color: {{muted}}; font-size: 13px; }
 QLabel#state { border-radius: 7px; padding: 5px 10px; font-size: 13px; font-weight: 600; }
@@ -162,9 +166,16 @@ class Spotlight(QWidget):
         self.setFixedWidth(min(area.width(), 736))
         self.adjustSize()
         self.move(area.x() + (area.width() - self.width()) // 2, area.top() + 12)
+        self.setWindowOpacity(0.92)
         self.show()
         self.raise_()
         self.activateWindow()
+        self._fade_anim = QPropertyAnimation(self, b"windowOpacity", self)
+        self._fade_anim.setDuration(140)
+        self._fade_anim.setStartValue(0.92)
+        self._fade_anim.setEndValue(1.0)
+        self._fade_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._fade_anim.start()
         if self.session.pending:
             (self.pill.body if self.pill.editing else self.pill).setFocus()
             self.overlay.pin_review()
@@ -235,8 +246,13 @@ class Spotlight(QWidget):
         for widget in (self.command, self.action, self.compare, self.hint):
             widget.setVisible(not reviewing)
         self.pill.sync()
+        hud_state = map_agent_state_to_hud_state(self.session.state)
+        self.card.setProperty("hudState", hud_state)
+        self.card.style().unpolish(self.card)
+        self.card.style().polish(self.card)
         self.status.setText(label)
         self.status.setProperty("tone", tone)
+        self.status.setProperty("hudState", hud_state)
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
         was_editable = self.command.isEnabled()
