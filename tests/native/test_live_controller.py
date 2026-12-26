@@ -106,3 +106,71 @@ def test_cancel_between_steps_suppresses_later_input(live_window):
     wait_for(stopped.is_set)
     assert window.session.state == AgentState.INTERRUPTED
     assert controller.perform.call_count == 1
+
+
+def test_hybrid_runner_escalates_unsupported_command_before_execution(qt, monkeypatch):
+    fake_auto = SimpleNamespace(UIAutomationInitializerInThread=nullcontext)
+    monkeypatch.setitem(sys.modules, "uiautomation", fake_auto)
+    monkeypatch.setattr(desktop, "start_language_server", Mock())
+    fallback = Mock()
+
+    def fake_run_sync(run_id, command, target_hwnd=None):
+        window.session.bus.publish(
+            desktop.ExecutionEvent(
+                topic=desktop.EventTopic.AGENT_STATE_CHANGED,
+                run_id=run_id,
+                source_agent="live",
+                payload={"state": AgentState.COMPLETED.value},
+            )
+        )
+
+    fallback.run_sync.side_effect = fake_run_sync
+
+    window = Spotlight(HudSession(InMemoryEventBus()), live=True)
+    window.stop_key = Mock()
+    window.stop_key.matches.return_value = False
+    window.stop_key.register.return_value = True
+    window.controller = desktop.DesktopRunner(window, vision_fallback=fallback)
+    assert window.mode.text() == "Hybrid AI (NLP + Vision)"
+
+    window.command.setText("send a whatsapp message saying hello")
+    QTest.keyClick(window.command, Qt.Key_Return)
+    wait_for(lambda: not window.session.active)
+
+    assert window.session.state == AgentState.COMPLETED
+    fallback.run_sync.assert_called_once()
+    window.close()
+    window.deleteLater()
+    qt.processEvents()
+
+
+def test_hybrid_runner_does_not_escalate_after_desktop_execution_starts(qt, monkeypatch):
+    fake_auto = SimpleNamespace(UIAutomationInitializerInThread=nullcontext)
+    monkeypatch.setitem(sys.modules, "uiautomation", fake_auto)
+    client = MagicMock()
+    client.__enter__.return_value.infer_vision_json.return_value.parsed = {
+        "steps": [{"action": "open", "value": "notepad"}]
+    }
+    monkeypatch.setattr(desktop, "start_language_server", Mock())
+    monkeypatch.setattr(desktop, "LlamaServerClient", Mock(return_value=client))
+    controller = Mock()
+    controller.perform.side_effect = desktop.DesktopError("Focus changed mid-run")
+    monkeypatch.setattr(desktop, "WindowsDesktop", Mock(return_value=controller))
+    fallback = Mock()
+
+    window = Spotlight(HudSession(InMemoryEventBus()), live=True)
+    window.stop_key = Mock()
+    window.stop_key.matches.return_value = False
+    window.stop_key.register.return_value = True
+    window.controller = desktop.DesktopRunner(window, vision_fallback=fallback)
+
+    window.command.setText("open notepad")
+    QTest.keyClick(window.command, Qt.Key_Return)
+    wait_for(lambda: not window.session.active)
+
+    assert window.session.state == AgentState.FAILED
+    assert "Focus changed mid-run" in window.trail.text()
+    fallback.run_sync.assert_not_called()
+    window.close()
+    window.deleteLater()
+    qt.processEvents()

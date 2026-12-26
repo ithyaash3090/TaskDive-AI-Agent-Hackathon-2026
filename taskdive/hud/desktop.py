@@ -21,17 +21,20 @@ from taskdive.graph.vlm_client import LlamaServerClient, VLMClientError
 class DesktopRunner(QObject):
     release_focus = pyqtSignal(str, object)
 
-    def __init__(self, window):
+    def __init__(self, window, *, vision_fallback=None):
         super().__init__(window)
         self.window = window
         self.session = window.session
         self.bus = self.session.bus
+        self.vision_fallback = vision_fallback
         self.stop = threading.Event()
         self.input_lock = threading.Lock()
         self.session.commandRequested.connect(self.start)
         self.session.changed.connect(self._state_changed)
         self.release_focus.connect(self._hide, Qt.QueuedConnection)
-        self.window.mode.setText("Local desktop")
+        self.window.mode.setText(
+            "Hybrid AI (NLP + Vision)" if vision_fallback is not None else "Local desktop"
+        )
 
     def start(self, run_id, command):
         self.stop = threading.Event()
@@ -92,6 +95,7 @@ class DesktopRunner(QObject):
 
     def _run(self, run_id, command, stop):
         enclave = PIIEnclave()
+        started_execution = False
         try:
             import uiautomation as auto
 
@@ -106,6 +110,7 @@ class DesktopRunner(QObject):
             with self.input_lock, auto.UIAutomationInitializerInThread():
                 if stop.is_set():
                     return
+                started_execution = True
                 ready = threading.Event()
                 self.release_focus.emit(run_id, ready)
                 if not ready.wait(4) or stop.is_set():
@@ -122,14 +127,27 @@ class DesktopRunner(QObject):
                     result = desktop.perform(step)
                 if not stop.is_set():
                     self._publish(run_id, AgentState.COMPLETED, result)
-        except DesktopError as exc:
-            self._publish(run_id, AgentState.FAILED, str(exc))
-        except VLMClientError:
-            self._publish(
-                run_id,
-                AgentState.FAILED,
-                "Local model unavailable or invalid plan. Retry.",
+        except (DesktopError, VLMClientError) as exc:
+            if (
+                not started_execution
+                and self.vision_fallback is not None
+                and not stop.is_set()
+            ):
+                enclave.vault.clear()
+                self._publish(
+                    run_id,
+                    AgentState.GROUNDING,
+                    "Switching to Qwen3-VL-4B Vision + HITL…",
+                )
+                target_hwnd = getattr(self.window, "last_external_hwnd", None)
+                self.vision_fallback.run_sync(run_id, command, target_hwnd=target_hwnd)
+                return
+            message = (
+                str(exc)
+                if isinstance(exc, DesktopError)
+                else "Local model unavailable or invalid plan. Retry."
             )
+            self._publish(run_id, AgentState.FAILED, message)
         except Exception as exc:
             # Commands, window titles and captured screen text stay off the bus.
             self._publish(

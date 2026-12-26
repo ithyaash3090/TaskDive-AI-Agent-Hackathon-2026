@@ -298,3 +298,45 @@ def test_switch_cannot_launch_when_no_window_exists():
     with pytest.raises(DesktopError, match="first"):
         desktop.focus_existing("notepad", Mock())
     desktop.click.assert_not_called()
+
+
+def test_desktop_controller_compiles_and_launches_whatsapp_via_browser_fallback(monkeypatch):
+    plan = compile_command(
+        "open whatsapp", planner(("open", "whatsapp")), PIIEnclave()
+    )
+    assert plan.steps == [Action(action="open", value="whatsapp")]
+
+    auto = Mock()
+    auto.GetForegroundWindow.return_value = 10
+    fg = Mock(NativeWindowHandle=42, ProcessId=77, ClassName="Chrome_WidgetWin_1")
+    auto.GetForegroundControl.return_value = fg
+    auto.ControlFromHandle.return_value = fg
+    auto.GetProcesses.return_value = [SimpleNamespace(pid=77, exeName="chrome.exe")]
+
+    desktop = WindowsDesktop(auto, threading.Event(), PIIEnclave())
+    desktop.frame = lambda: np.zeros((40, 40, 3), dtype=np.uint8)
+    monkeypatch.setattr(
+        "taskdive.agents.windows_desktop.visible_shape",
+        lambda _: True,
+    )
+    launched = []
+    fake_res = SimpleNamespace(
+        display_name="WhatsApp Web",
+        kind="browser_url",
+        browser_name="Google Chrome",
+        executable="C:/Chrome/chrome.exe",
+        args=["https://web.whatsapp.com"],
+    )
+    monkeypatch.setattr(
+        "taskdive.agents.windows_desktop.DesktopAppResolver.resolve_launch_plan",
+        lambda _self, app: fake_res,
+    )
+    monkeypatch.setattr(
+        "taskdive.agents.windows_desktop.execute_launch_resolution",
+        lambda res: launched.append(res),
+    )
+
+    msg = desktop.perform(plan.steps[0])
+    assert launched == [fake_res]
+    assert msg == "WhatsApp Web opened in Google Chrome"
+    assert desktop.app == "chrome"

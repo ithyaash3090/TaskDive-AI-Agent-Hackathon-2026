@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import shutil
 import subprocess
 import sys
 import threading
 from collections.abc import Callable
 from contextlib import nullcontext, suppress
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -69,16 +71,23 @@ def _query_nvidia_vram_mb() -> int | None:
     return int(line) if line.isdigit() else None
 
 
+def _has_vulkan_runtime() -> bool:
+    if sys.platform == "win32":
+        sys_root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
+        return (sys_root / "System32" / "vulkan-1.dll").is_file()
+    return shutil.which("vulkaninfo") is not None
+
+
 def resolve_hud_vlm_config() -> VLMConfig:
     """Choose the tuned local Qwen3-VL-4B VLMConfig matching this machine."""
     vram_mb = _query_nvidia_vram_mb()
     if vram_mb is not None:
-        preset = recommend_vlm_preset("cuda", vram_mb)
-    elif sys.platform == "win32" or shutil.which("vulkaninfo"):
-        preset = "balanced"
-    else:
-        preset = "cpu"
-    return VLMConfig.for_preset(preset, timeout_seconds=30.0)
+        return VLMConfig.for_preset(
+            recommend_vlm_preset("cuda", vram_mb), timeout_seconds=35.0
+        )
+    if _has_vulkan_runtime():
+        return VLMConfig.for_preset("balanced", timeout_seconds=60.0)
+    return VLMConfig.for_preset("cpu", timeout_seconds=90.0)
 
 
 def probe_local_vlm(config: VLMConfig | None = None) -> bool:
@@ -137,6 +146,8 @@ class LiveHudRunner:
         uia_provider: Callable[[], UIATreeSnapshot] | None = None,
         backend: OSBackend | None = None,
         ocr_fn: Any = None,
+        connect_session: bool = True,
+        auto_start_vlm: bool = False,
     ) -> None:
         self.session = session
         self.spotlight = spotlight
@@ -147,10 +158,34 @@ class LiveHudRunner:
         self._custom_uia_provider = uia_provider
         self._backend = backend
         self._ocr_fn = ocr_fn
+        self._auto_start_vlm = auto_start_vlm
+        self._owned_server: LlamaServerRunner | None = None
         self._active_threads: set[threading.Thread] = set()
         self._lock = threading.Lock()
         self._closed = False
-        session.commandRequested.connect(self.begin)
+        if connect_session:
+            session.commandRequested.connect(self.begin)
+
+    def ensure_vlm_ready(self) -> None:
+        """Start local loopback llama-server on demand when auto_start_vlm is enabled."""
+        if not self._auto_start_vlm or probe_local_vlm(self.config):
+            return
+        with self._lock:
+            if probe_local_vlm(self.config):
+                return
+            if self._owned_server is None:
+                runner = LlamaServerRunner(self.config)
+                runner.start(wait_ready=True, timeout_seconds=45.0)
+                self._owned_server = runner
+
+    def run_sync(
+        self, run_id: str, command: str, target_hwnd: int | None = None
+    ) -> None:
+        """Execute one live run synchronously (used for hybrid NLP->Vision handoff)."""
+        if self._closed:
+            return
+        self.ensure_vlm_ready()
+        self._run_worker(run_id, command, target_hwnd)
 
     def begin(self, run_id: str, command: str) -> None:
         """Launch one background live ClosedLoopRuntime run."""
@@ -171,9 +206,14 @@ class LiveHudRunner:
         worker.start()
 
     def close(self) -> None:
-        """Prevent new runs and interrupt active HITL waits."""
+        """Prevent new runs, interrupt active HITL waits, and stop owned server."""
         self._closed = True
         self.session.interrupt()
+        with self._lock:
+            server = self._owned_server
+            self._owned_server = None
+        if server is not None:
+            server.stop()
 
     def wait_all(self, timeout_seconds: float = 5.0) -> None:
         """Join running worker threads cleanly (primarily for testing)."""

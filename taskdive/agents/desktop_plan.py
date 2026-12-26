@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from taskdive.agents.app_launcher import catalog_app_aliases, is_safe_app_launch_target
 from taskdive.config import VLMConfig
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import LlamaServerClient, LlamaServerRunner
@@ -70,7 +72,7 @@ class Plan(BaseModel):
 PROMPT = """You translate commands into Windows actions. Only perform explicit requests.
 Return {"steps":[{"action":"open","value":"notepad"}]} for open notepad.
 For launching an app use open. To focus an existing app use switch.
-App IDs: notepad, calculator, paint, explorer, edge, chrome, brave, firefox, code (VS Code), word, excel.
+App IDs: notepad, calculator, paint, explorer, edge, chrome, brave, firefox, code (VS Code), word, excel, plus desktop/web apps such as whatsapp, youtube, gmail, spotify, slack, discord, notion, terminal.
 Use type only for literal text in Notepad. Preserve exact spelling, punctuation and bracket tokens.
 Example: open notepad and write Hello world -> {"steps":[{"action":"open","value":"notepad"},{"action":"type","value":"Hello world"}]}
 Use calculate for numeric expressions, e.g. calculate 12 plus 6 -> {"steps":[{"action":"calculate","value":"12+6"}]}.
@@ -115,6 +117,7 @@ def start_language_server() -> None:
                     "Install the Qwen 3B model with setup_laptop.py --download-nlp."
                 )
             binary = LlamaServerRunner(NLP_CONFIG).resolve_binary()
+            threads = str(min(6, max(2, os.cpu_count() or 4)))
             subprocess.Popen(
                 [
                     str(binary),
@@ -131,7 +134,7 @@ def start_language_server() -> None:
                     "-ngl",
                     "0",
                     "-t",
-                    "6",
+                    threads,
                     "-b",
                     "128",
                     "--no-warmup",
@@ -200,6 +203,24 @@ def _expression(value: str, safe: str) -> str:
     return expression
 
 
+_SKIP_CATALOG_KEYS = frozenset(
+    {"write", "whatsapp web", "drive", "calendar", "microsoft teams"}
+)
+
+
+def _available_apps_map() -> dict[str, tuple[str, ...]]:
+    merged = dict(APPS)
+    taken = {alias for names in merged.values() for alias in names}
+    for key, aliases in catalog_app_aliases().items():
+        if key in merged or key in _SKIP_CATALOG_KEYS:
+            continue
+        if any(alias in taken for alias in aliases):
+            continue
+        merged[key] = aliases
+        taken.update(aliases)
+    return merged
+
+
 def _confirm_steps(plan: Plan, safe: str, token: str | None) -> None:
     """Validate every step before handing the first one to the controller."""
     requested = {
@@ -215,9 +236,10 @@ def _confirm_steps(plan: Plan, safe: str, token: str | None) -> None:
         not requested or any(re.search(rf"\b{menu}\b", safe, re.I) for menu in MENUS)
     ):
         requested.add("click")
+    all_apps = _available_apps_map()
     named = {
         app
-        for app, names in APPS.items()
+        for app, names in all_apps.items()
         if any(re.search(rf"\b{re.escape(name)}\b", safe, re.I) for name in names)
     }
     launch = re.search(
@@ -236,15 +258,18 @@ def _confirm_steps(plan: Plan, safe: str, token: str | None) -> None:
             )
         if step.action in {"open", "switch"}:
             app = value.removesuffix(".exe")
+            if not is_safe_app_launch_target(app):
+                raise DesktopError("Name the app to open or switch to.")
             step.value = next(
-                (key for key, names in APPS.items() if app == key or app in names), ""
+                (key for key, names in all_apps.items() if app == key or app in names),
+                "",
             )
             if step.value not in named or step.value in targets:
                 raise DesktopError("Name the app to open or switch to.")
             if (
                 step.action == "open"
                 and not launch
-                and safe.lower() not in APPS[step.value]
+                and safe.lower() not in all_apps[step.value]
             ):
                 step.action = "switch"
             targets.append(step.value)

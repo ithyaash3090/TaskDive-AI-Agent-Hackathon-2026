@@ -461,3 +461,20 @@ def execute_launch_resolution(resolution: LaunchResolution) -> None:
         shell=False,
         creationflags=flags,
     )
+
+
+def catalog_app_aliases() -> dict[str, tuple[str, ...]]:
+    """Return normalized desktop/web app keys and aliases from app_catalog.json."""
+    catalog = _load_catalog()
+    result: dict[str, list[str]] = {}
+    for key, entry in catalog.get("web_fallbacks", {}).items():
+        canon = _normalize_label(key)
+        names = [canon, *(_normalize_label(n) for n in entry.get("native_names", []))]
+        result[canon] = [n for n in dict.fromkeys(names) if n]
+    for alias, target in catalog.get("native_aliases", {}).items():
+        canon = _normalize_label(target.removesuffix(".exe"))
+        bucket = result.setdefault(canon, [canon])
+        norm_alias = _normalize_label(alias)
+        if norm_alias and norm_alias not in bucket:
+            bucket.append(norm_alias)
+    return {k: tuple(v) for k, v in result.items() if k and v}
