@@ -18,6 +18,11 @@
 #command-form:has([aria-invalid="true"]) { box-shadow: 0 0 0 3px #ffca7c; }
 .live { grid-template-columns: minmax(0, 1.15fr) minmax(370px, 1fr); align-items: stretch; }
 .live .section-head { min-height: 66px; border-bottom: 1px solid var(--line); }
+.live .review:has(#checkpoint:not([hidden])) .section-head {
+  background: var(--commit-bg);
+  color: var(--commit);
+  border-radius: calc(var(--r-panel) - 1px) calc(var(--r-panel) - 1px) 0 0;
+}
 .live h3 { font-size: var(--body); }
 #empty { text-align: center; padding: 28px 20px; }
 #empty .tile { margin: 0 auto 12px; }
@@ -48,6 +53,11 @@
 #results .icon { width: 18px; height: 18px; }
 #plan, #checkpoint { padding: 20px var(--space-6); }
 #steps li { padding: 6px 0; font-weight: 600; }
+#steps li[aria-current="step"] {
+  padding-inline: 8px;
+  background: var(--tint);
+  border-radius: var(--r-control);
+}
 #steps .badge { margin-left: auto; }
 #plan-note { margin-top: 12px; font-size: var(--caption); }
 #checkpoint h3 { margin: 14px 0 5px; font-size: var(--lead); }
@@ -66,6 +76,9 @@
 #revision { margin: 8px 0; border: 1px solid var(--control); resize: vertical; }
 #revision[aria-invalid="true"] { border-color: var(--danger); }
 #decisions { gap: 8px; }
+#approve { background: var(--commit); }
+#approve:hover { background: var(--ink); }
+#review-title { scroll-margin-top: var(--space-4); }
 #abort { margin-right: auto; }
 .examples { margin: 34px 0 16px; justify-content: space-between; }
 .examples .btn { font-size: var(--caption); }

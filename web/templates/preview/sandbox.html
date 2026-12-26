@@ -46,8 +46,10 @@
       <button class="btn" id="prev" aria-label="Previous step">{{ icon("back") }}</button>
       <button class="btn primary" id="play">Play</button>
       <button class="btn" id="next" aria-label="Next step">{{ icon("chevron") }}</button>
-      <input id="seek" type="range" aria-label="Step" min="1" max="{{ run.steps|length }}" value="{{ step }}">
-      <output id="step-position" for="seek">{{ step }} / {{ run.steps|length }}</output>
+      <div class="seek-track">
+        <input id="seek" type="range" aria-label="Step" min="1" max="{{ run.steps|length }}" value="{{ step }}">
+        <output id="step-position" for="seek">{{ step }} / {{ run.steps|length }}</output>
+      </div>
     </div>
   </section>
   <section class="panel events" aria-label="Replay events">

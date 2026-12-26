@@ -4,6 +4,7 @@
 }
 .audit .step-label { min-width: 0; }
 .audit .route { margin: 0; }
+.audit #step-title { overflow-wrap: anywhere; }
 .audit .facts dd { overflow-wrap: anywhere; }
 .branch-link, .resume-link {
   display: flex;

@@ -61,7 +61,27 @@
 .legend-key[data-route="Vision"]::before { border-style: dashed; }
 .replay-step-name { min-width: 0; }
 .replay .player .controls { border-top: 1px solid var(--line); }
+.seek-track {
+  display: flex;
+  align-items: center;
+  flex: 1 0 150px;
+  gap: 10px;
+}
+.seek-track #seek {
+  min-width: 0;
+  min-height: 32px;
+  margin: 0;
+}
+#step-position { flex: none; white-space: nowrap; }
+.replay .run-row:focus-visible { outline-offset: -4px; }
+@media (forced-colors: active) {
+  .grounding-region,
+  .replay-stage .outline { border-color: CanvasText; }
+  .legend-key { color: CanvasText; }
+}
 @media (max-width: 660px) {
+  .seek-track { flex-basis: 100%; order: 1; }
+  .seek-track #seek { order: 0; }
   .replay-stage { margin-inline: var(--space-3); }
   .grounding-legend { padding-inline: var(--space-4); }
   .replay .run-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }

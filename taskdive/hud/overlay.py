@@ -132,6 +132,11 @@ class TargetOverlay(QWidget):
         name, self.color = SOURCES[node.source]
         self.label = f"{name}  ·  {node.confidence:.0%}"
         self.pinned = pinned
+        self.line_style = (
+            Qt.DashLine
+            if node.source == GroundSource.VLM_ROI_CROP and not pinned
+            else Qt.SolidLine
+        )
         if pinned:
             self.label = "Approval  ·  " + self.label
             self.color = QSS_TOKENS["commit"]
@@ -166,7 +171,7 @@ class TargetOverlay(QWidget):
         edge = self.outline.adjusted(2, 2, -2, -2)
         p.setPen(QPen(Qt.white, 5))
         p.drawRoundedRect(edge, 7, 7)
-        p.setPen(QPen(QColor(self.color), 3))
+        p.setPen(QPen(QColor(self.color), 3, self.line_style, Qt.RoundCap))
         p.drawRoundedRect(edge, 7, 7)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(self.color))

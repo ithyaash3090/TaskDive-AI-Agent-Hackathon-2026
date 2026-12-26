@@ -66,6 +66,9 @@ def test_noninteractive_target_and_stop(hud, qt, source, name):
     overlay = hud.overlay
     assert overlay.isVisible()
     assert overlay.label == f"{name}  ·  96%"
+    assert overlay.line_style == (
+        Qt.DashLine if source == GroundSource.VLM_ROI_CROP else Qt.SolidLine
+    )
     assert overlay.testAttribute(Qt.WA_TransparentForMouseEvents)
     assert overlay.testAttribute(Qt.WA_ShowWithoutActivating)
     assert overlay.windowFlags() & Qt.WindowTransparentForInput

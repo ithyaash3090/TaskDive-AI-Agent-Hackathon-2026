@@ -2,6 +2,7 @@
 
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
+    QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -30,11 +31,14 @@ class ApprovalPill(QFrame):
             QLabel#warning { color: {{danger}}; }
             QLabel#note { color: {{muted}}; font-size: 13px; }
             QLabel#drawer { color: {{accent}}; font-weight: 600; }
+            QLabel#shortcuts { color: {{muted}}; font-size: 12px; }
             QPlainTextEdit { background: {{canvas}}; border: 1px solid {{line}};
                 border-radius: 9px; padding: 9px; }
             QPlainTextEdit:focus { border: 2px solid {{accent}}; }
             QPushButton { min-height: 24px; }
             QPushButton#abort { color: {{danger}}; background: {{danger-bg}}; }
+            QPushButton#primary[external="true"]:enabled { background: {{commit}}; color: white; }
+            QPushButton#primary[external="true"]:hover:enabled { background: {{ink}}; }
         """)
         )
         layout = QVBoxLayout(self)
@@ -57,25 +61,35 @@ class ApprovalPill(QFrame):
         self.body.textChanged.connect(self.validate_edit)
         layout.addWidget(self.body)
         self.warning = QLabel(objectName="warning")
+        self.warning.setWordWrap(True)
         self.note = QLabel(
             "Keep the tokens in order. Edits need a fresh approval.", objectName="note"
         )
+        self.note.setWordWrap(True)
         layout.addWidget(self.note)
         layout.addWidget(self.warning)
-        buttons = QHBoxLayout()
-        self.abort = QPushButton("Abort    Esc", objectName="abort")
-        self.edit = QPushButton("Edit    E")
-        self.accept = QPushButton("Approve    Enter", objectName="primary")
+        self.buttons = QHBoxLayout()
+        self.abort = QPushButton("Abort", objectName="abort")
+        self.edit = QPushButton("Edit")
+        self.accept = QPushButton("Approve", objectName="primary")
         self.abort.clicked.connect(self.session.interrupt)
         self.edit.clicked.connect(self.toggle_edit)
         self.accept.clicked.connect(self.commit)
         self.body.installEventFilter(self)
-        buttons.addWidget(self.abort)
-        buttons.addStretch()
-        buttons.addWidget(self.edit)
-        buttons.addWidget(self.accept)
-        layout.addLayout(buttons)
+        self.buttons.addWidget(self.abort)
+        self.buttons.addStretch()
+        self.buttons.addWidget(self.edit)
+        self.buttons.addWidget(self.accept)
+        layout.addLayout(self.buttons)
+        self.shortcuts = QLabel(objectName="shortcuts")
+        self.shortcuts.setWordWrap(True)
+        layout.addWidget(self.shortcuts)
         self.hide()
+
+    def set_compact(self, compact):
+        self.buttons.setDirection(
+            QBoxLayout.TopToBottom if compact else QBoxLayout.LeftToRight
+        )
 
     def sync(self):
         pending = self.session.pending
@@ -103,10 +117,18 @@ class ApprovalPill(QFrame):
         self.body.setFixedHeight(128 if self.editing else 84)
         self.body.setReadOnly(not self.editing)
         self.body.setPlainText(self.review.payload or "No text payload")
-        self.edit.setText("Discard edits" if self.editing else "Edit    E")
-        self.accept.setText(
-            "Request review    Ctrl+Enter" if self.editing else "Approve    Enter"
-        )
+        self.edit.setText("Discard edits" if self.editing else "Edit")
+        self.accept.setText("Request review" if self.editing else "Approve")
+        if self.editing:
+            keys = "Ctrl+Enter requests review  ·  Esc aborts"
+        else:
+            keys = "Enter approves  ·  Esc aborts"
+            if self.review.payload:
+                keys += "  ·  E edits"
+        self.shortcuts.setText(keys)
+        self.accept.setProperty("external", not self.editing)
+        self.accept.style().unpolish(self.accept)
+        self.accept.style().polish(self.accept)
         self.accept.setEnabled(not self.editing)
 
     def validate_edit(self):

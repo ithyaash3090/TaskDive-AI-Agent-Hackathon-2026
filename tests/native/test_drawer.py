@@ -96,3 +96,18 @@ def test_offscreen_review_never_leaves_old_target_pinned(hud, qt):
     assert hud.pill.isVisible() and not hud.overlay.isVisible()
     hud.pill.abort.click()
     assert decisions(hud)[0]["approved"] is False
+
+
+def test_compact_pill_keeps_controls_in_bounds(hud, qt):
+    hud.setFixedWidth(400)
+    hud.session.start("Send")
+    publish(hud, qt, step=step())
+    pill = hud.pill
+    assert hud.compact
+    assert "Enter approves" in pill.shortcuts.text()
+    pill.edit.click()
+    qt.processEvents()
+    assert pill.isVisible() and not pill.body.isReadOnly()
+    assert pill.rect().contains(pill.accept.geometry())
+    assert pill.rect().contains(pill.abort.geometry())
+    assert "Ctrl+Enter requests review" in pill.shortcuts.text()

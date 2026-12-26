@@ -94,6 +94,7 @@ class Spotlight(QWidget):
         self.hotkey = SpotlightHotkey()
         self.session = session
         self.demo = demo
+        self.compact = False
         self.setWindowTitle("TaskDive Spotlight")
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setStyleSheet(STYLE)
@@ -113,9 +114,8 @@ class Spotlight(QWidget):
         header.addWidget(Mark())
         self.title = QLabel("Spotlight", objectName="title")
         header.addWidget(self.title)
-        header.addWidget(
-            QLabel("Simulation" if demo else "TaskDive", objectName="mode")
-        )
+        self.mode = QLabel("Simulation" if demo else "TaskDive", objectName="mode")
+        header.addWidget(self.mode)
         header.addStretch()
         self.status = QLabel(objectName="state")
         header.addWidget(self.status)
@@ -150,6 +150,7 @@ class Spotlight(QWidget):
         self.footer.addWidget(self.hint)
         self.compare = QPushButton("Compare frames")
         self.compare.setMinimumWidth(154)
+        self.compare.setAccessibleName("Compare frames")
         self.compare.setToolTip("Compare raw and token-masked frames (Ctrl+I)")
         self.compare.setShortcut("Ctrl+I")
         self.compare.setCheckable(True)
@@ -197,11 +198,41 @@ class Spotlight(QWidget):
     def toggle_preview(self, visible):
         self.overlay.clear()
         self.preview.setVisible(visible)
-        self.compare.setText("Close preview" if visible else "Compare frames")
-        self.compare.setShortcut("Ctrl+I")
+        self.update_preview_label()
         self.layout_card.activate()
         self.layout().activate()
         self.adjustSize()
+
+    def update_preview_label(self):
+        if self.compare.isChecked():
+            text = "Close frames" if self.compact else "Close preview"
+        else:
+            text = "Frames" if self.compact else "Compare frames"
+        self.compare.setText(text)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not hasattr(self, "preview"):
+            return
+        compact = event.size().width() < 535
+        if compact == self.compact:
+            return
+        self.compact = compact
+        self.mode.setVisible(not compact)
+        self.hint.setVisible(not compact and self.session.pending is None)
+        self.status.setWordWrap(compact)
+        self.status.setMaximumWidth(117 if compact else 16777215)
+        self.trail.setWordWrap(compact)
+        self.compare.setMinimumWidth(0 if compact else 154)
+        self.pill.set_compact(compact)
+        self.update_preview_label()
+        self.update_title(self.session.pending is not None)
+
+    def update_title(self, reviewing):
+        title = "Review action" if reviewing else "Spotlight"
+        if self.demo and self.compact:
+            title = "Demo review" if reviewing else "Spotlight demo"
+        self.title.setText(title)
 
     def changeEvent(self, event):
         if (
@@ -270,12 +301,13 @@ class Spotlight(QWidget):
                 }[recovery.phase]
         else:
             self.recovery_notice.clear()
-        self.title.setText("Review action" if reviewing else "Spotlight")
+        self.update_title(reviewing)
         if reviewing:
             self.compare.setChecked(False)
             self.overlay.clear()
-        for widget in (self.command, self.action, self.compare, self.hint):
+        for widget in (self.command, self.action, self.compare):
             widget.setVisible(not reviewing)
+        self.hint.setVisible(not reviewing and not self.compact)
         self.pill.sync()
         hud_state = map_agent_state_to_hud_state(self.session.state)
         self.card.setProperty("hudState", hud_state)
