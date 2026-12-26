@@ -24,6 +24,7 @@ from taskdive.agents import (
     OSKinematicsExecutor,
     PlannerAgent,
     classify_step_risk,
+    close_desktop_app,
     is_safe_app_launch_target,
 )
 from taskdive.enclave import PIIEnclave
@@ -335,3 +336,42 @@ def test_whatsapp_send_plan_launches_reversibly_then_gates_send_hitl() -> None:
         approval_decision=ApprovalDecision(step_id=plan.steps[2].step_id, approved=True),
     )
     assert approved.executed is True
+
+
+def test_close_desktop_app_targets_only_matching_app_and_never_antigravity() -> None:
+    windows = [
+        (101, "TaskDive-AI-Agent-Hackathon-2026 - Antigravity IDE", "antigravity"),
+        (102, "TaskDive Spotlight", "python"),
+        (103, "Untitled - Notepad", "notepad"),
+    ]
+    closed_hwnds: list[int] = []
+
+    msg = close_desktop_app(
+        "notepad",
+        windows_provider=lambda: windows,
+        close_hwnd_fn=lambda hwnd: closed_hwnds.append(hwnd) or True,
+    )
+    assert msg == "Closed notepad"
+    assert closed_hwnds == [103]
+    assert 101 not in closed_hwnds
+    assert 102 not in closed_hwnds
+
+    with pytest.raises(AppLaunchError, match="not open"):
+        close_desktop_app(
+            "calculator",
+            windows_provider=lambda: windows,
+            close_hwnd_fn=lambda hwnd: True,
+        )
+
+    assert (
+        classify_step_risk(
+            "close_app", "Close Notepad", model_risk="REVERSIBLE_UI", payload="notepad"
+        )
+        == RiskTier.REVERSIBLE_UI
+    )
+    assert (
+        classify_step_risk(
+            "close_app", "Close shell", model_risk="REVERSIBLE_UI", payload="powershell"
+        )
+        == RiskTier.EXTERNAL_COMMIT
+    )

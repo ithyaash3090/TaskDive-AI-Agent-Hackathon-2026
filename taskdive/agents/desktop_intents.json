@@ -1,4 +1,14 @@
 {
+  "close": [
+    "close appname",
+    "close the appname app",
+    "close down appname",
+    "quit appname",
+    "exit appname",
+    "shut appname",
+    "shut down appname app",
+    "close my appname"
+  ],
   "open": [
     "open appname",
     "launch appname",
@@ -411,7 +421,6 @@
     "just a test",
     "appname or appname",
     "copy everything",
-    "close appname",
     "delete everything",
     "i wish i knew how to use appname",
     "do you support appname"

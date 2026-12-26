@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from taskdive.agents.app_launcher import (
     DesktopAppResolver,
     LaunchResolution,
+    close_desktop_app,
     execute_launch_resolution,
 )
 from taskdive.bus import InMemoryEventBus
@@ -156,7 +157,16 @@ class PyAutoGUIBackend:
         self._get_pag().click(x=x, y=y, button=button, clicks=clicks)
 
     def write_text(self, text: str, interval: float = 0.01) -> None:
-        self._get_pag().write(text, interval=max(0.0, interval))
+        pag = self._get_pag()
+        lines = text.splitlines()
+        if not lines and "\n" in text:
+            pag.press("enter")
+            return
+        for idx, line in enumerate(lines or [text]):
+            if line:
+                pag.write(line, interval=max(0.0, interval))
+            if idx + 1 < len(lines) or text.endswith("\n"):
+                pag.press("enter")
 
     def press_key(self, key: str) -> None:
         self._get_pag().press(key)
@@ -178,16 +188,20 @@ class PyAutoGUIBackend:
         execute_launch_resolution(resolution)
         if sys.platform == "win32":
             deadline = time.monotonic() + (
-                3.2 if resolution.kind == "browser_url" else 2.5
+                3.2 if resolution.kind == "browser_url" else 2.8
             )
             while time.monotonic() < deadline:
                 if int(ctypes.windll.user32.GetForegroundWindow()) not in (
                     0,
                     before_fg,
                 ):
-                    time.sleep(0.3)
+                    time.sleep(0.55)
                     return
                 time.sleep(0.1)
+
+    def close_app(self, app_name: str) -> str:
+        """Close only windows belonging to app_name safely."""
+        return close_desktop_app(app_name)
 
 
 class ExecutionOutcome(BaseModel):
@@ -309,6 +323,14 @@ class OSKinematicsExecutor:
                 app_name, timeout_s=2.0
             ):
                 time.sleep(max(self.post_action_delay_s, 0.7))
+        elif action in {"close", "close_app", "quit_app"}:
+            app_name = self.vault.detokenize(gate.effective_payload or "").strip()
+            close_fn = getattr(self.backend, "close_app", None)
+            if not callable(close_fn):
+                raise ValueError(f"Close app target '{app_name}' not supported cleanly.")
+            close_fn(app_name)
+            if self.post_action_delay_s > 0.0:
+                time.sleep(0.25)
         elif action == "key":
             if gate.effective_payload:
                 self.backend.press_key(gate.effective_payload)

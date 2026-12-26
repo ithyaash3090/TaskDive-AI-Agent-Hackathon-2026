@@ -7,7 +7,6 @@ import os
 import sys
 from pathlib import Path
 
-from taskdive.agents.desktop_plan import MODEL
 from taskdive.config import VLMConfig
 from taskdive.enclave.enclave import RapidOCRAdapter
 from taskdive.graph import LlamaServerRunner
@@ -47,12 +46,12 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument(
-        "--desktop", action="store_true", help="Use the Qwen 3B Windows controller"
+        "--desktop", action="store_true", help="Use the local library NLP controller"
     )
     mode_group.add_argument(
         "--background",
         action="store_true",
-        help="Keep the Windows controller in the system tray until Ctrl+Space",
+        help="Keep Spotlight in the system tray until Ctrl+Space",
     )
     mode_group.add_argument(
         "--live",
@@ -74,7 +73,7 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
         parser.error("Desktop control requires Windows. Use --demo for the simulation.")
 
     desktop = args.desktop or args.background or (
-        sys.platform == "win32" and MODEL.is_file() and not args.live
+        sys.platform == "win32" and not args.live
     )
     cfg = None if desktop or args.demo else resolve_hud_vlm_config()
     mode = resolve_hud_mode(
@@ -143,7 +142,7 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
 
         window = Spotlight(session, live=True)
         if hybrid:
-            print("Launching Spotlight in HYBRID mode (Qwen 3B NLP + Qwen3-VL-4B Vision fallback).")
+            print("Launching Spotlight in HYBRID mode (Local NLP + Qwen3-VL-4B Vision).")
             live_runner = LiveHudRunner(
                 session,
                 window,
@@ -154,7 +153,7 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
             )
             window.controller = DesktopRunner(window, vision_fallback=live_runner)
         else:
-            print("Launching Spotlight with the Qwen 3B Windows controller.")
+            print("Launching Spotlight with the local library NLP controller.")
             window.controller = DesktopRunner(window)
         app.aboutToQuit.connect(window.controller.cancel)
     elif mode == "demo":
@@ -190,11 +189,9 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
 
 
 if __name__ == "__main__":
-    # Also upgrade existing sign-in shortcuts when their checkout is updated.
     if (
         sys.platform == "win32"
-        and sys.argv[1:] in ([], ["--background"])
-        and MODEL.is_file()
+        and sys.argv[1:] == ["--background"]
         and local_models_available()
     ):
         from scripts.spotlight_launcher import main as launch_tray

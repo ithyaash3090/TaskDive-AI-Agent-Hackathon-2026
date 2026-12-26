@@ -4,6 +4,7 @@ from taskdive.agents.app_launcher import (
     AppLaunchError,
     DesktopAppResolver,
     LaunchResolution,
+    close_desktop_app,
     execute_launch_resolution,
     is_safe_app_launch_target,
 )
@@ -93,6 +94,7 @@ __all__ = [
     "annotate_step",
     "build_approval_event",
     "classify_step_risk",
+    "close_desktop_app",
     "compute_roi_ssim",
     "compute_uia_delta",
     "execute_launch_resolution",

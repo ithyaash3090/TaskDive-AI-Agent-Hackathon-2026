@@ -61,6 +61,29 @@ def compute_roi_ssim(
     return round(max(-1.0, min(1.0, score)), 6)
 
 
+def _large_roi_text_changed(
+    before_frame: CapturedFrame | np.ndarray,
+    after_frame: CapturedFrame | np.ndarray,
+    roi_bounds: BoundingBox,
+) -> bool:
+    before_crop = extract_roi_crop(before_frame, roi_bounds, padding=0, max_dim=0)
+    after_crop = extract_roi_crop(after_frame, roi_bounds, padding=0, max_dim=0)
+    b_gray = (
+        cv2.cvtColor(before_crop.image_bgr, cv2.COLOR_BGR2GRAY)
+        if before_crop.image_bgr.ndim == 3
+        else before_crop.image_bgr
+    )
+    a_gray = (
+        cv2.cvtColor(after_crop.image_bgr, cv2.COLOR_BGR2GRAY)
+        if after_crop.image_bgr.ndim == 3
+        else after_crop.image_bgr
+    )
+    if b_gray.shape != a_gray.shape:
+        return True
+    diff = cv2.absdiff(b_gray, a_gray)
+    return int(np.count_nonzero(diff > 20)) >= 12
+
+
 def compute_uia_delta(
     before_node: UIElementNode | None,
     after_node: UIElementNode | None,
@@ -138,6 +161,13 @@ class StateVerifier:
         action = step.action_type.strip().lower()
         is_read_only = action in {"read", "inspect", "noop"}
         visual_changed = roi_ssim < self.ssim_change_threshold
+        if (
+            not visual_changed
+            and action in {"type", "input", "fill", "enter_text"}
+            and roi.area > 50_000
+            and step.sanitized_payload
+        ):
+            visual_changed = _large_roi_text_changed(before_frame, after_frame, roi)
         uia_changed = bool(uia_delta)
         passed = is_read_only or visual_changed or uia_changed
 

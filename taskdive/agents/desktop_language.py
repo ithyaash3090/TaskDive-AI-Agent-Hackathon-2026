@@ -35,7 +35,7 @@ NON_REQUEST = re.compile(
 )
 UNSAFE = re.compile(
     r"\b(?:delete|remove|submit|send|purchase|pay|"
-    r"install|uninstall|execute|format disk|shut ?down|close|save|upload|download|"
+    r"install|uninstall|execute|format disk|shut ?down|save|upload|download|"
     r"paste|email|post|share|restart|powershell|cmd|terminal)\b",
     re.I,
 )
@@ -46,6 +46,7 @@ QUESTION = re.compile(
 )
 # The classifier may suggest an action, but it cannot supply a target or literal.
 CUES = {
+    "close": r"close|quit|exit|shut",
     "open": r"open|opn|oepn|launch|run|start|strt|fire|boot|pull|pop|bring|get|show|load|need|want|wanna|like|give|use|turn on",
     "switch": r"switch|back|focus|jump|bring|return|go|take|foreground|front|move",
     "select_all": r"all|everything|whole|entire|every",
@@ -217,6 +218,10 @@ def _phrase(original, token, apps, menus):
             raise DesktopError("Name a supported application or say ‘this window’.")
     if ("message" in text) != (action == "type") or bool(menu) != (action == "click"):
         raise DesktopError(AMBIGUOUS)
+    if action == "close":
+        if not app:
+            raise DesktopError("Name the app to close.")
+        return f"close {app}"
     if action in {"open", "switch"}:
         if not app:
             raise DesktopError("Name the app to open or switch to.")

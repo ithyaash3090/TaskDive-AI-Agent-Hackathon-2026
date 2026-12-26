@@ -116,7 +116,7 @@ def classify_step_risk(
         return RiskTier.EXTERNAL_COMMIT
 
     action_norm = action_type.strip().lower()
-    if action_norm in {"launch", "open", "open_app"}:
+    if action_norm in {"launch", "open", "open_app", "close", "close_app", "quit_app"}:
         app_key = (payload or "").strip().lower()
         is_allowed_app = app_key in SAFE_LAUNCH_APPS or is_safe_app_launch_target(payload)
         if is_allowed_app and (
@@ -284,7 +284,8 @@ class PlannerAgent:
                 not is_pointer_action
                 and (
                     raw_step.target_element_id in {"active_screen", "focused_window"}
-                    or action_norm in {"launch", "open", "open_app", "hotkey", "key"}
+                    or action_norm
+                    in {"launch", "open", "open_app", "close", "close_app", "quit_app", "hotkey", "key"}
                 )
             )
             if target is None and is_virtual_target:
