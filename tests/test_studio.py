@@ -376,8 +376,10 @@ def test_sandbox_impact_calculates_and_handles_invalid_inputs(page, studio):
 @pytest.mark.parametrize("key", RUNS)
 def test_all_trace_links_have_matching_content(page, studio, key):
     page.goto(studio + "/sandbox")
-    page.locator("#run").select_option(key)
-    page.get_by_text("Load", exact=True).click()
+    page.locator(f'[data-trace="{key}"]').click()
+    expect(page.locator(f'[data-trace="{key}"]')).to_have_attribute(
+        "aria-current", "true"
+    )
     for index, step in enumerate(RUNS[key]["steps"], 1):
         page.locator(f'[data-step="{index}"]').click()
         expect(page.locator(".masked:visible")).to_have_text(step["masked"])
@@ -385,6 +387,107 @@ def test_all_trace_links_have_matching_content(page, studio, key):
             "data-risk", step["risk"]
         )
         assert f"step={index}" in urlsplit(page.url).query
+
+
+def test_replay_speed_and_independent_grounding_layers(page, studio):
+    page.clock.install(time="2026-01-01T10:00:00Z")
+    page.clock.pause_at("2026-01-01T10:01:00Z")
+    page.goto(studio + "/sandbox")
+    page.get_by_role("checkbox", name="UIA").uncheck()
+    expect(page.locator(".sample-window:visible .grounding-label")).to_be_hidden()
+    expect(page.locator(".sample-window:visible .outline span")).to_be_visible()
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.get_by_label("Speed").select_option("2")
+    page.clock.run_for(900)
+    expect(page.locator("#seek")).to_have_value("2")
+    expect(page.locator(".sample-window:visible .grounding-label")).to_have_text(
+        "VLM crop"
+    )
+    page.get_by_role("checkbox", name="VLM").uncheck()
+    expect(page.locator(".sample-window:visible .grounding-label")).to_be_hidden()
+    page.get_by_role("checkbox", name="AR target").uncheck()
+    expect(page.locator(".sample-window:visible .outline span")).to_be_hidden()
+    page.get_by_role("button", name="Pause", exact=True).click()
+    page.clock.run_for(3600)
+    expect(page.locator("#seek")).to_have_value("2")
+    page.locator("#next").click()
+    expect(page.locator("#seek")).to_have_value("3")
+    expect(page.locator(".sample-window:visible .grounding-label")).to_be_hidden()
+
+
+@pytest.fixture(scope="module")
+def hosted_replay():
+    with serve_studio(create_studio_app()) as url:
+        yield url
+
+
+@pytest.mark.parametrize("width", [320, 768, 1440])
+def test_hosted_replay_cards_and_scrubbed_frames(page, hosted_replay, width):
+    page.set_viewport_size({"width": width, "height": 800})
+    failures = []
+    page.on(
+        "response",
+        lambda response: (
+            failures.append(response.url) if response.status >= 400 else None
+        ),
+    )
+    page.goto(hosted_replay + "/sandbox")
+    cards = page.locator(".trace-card")
+    expect(cards).to_have_count(3)
+    expect(page.locator(".trace-card[aria-current=true]")).to_have_count(1)
+    page.get_by_role("link", name="Spreadsheet Reconciliation", exact=False).click()
+    expect(page.locator('[data-trace="spreadsheet_reconciliation"]')).to_have_attribute(
+        "aria-current", "true"
+    )
+    frame = page.locator(".bundle-frame:visible")
+    expect(frame.locator(".bundle-target")).to_be_visible()
+    expect(frame.locator("img")).to_have_attribute(
+        "src", "/api/sandbox/traces/spreadsheet_reconciliation/steps/1/frame"
+    )
+    page.locator("#seek").press("End")
+    expect(frame.locator("img")).to_have_attribute(
+        "src", "/api/sandbox/traces/spreadsheet_reconciliation/steps/3/frame"
+    )
+    expect(page.get_by_text("The recorded checkpoint was approved.")).to_be_visible()
+    expect(page.locator("#diff-split")).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not failures
+
+
+def test_hosted_replay_handles_empty_bundle_and_missing_frame(page):
+    with serve_studio(create_studio_app(traces_dir=None)) as url:
+        page.goto(url + "/sandbox")
+        expect(page.get_by_role("heading", name="No replay traces")).to_be_visible()
+        expect(page.locator("#play")).to_have_count(0)
+        assert page.request.post(
+            url + "/api/sandbox/traces",
+            data={"bundle_id": "empty", "run_id": "sample", "title": "Empty demo"},
+        ).ok
+        page.reload()
+        expect(page.get_by_role("heading", name="No steps recorded")).to_be_visible()
+        assert page.request.post(
+            url + "/api/sandbox/traces",
+            data={
+                "bundle_id": "no-frame",
+                "run_id": "example",
+                "title": "Missing screenshot",
+                "steps": [
+                    {
+                        "step_index": 1,
+                        "step_id": "read",
+                        "intent": "Read example",
+                        "action_type": "read",
+                    }
+                ],
+            },
+        ).ok
+        page.reload()
+        page.get_by_role("link", name="Missing screenshot", exact=False).click()
+        expect(page.get_by_text("Frame unavailable", exact=True)).to_be_visible()
+        expect(page.locator("#play")).to_be_disabled()
+        expect(
+            page.get_by_role("button", name="Read example", exact=False)
+        ).to_be_visible()
 
 
 def test_unknown_or_mutating_requests_are_rejected(page, studio):
