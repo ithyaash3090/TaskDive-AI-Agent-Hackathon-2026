@@ -306,6 +306,23 @@ class LlamaServerClient:
             completion_tokens=usage.get("completion_tokens"),
         )
 
+    def complete_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        image_bytes: bytes | None = None,
+        image_mime: str = "image/png",
+        timeout_seconds: float | None = None,
+    ) -> dict[str, Any]:
+        """Convenience wrapper returning the parsed JSON dictionary directly."""
+        return self.infer_vision_json(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            image_bytes=image_bytes,
+            image_mime=image_mime,
+            timeout_seconds=timeout_seconds,
+        ).parsed
+
     def infer_typed(
         self,
         schema_model: type[TModel],

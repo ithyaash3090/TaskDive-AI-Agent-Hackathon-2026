@@ -88,7 +88,7 @@ flowchart LR
 ### Ithyaash — Team Lead & AI / Model Architect
 - [x] Implement the Tier-2 Selective Cropped Vision Grounder (`taskdive/graph/`) routing unlabelled/canvas/legacy ROI tiles to local `Qwen3-VL-4B-Instruct`.
 - [x] Build Cross-Modal Anchor Fusion storing resilient semantic + relative-offset anchors resilient to window moves, resizes, and DPI shifts.
-- [ ] Build the Planner Agent (`taskdive/agents/`) compiling natural-language commands into ordered action graphs over tokenized UI states.
+- [x] Build the Planner Agent (`taskdive/agents/`) compiling natural-language commands into ordered action graphs over tokenized UI states.
 
 ### Pranav — UI/UX Lead & Frontend Designer
 - [x] Build the `Ctrl+Space` Spotlight HUD (`taskdive/hud/`) featuring command input, live step breadcrumbs, and status indicator states. [Native HUD](docs/native-hud.md)
