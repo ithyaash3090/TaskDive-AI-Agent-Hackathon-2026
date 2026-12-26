@@ -1,0 +1,148 @@
+# TaskDive — Zero-Egress Hybrid Desktop Agent
+
+> **TaskDive | AI Agent Hackathon 2026 (30-Hour Build)**  
+> **100% Local · Privacy-First · Hybrid UIA + Vision Grounding · Human-in-the-Loop Safe Execution**
+
+> **Repository Status:** Initialized with architectural specification and innovation blueprint (`README.md` only) for the **TaskDive AI Agent Hackathon 2026** sprint.
+
+---
+
+## The Problem
+
+Millions of critical back-office and cross-application workflows—reconciling invoices, updating legacy ERPs, extracting records from internal dashboards, and transferring structured data across desktop tools—still run inside software that exposes **no APIs**.
+
+| Approach | Why It Breaks in Real Operations |
+| :--- | :--- |
+| **Traditional RPA** | Relies on brittle pixel coordinates or fragile DOM/UI selectors. A minor app update, DPI scaling change, window resize, or theme shift breaks the automation. |
+| **Cloud AI Desktop Agents** | Streams live screenshots, clipboard payloads, or extracted text from banking portals, payroll sheets, and internal ERPs to third-party cloud APIs—violating data-egress and PII compliance boundaries. |
+| **Pure-VLM Local Prototypes** | Running full-screen vision inference on every click adds multi-second latency per step, blind pixel blurring strips the context needed to identify fields, and full-frame MSE diffs misfire on blinking cursors, clocks, or loading spinners. |
+
+**The Core Gap:** Teams need an autonomous desktop operator that **sees, reasons, verifies, and recovers across any UI** at near-native speed—while enforcing **0 KB cloud egress**, deterministic safety gates, and remote-inspectable auditability.
+
+---
+
+## What Makes TaskDive Different
+
+Rather than copying prior single-loop VLM wrappers or cloud-assisted planners (such as earlier `Shadow` prototypes), **TaskDive** introduces an original **4-Agent Cooperative Local Architecture** built around **Hybrid Semantic-Visual Graph Grounding**, **Reversible Tokenized Privacy**, **Episodic Visual Recovery**, and a **Hosted Judge Sandbox**.
+
+| Dimension | Prior Prototypes (`Shadow` v1 / v2) | **TaskDive (2026 Architecture)** |
+| :--- | :--- | :--- |
+| **UI Grounding** | Full-frame local VLM (`v1`) or Cloud CLI + UIA (`v2`) | **Hybrid UIA-First + Cropped Local VLM Graph**: resolves native controls in ~15 ms via accessibility trees; routes only unlabelled/canvas/legacy regions as tight ROI crops to the local VLM (`Qwen3-VL-4B-Instruct` via `llama-server`). |
+| **Privacy & PII** | Blind Gaussian blur (`v1`) or sends prompts/excerpts to Cloud (`v2`) | **Reversible Tokenized PII Enclave**: masks sensitive spans visually *and* substitutes typed tokens (`[CARD_1]`, `[EMAIL_1]`) via an ephemeral in-memory vault so reasoning stays intact with **0 KB Cloud Egress**. |
+| **Verification** | Full-frame MSE pixel diff (`v1`) or cloud review (`v2`) | **ROI-Scoped SSIM + UIA State Delta**: verifies transitions strictly within the target control's region-of-interest and accessibility property delta—immune to clocks, carets, and background noise. |
+| **Self-Healing** | Re-prompt planner on failure | **Episodic Visual Recovery Memory (SQLite)**: classifies blockers (`MODAL_POPUP`, `LOADING_LAG`, `FOCUS_DRIFT`) and caches verified recovery paths locally for instant single-step healing on repeat runs. |
+| **Action Safety** | Basic confirmation prompts | **Policy-Gated HITL Approval Pill**: risk-classifies every step (`READ` / `REVERSIBLE` / `COMMIT`) and pauses before irreversible actions (*Send, Pay, Delete, Submit*) with an interactive AR preview (`Enter` / `Esc` / `Edit`). |
+| **Demo & Auditing** | Local loopback dashboard only | **Hosted Interactive Sandbox Replay ("Judge Demo Mode")**: exportable trace viewer with step scrubbing, *Raw → Token-Masked* slider, grounding heatmaps, and ROI telemetry runnable in any browser. |
+
+---
+
+## System Architecture
+
+TaskDive separates perception, privacy enforcement, hybrid grounding, policy safety, and self-healing into four specialized local agents communicating over an in-memory event bus:
+
+```mermaid
+flowchart LR
+    U["User Input<br/>Ctrl+Space Spotlight / Voice Interrupt"] --> P["1. Privacy Enclave Agent<br/>Offline OCR + NER + Visual Masking<br/>Ephemeral Token Vault (0 KB Egress)"]
+    P --> G["2. Hybrid Grounding & Planner Agent<br/>Tier 1: Native UIA Graph (~15ms)<br/>Tier 2: Cropped ROI -> Local llama-server VLM"]
+    G --> S["3. Policy Guard & HITL Agent<br/>Risk Classifier (Read / Reversible / Commit)<br/>AR Target Overlay + Approval Pill HUD"]
+    S -->|Approved| E["OS Kinematics Executor<br/>Token Re-hydration at Keystroke Time"]
+    E --> V["4. State Verifier & Recovery Agent<br/>ROI-Scoped SSIM + UIA Property Delta<br/>Episodic Recovery Graph (SQLite)"]
+    V -->|Blocker Classified| G
+    V --> L["SQLite Audit & Telemetry Ledger"]
+    L --> W["FastAPI Workflow Studio &<br/>Hosted Interactive Judge Sandbox"]
+```
+
+---
+
+## Core Innovations
+
+### 1. Hybrid Semantic-Visual Graph (UIA-First, Cropped VLM Fallback)
+Instead of paying a 3–5 second VLM inference cost for every routine click or failing when a legacy ERP lacks accessibility metadata, TaskDive fuses both worlds into a **Unified UI Graph**:
+- **Tier 1 — Deterministic Accessibility Fast Path (~15 ms):** Queries native Windows UI Automation (`uiautomation`) trees, bounding rectangles, control types, and focus handles. Standard buttons, inputs, tabs, and window layouts execute immediately with zero GPU overhead.
+- **Tier 2 — Selective Cropped Vision Path:** When an element lives inside an unlabelled canvas, Electron custom widget, Java Swing table, or legacy ERP frame, TaskDive extracts only the relevant **Region-of-Interest (ROI) tile** overlaid with a lightweight coordinate grid and queries the local quantized VLM (`Qwen3-VL-4B-Instruct` served on `127.0.0.1` via `llama-server`).
+- **Cross-Modal Anchor Fusion:** Grounded targets are stored as resilient semantic + relative-offset anchors rather than raw screen coordinates, surviving window moves, resizes, and DPI changes.
+
+### 2. Reversible Tokenized PII Enclave & Zero-Trust Egress Badge
+Blindly blurring screenshots destroys the semantic cues a VLM needs to distinguish a *Subtotal* from a *Card Number* or *Vendor Email*.
+- **Dual-Pass Offline Sanitizer:** Combines fast local OCR + regex/NER patterns with OpenCV masking *before* any image leaves the capture buffer.
+- **Semantic Token Vault:** Replaces redacted spans with deterministic typed placeholders (`[EMAIL_1]`, `[INVOICE_ID_1]`, `[CARD_LAST4]`) inside an encrypted, RAM-only session vault. The local planner reasons over tokens seamlessly; real values are re-hydrated strictly inside the OS keystroke executor.
+- **Live Privacy Audit:** Displays a real-time **`0 KB Cloud Egress`** socket telemetry badge alongside a side-by-side **Raw Frame → Token-Masked Frame** diff inspector.
+
+### 3. Policy-Gated Human-in-the-Loop (HITL) Safety Pill
+Autonomous agents must never misfire on irreversible operations.
+- **Action Risk Classifier:** Every compiled step is tagged `SAFE_READ`, `REVERSIBLE_UI`, or `EXTERNAL_COMMIT` (`Send`, `Pay`, `Delete`, `Submit`, `Approve`, email/message dispatch).
+- **AR Approval Pill HUD:** Before any `EXTERNAL_COMMIT`, execution pauses and projects an AR highlight box around the target control alongside a compact top-of-screen Approval Pill showing the exact action and sanitized payload preview—press **`Enter`** to approve, **`Esc`** to abort, or **`E`** to edit inline.
+
+### 4. ROI-Scoped State Verification & Episodic Visual Recovery Memory
+Full-frame MSE checks fail constantly due to blinking carets, taskbar clocks, toast notifications, or cursor hover shadows.
+- **Targeted Outcome Verification:** Computes **ROI-Scoped SSIM (Structural Similarity)** paired with **UIA Property Deltas** (`Name`, `Value`, `IsEnabled`, active focus) inside the target region to confirm whether an action truly succeeded.
+- **Episodic Recovery Graph (SQLite):** When interrupted by unexpected modals, cookie banners, auth prompts, or slow-loading spinners, the Recovery Agent classifies the blocker (`MODAL_POPUP`, `SPINNER_WAIT`, `FOCUS_LOSS`, `LAYOUT_SHIFT`), resolves it, and stores `(app_signature, blocker_class) → recovery_plan` locally so future runs heal deterministically without re-planning.
+
+### 5. Hosted "Interactive Sandbox Replay" (Judge Demo Mode)
+Local Windows GPU agents are hard for remote judges to verify live. TaskDive solves this with a deployable **FastAPI Interactive Sandbox Portal** (`/sandbox`):
+- Scrub step-by-step through recorded multi-app desktop traces (e.g., *Invoice PDF → Legacy ERP Entry → Verification Summary*).
+- Drag an interactive **Before / After PII Redaction Diff Slider** (*Raw Frame ↔ Token-Masked Frame*).
+- Inspect live **Tier-1 UIA vs. Tier-2 VLM Crop** overlays, HITL Approval Pill checkpoints, recovery branches, `execution_time_ms`, and **ROI metrics** (cloud cost avoided + human hours saved) directly in any browser.
+
+### 6. Interruptible Spotlight & Optional Local Voice Steering
+- **`Ctrl+Space` Spotlight HUD:** Lightweight top-of-screen command bar with live step breadcrumbs, AR target highlights, and instant **`Esc` interrupt / mid-flight plan steering**.
+- **Optional Local Voice Mode (`Ctrl+Shift+Space`):** Extensible hook for offline speech-to-intent and conversational follow-ups without sending audio or screen captures outside localhost.
+
+---
+
+## Example Workflows
+
+| Command in `Ctrl+Space` Spotlight | How TaskDive Executes It |
+| :--- | :--- |
+| *"Extract invoice totals from `invoice_104.pdf` and enter them into the ERP Billing window."* | PII Enclave tokenizes vendor/bank IDs → UIA reads PDF & locates ERP window → Cropped VLM grounds legacy ERP grid cells → ROI-SSIM verifies entry → HITL Pill pauses before `Submit`. |
+| *"Reconcile pending rows in `expenses.xlsx` against the local portal and flag mismatches."* | Hybrid Graph reads spreadsheet cells via Tier-1 UIA/parser → cross-checks portal table via Tier-2 ROI VLM → logs discrepancies + latency/ROI metrics to SQLite. |
+| *"Arrange Edge and Notepad side by side and draft the vendor follow-up summary."* | Tier-1 DWM/UIA snaps both windows deterministically in <50 ms → drafts sanitized summary → HITL Approval Pill gates any outbound `Send`. |
+
+---
+
+## Planned Architecture Layout
+
+> Note: This blueprint outlines the target modular structure for the 30-hour hackathon implementation. Source modules will be added cleanly during the build phase.
+
+```text
+TaskDive-AI-Agent-Hackathon-2026/
+├── README.md
+└── (Planned Hackathon Modules)
+    ├── taskdive/
+    │   ├── enclave/        # Offline OCR/NER PII detector, OpenCV masking & RAM token vault
+    │   ├── graph/          # Tier-1 Windows UIA tree builder + Tier-2 ROI crop VLM grounder
+    │   ├── agents/         # Planner, Executor, Verifier & Episodic Recovery orchestration
+    │   ├── guard/          # Action risk classifier, 0 KB egress monitor & HITL policy gate
+    │   ├── memory/         # SQLite telemetry ledger & episodic blocker recovery store
+    │   ├── hud/            # Ctrl+Space Spotlight bar, AR target overlay & Approval Pill
+    │   └── sandbox/        # Trace exporter (scrubbed frames + state graph for Judge Mode)
+    ├── web/                # FastAPI Studio (/workflows, /audit, /sandbox Judge Replay UI)
+    └── tests/              # Deterministic UIA, PII token vault & ROI-SSIM unit tests
+```
+
+---
+
+## Tech Stack
+
+| Layer | Planned Technology | Purpose |
+| :--- | :--- | :--- |
+| **Local VLM Inference** | `Qwen3-VL-4B-Instruct` via `llama-server` | Local vision grounding on cropped ROI tiles (`127.0.0.1`, 0 KB cloud egress) |
+| **Native UI Graph** | `uiautomation` + Windows DWM / Win32 APIs | Fast-path ~15 ms semantic control lookup & window layout verification |
+| **Capture & Vision** | `mss` + `OpenCV` + `scikit-image` (SSIM) | High-speed DPI-aware capture, ROI cropping, PII masking & state delta verification |
+| **Input & AR HUD** | `PyAutoGUI` / `SendInput` + `PyQt5` / `CustomTkinter` | Smooth pointer kinematics, Spotlight bar, AR bounding-box & HITL Approval Pill |
+| **Storage & Replay Web** | `SQLite` + `FastAPI` + Jinja2 / Vanilla JS | Execution audit ledger, episodic recovery memory & Hosted Judge Sandbox Replay |
+
+---
+
+## 30-Hour Hackathon Execution Roadmap
+
+- [ ] **Hours 0–6 · Core Enclave & Hybrid Graph:** Implement `mss` capture, offline PII token vault + OpenCV redaction diff, Tier-1 UIA graph resolver, and Tier-2 cropped `llama-server` VLM grounder.
+- [ ] **Hours 6–14 · Policy Gate & State Recovery:** Build `READ` / `REVERSIBLE` / `COMMIT` risk classifier, top-of-screen AR Approval Pill HUD, ROI-scoped SSIM + UIA delta verifier, and SQLite episodic recovery cache.
+- [ ] **Hours 14–22 · Workflow Studio & Judge Sandbox Replay:** Ship FastAPI `/workflows`, `/audit`, and public `/sandbox` Judge Demo Mode with Raw vs. Redacted slider, AR trace playback, and ROI metrics.
+- [ ] **Hours 22–30 · Hardening, Benchmarks & Demo:** Record multi-app ERP/invoice traces, verify `0 KB Cloud Egress` audit telemetry, deploy Sandbox Replay URL, and finalize demo.
+
+---
+
+## License
+
+Planned under the **MIT License**. Third-party local models (`Qwen3-VL-4B-Instruct`, etc.) and Python packages retain their respective upstream licenses.
