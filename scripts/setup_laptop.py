@@ -240,11 +240,55 @@ def download_qwen_vl_models(mmproj_tier: str) -> tuple[Path, Path]:
     return llm_path, mmproj_path
 
 
+def verify_nlp_model(path: Path) -> None:
+    """Reject incomplete or damaged planner downloads before starting the server."""
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != NLP_SHA256:
+            raise RuntimeError(
+                f"Unexpected SHA-256 for {path.name}. Check the download."
+            )
+
+
 def download_nlp_model() -> Path:
-    """Fetch the quantized text planner and check the published GGUF digest."""
-    from huggingface_hub import hf_hub_download
+    """Resume a large Windows download and only expose verified weights."""
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    path = MODELS_DIR / NLP_FILENAME
+    if path.exists():
+        verify_nlp_model(path)
+        return path
 
     print(f"Downloading Spotlight planner {NLP_FILENAME}...")
+    curl = shutil.which("curl.exe") if platform.system() == "Windows" else None
+    if curl:
+        partial = path.with_suffix(".gguf.part")
+        if not partial.exists() or partial.stat().st_size < 2_104_932_768:
+            subprocess.run(
+                [
+                    curl,
+                    "--fail",
+                    "--location",
+                    "--retry",
+                    "4",
+                    "--connect-timeout",
+                    "30",
+                    "--speed-limit",
+                    "2500",
+                    "--speed-time",
+                    "90",
+                    "--continue-at",
+                    "-",
+                    "--output",
+                    str(partial),
+                    f"https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/{NLP_FILENAME}?download=true",
+                ],
+                check=True,
+            )
+        verify_nlp_model(partial)
+        partial.replace(path)
+        return path
+
+    from huggingface_hub import hf_hub_download
+
     path = Path(
         hf_hub_download(
             repo_id="Qwen/Qwen2.5-3B-Instruct-GGUF",
@@ -252,11 +296,7 @@ def download_nlp_model() -> Path:
             local_dir=str(MODELS_DIR),
         )
     )
-    with path.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != NLP_SHA256:
-            raise RuntimeError(
-                f"Unexpected SHA-256 for {path.name}. Check the download."
-            )
+    verify_nlp_model(path)
     return path
 
 
@@ -311,7 +351,7 @@ def run_environment_check(profile: HostProfile) -> int:
             f"-fa {fa} -ctk q8_0 -ctv q8_0 -b {batch} -ub {ubatch} "
             "-np 1 --repeat-penalty 1.08"
         )
-        return 0 if not missing else 1
+        return 0 if not missing and planner.is_file() else 1
     return 1
 
 

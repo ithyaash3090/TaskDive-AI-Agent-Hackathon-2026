@@ -7,6 +7,7 @@ import threading
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 
 from taskdive import AgentState, EventTopic, ExecutionEvent
+from taskdive.agents.desktop_language import RejectedCommand
 from taskdive.agents.desktop_plan import (
     NLP_CONFIG,
     DesktopError,
@@ -15,7 +16,12 @@ from taskdive.agents.desktop_plan import (
 )
 from taskdive.agents.windows_desktop import WindowsDesktop
 from taskdive.enclave import PIIEnclave
-from taskdive.graph.vlm_client import LlamaServerClient, VLMClientError
+from taskdive.graph.vlm_client import (
+    LlamaServerClient,
+    VLMClientError,
+    VLMTimeoutError,
+    VLMUnavailableError,
+)
 
 
 class DesktopRunner(QObject):
@@ -33,7 +39,9 @@ class DesktopRunner(QObject):
         self.session.changed.connect(self._state_changed)
         self.release_focus.connect(self._hide, Qt.QueuedConnection)
         self.window.mode.setText(
-            "Hybrid AI (NLP + Vision)" if vision_fallback is not None else "Local desktop"
+            "Hybrid AI (NLP + Vision)"
+            if vision_fallback is not None
+            else "Local desktop · Qwen 3B"
         )
 
     def start(self, run_id, command):
@@ -130,6 +138,7 @@ class DesktopRunner(QObject):
         except (DesktopError, VLMClientError) as exc:
             if (
                 not started_execution
+                and not isinstance(exc, RejectedCommand)
                 and self.vision_fallback is not None
                 and not stop.is_set()
             ):
@@ -142,11 +151,14 @@ class DesktopRunner(QObject):
                 target_hwnd = getattr(self.window, "last_external_hwnd", None)
                 self.vision_fallback.run_sync(run_id, command, target_hwnd=target_hwnd)
                 return
-            message = (
-                str(exc)
-                if isinstance(exc, DesktopError)
-                else "Local model unavailable or invalid plan. Retry."
-            )
+            if isinstance(exc, DesktopError):
+                message = str(exc)
+            elif isinstance(exc, (VLMTimeoutError, VLMUnavailableError)):
+                message = "Qwen 3B did not respond on port 8081. Run the Spotlight setup check."
+            else:
+                message = (
+                    "Qwen could not plan this request. Try one action and name the app."
+                )
             self._publish(run_id, AgentState.FAILED, message)
         except Exception as exc:
             # Commands, window titles and captured screen text stay off the bus.

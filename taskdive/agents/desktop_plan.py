@@ -11,12 +11,20 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from taskdive.agents.app_launcher import catalog_app_aliases, is_safe_app_launch_target
+from taskdive.agents.desktop_language import DesktopError, normalize_request
 from taskdive.config import VLMConfig
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import LlamaServerClient, LlamaServerRunner
 
-MODEL = Path(".taskdive/models/qwen2.5-3b-instruct-q4_k_m.gguf")
-NLP_CONFIG = VLMConfig(port=8081, model_path=MODEL, timeout_seconds=90, temperature=0)
+STATE = Path(__file__).resolve().parents[2] / ".taskdive"
+MODEL = STATE / "models/qwen2.5-3b-instruct-q4_k_m.gguf"
+NLP_CONFIG = VLMConfig(
+    port=8081,
+    model_path=MODEL,
+    timeout_seconds=90,
+    temperature=0,
+    llama_server_bin=STATE / "bin/llama/llama-server.exe",
+)
 APPS = {
     "notepad": ("notepad", "note pad", "text editor"),
     "calculator": ("calculator", "calc"),
@@ -31,10 +39,6 @@ APPS = {
     "excel": ("microsoft excel", "excel"),
 }
 MENUS = {"file", "edit", "view", "help", "format", "home", "insert", "layout"}
-
-
-class DesktopError(Exception):
-    """An operator-facing status with no command or captured content."""
 
 
 class Action(BaseModel):
@@ -72,7 +76,14 @@ class Plan(BaseModel):
 PROMPT = """You translate commands into Windows actions. Only perform explicit requests.
 Return {"steps":[{"action":"open","value":"notepad"}]} for open notepad.
 For launching an app use open. To focus an existing app use switch.
-App IDs: notepad, calculator, paint, explorer, edge, chrome, brave, firefox, code (VS Code), word, excel, plus desktop/web apps such as whatsapp, youtube, gmail, spotify, slack, discord, notion, terminal.
+Only include the named apps. If no app is named act on the current window and skip switch.
+maximize -> {"steps":[{"action":"maximize","value":""}]}
+minimize -> {"steps":[{"action":"minimize","value":""}]}
+copy -> {"steps":[{"action":"copy","value":""}]}
+snap right -> {"steps":[{"action":"snap_right","value":""}]}
+snap left -> {"steps":[{"action":"snap_left","value":""}]}
+click edit -> {"steps":[{"action":"click","value":"edit"}]}
+App IDs: notepad, calculator, paint, explorer, edge, chrome, brave, firefox, code (VS Code), word, excel, plus desktop/web apps such as whatsapp, youtube, gmail, spotify, slack, discord, notion.
 Use type only for literal text in Notepad. Preserve exact spelling, punctuation and bracket tokens.
 Example: open notepad and write Hello world -> {"steps":[{"action":"open","value":"notepad"},{"action":"type","value":"Hello world"}]}
 Use calculate for numeric expressions, e.g. calculate 12 plus 6 -> {"steps":[{"action":"calculate","value":"12+6"}]}.
@@ -116,9 +127,13 @@ def start_language_server() -> None:
                 raise DesktopError(
                     "Install the Qwen 3B model with setup_laptop.py --download-nlp."
                 )
-            binary = LlamaServerRunner(NLP_CONFIG).resolve_binary()
-            threads = str(min(6, max(2, os.cpu_count() or 4)))
-            subprocess.Popen(
+            try:
+                binary = LlamaServerRunner(NLP_CONFIG).resolve_binary()
+            except FileNotFoundError as exc:
+                raise DesktopError(
+                    "Missing llama-server. Run the Spotlight setup."
+                ) from exc
+            process = subprocess.Popen(
                 [
                     str(binary),
                     "-m",
@@ -134,7 +149,7 @@ def start_language_server() -> None:
                     "-ngl",
                     "0",
                     "-t",
-                    threads,
+                    str(max(1, min(6, (os.cpu_count() or 2) // 2))),
                     "-b",
                     "128",
                     "--no-warmup",
@@ -143,6 +158,18 @@ def start_language_server() -> None:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            try:
+                process.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                raise DesktopError(
+                    "llama-server exited at startup. Check available RAM and the installed CPU build."
+                )
+        elif not health.healthy and health.status not in {"loading", "timeout"}:
+            raise DesktopError(
+                "Check port 8081. It is not responding as a local llama-server."
             )
         client.wait_until_ready(timeout_seconds=75)
         if not client.serves_configured_model():
@@ -154,7 +181,9 @@ def _prepare(command: str, enclave: PIIEnclave) -> tuple[str, str | None]:
     if not command or len(command) > 800 or not command.isprintable():
         raise DesktopError("Use a single short line of plain text.")
     literal = re.search(
-        r"""\b(?:type|write|insert|enter|put)\s*:?\s+(?:"([^"]+)"|“([^”]+)”|'([^']+)'|(.+?)(?=\s+(?:(?:in|into) (?:note ?pad|the text editor)\b|(?:and |then |and then )(?:select|copy|switch|open|maximi[sz]e|minimi[sz]e|click|undo|redo)\b)|$))""",
+        r"""\b(?:type(?: out)?|write(?: down)?|insert|enter|jot down|note down|put(?=\s+["“']|\s+.+?\s+(?:in|into) note ?pad\b))\s*:?\s+"""
+        r"""(?:"([^"]+)"|“([^”]+)”|'([^']+)'|((?!and |then |an? (?:email|message)\b|["“']).+?)"""
+        r"""(?=\s+(?:(?:in|into) (?:note ?pad|the text editor)\b|(?:and then |and |then )(?:select|copy|switch|open|maximi[sz]e|minimi[sz]e|click|undo|redo|send|save|delete|email)\b)|$))""",
         command,
         re.I,
     )
@@ -166,13 +195,7 @@ def _prepare(command: str, enclave: PIIEnclave) -> tuple[str, str | None]:
         token = enclave.vault.tokenize("TEXT", command[start:end])
         command = command[:start] + token + command[end:]
     safe = enclave.sanitize_text(command)
-    if re.search(
-        r"\b(?:not|don't|don’t|dont|never|how (?:do|can|to|would)|explain|delete|remove|submit|send|purchase|pay|install|execute|format disk|shut ?down|close|save|upload|download|paste)\b",
-        safe,
-        re.I,
-    ):
-        raise DesktopError("Please give a direct, supported desktop command.")
-    return safe, token
+    return normalize_request(safe, token, _available_apps_map(), MENUS, APPS), token
 
 
 def _expression(value: str, safe: str) -> str:
@@ -331,8 +354,15 @@ def compile_command(
     command: str, client: LlamaServerClient, enclave: PIIEnclave
 ) -> Plan:
     safe, token = _prepare(command.strip(), enclave)
+    schema = Plan.model_json_schema()
+    if not re.search(r"\b(?:open|switch)\b", safe, re.I):
+        # Don't even offer a switch to an invented app on current-window requests.
+        actions = schema["$defs"]["Action"]["properties"]["action"]["enum"]
+        actions.remove("open")
+        actions.remove("switch")
+        schema["properties"]["steps"]["maxItems"] = min(8, 1 + safe.count(" and "))
     result = client.infer_vision_json(
-        PROMPT, safe, max_tokens=360, response_schema=Plan.model_json_schema()
+        PROMPT, safe, max_tokens=360, response_schema=schema
     )
     try:
         plan = Plan.model_validate(result.parsed)

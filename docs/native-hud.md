@@ -21,6 +21,11 @@ the new location.
 
 ## Live desktop control
 
+For a new PC, follow the [Windows setup checklist](../SETUP.md#spotlight-on-another-windows-laptop).
+Try `Can you pull up Notepad and jot down "Remember the meeting"?`,
+`make this window bigger` or `what's eight plus twelve?`.
+If the app asks for clarification, name the application and request one action.
+
 From the repository root on Windows, activate a Python 3.11+ environment. For a new installation, run the following commands. The [full setup](../SETUP.md) also includes the separate vision model.
 
 ```powershell
@@ -57,7 +62,16 @@ and 512 characters per request. Quote literal text that resembles commands.
 Copy changes the system clipboard. The controller does not run shell commands,
 send messages, delete files, submit forms or accept arbitrary coordinates.
 
-The local planner uses Qwen2.5-Instruct 3B on `127.0.0.1:8081`. It converts the
+The local planner uses Qwen2.5-Instruct 3B on `127.0.0.1:8081`. A separate
+classifier trained on [English templates](../taskdive/agents/desktop_intents.json)
+recognizes common paraphrases and typos. It uses word and character features
+and ridge regression. Literal text stays in the vault. The classifier is
+trained from the bundled examples only. Qwen's GGUF weights stay unchanged.
+Run `python scripts/train_spotlight.py` to rebuild the classifier or append
+`--evaluate tests/fixtures/spotlight_commands.json` to check plans without
+executing them. The fixtures are regression examples for supported commands.
+
+Qwen converts the
 command into at most eight validated actions. Literal text is held in a
 temporary vault until insertion. Screenshots are processed in memory.
 Windows UI Automation provides control identities and bounds. OpenCV checks

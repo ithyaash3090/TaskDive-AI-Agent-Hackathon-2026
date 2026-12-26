@@ -1,5 +1,29 @@
 # TaskDive — Cross-Laptop Setup Guide
 
+## Spotlight on another Windows laptop
+
+1. Use Windows x64 with Python 3.12 x64. Extract the project into a writable folder. Quit an older TaskDive instance from its tray menu before updating. Each PC needs its own virtual environment.
+2. Double-click **Setup-Spotlight.cmd** from the extracted folder. Leave the console open. The first run uses the internet to install dependencies, the CPU version of llama-server and the 2.1 GB Qwen2.5-Instruct 3B model. Rerun after an interrupted download to resume. A verified model already in `.taskdive/models/` is reused.
+3. Wait for four **PASS** lines and the readiness message. These test the planner without clicking or typing on the desktop. The launcher starts the tray app for this session. Press **Ctrl+Space**, then type `Could you pull up Notepad for me?` and press **Enter**. Leave the target window visible while it works.
+
+The app trains a small classifier from the included English examples and uses the 3B model on `127.0.0.1:8081`. Each computer does this locally. You can copy the verified `.taskdive/models/qwen2.5-3b-instruct-q4_k_m.gguf` to the same location on another authorized PC before setup to save bandwidth. Keep the Python environment and server process local to each machine. The vision model and projector are optional for this controller.
+
+To check an installation again, open PowerShell in the extracted folder and run
+
+```powershell
+.\.venv\Scripts\python.exe scripts\setup_spotlight.py --check
+```
+
+| Symptom | What to check |
+| --- | --- |
+| A simulation or a different agent opens | Use `.\.venv\Scripts\python.exe -m taskdive.hud --desktop` after quitting the tray instance. The `--live` flag selects the separate 4B agent on port 8080. |
+| A model is missing or damaged | Model files are excluded from Git. Rerun setup. If a checksum fails, move the indicated file out of `.taskdive/models` and rerun. |
+| Port 8081 has the wrong model | Check which program owns the port. Quit the conflicting server if it is yours, then repeat the check. |
+| All four examples pass but a command fails | Try one supported action with an explicit app name. Check that the app is installed, visible and running at the same Windows privilege level as Spotlight. Pin its icon to the taskbar if the executable cannot be found. Menu commands currently use English labels. |
+| Ctrl+Space is taken | Use a foreground session with `--desktop --no-hotkey`. |
+
+For sign-in launch, use the optional tray instructions below. The setup launcher does not change startup settings.
+
 Every contributor laptop can initialize the Python stack, local `llama-server` runtime, and `Qwen3-VL-4B-Instruct` quantized GGUF weights locally under `.taskdive/` (gitignored, 0 KB cloud egress at runtime).
 
 ---

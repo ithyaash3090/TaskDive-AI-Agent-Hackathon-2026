@@ -174,3 +174,16 @@ def test_hybrid_runner_does_not_escalate_after_desktop_execution_starts(qt, monk
     window.close()
     window.deleteLater()
     qt.processEvents()
+
+
+@pytest.mark.parametrize("phrase", ["Don't launch Paint", "How do I open Notepad?", "Open Excel or Word"])
+def test_hybrid_does_not_retry_negations_questions_or_ambiguous_targets(live_window, phrase):
+    window, controller = live_window
+    fallback = Mock()
+    window.controller.vision_fallback = fallback
+    window.command.setText(phrase)
+    QTest.keyClick(window.command, Qt.Key_Return)
+    wait_for(lambda: not window.session.active)
+    assert window.session.state == AgentState.FAILED
+    controller.perform.assert_not_called()
+    fallback.run_sync.assert_not_called()

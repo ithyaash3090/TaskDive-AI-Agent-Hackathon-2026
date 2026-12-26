@@ -84,10 +84,11 @@ def main(argv: list[str] | None = None) -> int:
         config=cfg,
     )
 
-    vlm_ready = probe_local_vlm(cfg) or local_models_available(cfg)
-    prewarmed_ocr = (
-        _prewarm_ocr_before_qt() if (mode == "live" or (mode == "desktop" and vlm_ready)) else None
+    # An explicit 3B session must work without probing port 8080 or loading OCR.
+    hybrid = mode == "desktop" and not args.desktop and (
+        probe_local_vlm(cfg) or local_models_available(cfg)
     )
+    prewarmed_ocr = _prewarm_ocr_before_qt() if mode == "live" or hybrid else None
 
     owned_runner: LlamaServerRunner | None = None
     if mode == "live" and not probe_local_vlm(cfg):
@@ -141,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         from taskdive.hud.desktop import DesktopRunner
 
         window = Spotlight(session, live=True)
-        if vlm_ready and not args.desktop:
+        if hybrid:
             print("Launching Spotlight in HYBRID mode (Qwen 3B NLP + Qwen3-VL-4B Vision fallback).")
             live_runner = LiveHudRunner(
                 session,

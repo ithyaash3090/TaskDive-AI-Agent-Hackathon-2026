@@ -9,6 +9,12 @@
 
 ## Control Windows with Spotlight
 
+On a new Windows x64 laptop, install Python 3.12 x64 and double-click
+[`Setup-Spotlight.cmd`](Setup-Spotlight.cmd) in an extracted copy of this project.
+The launcher installs the local 3B controller, trains the intent classifier,
+tests command recognition and starts Spotlight in the tray. See the
+[new laptop checklist](SETUP.md#spotlight-on-another-windows-laptop) if commands fail.
+
 To open Spotlight from any app, run `.\scripts\spotlight.ps1 -Install` once in PowerShell after [local setup](SETUP.md). This starts TaskDive in the Windows tray now and at sign-in. **Hold Ctrl and press Space** to open the bar. Release the keys to type. **×** hides it until the next shortcut. See [tray controls and removal](docs/native-hud.md#open-spotlight-from-any-app).
 
 For a foreground session instead, run `python -m taskdive.hud` on Windows. In Spotlight, type `Open Notepad and type Hello`, then press **Enter**. This acts on your desktop. Try `Open Calculator and calculate 6 times 7` or `Maximize Notepad`. **Esc** interrupts a run. See [supported commands and limits](docs/native-hud.md).

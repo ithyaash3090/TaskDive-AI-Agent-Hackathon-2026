@@ -1,0 +1,269 @@
+"""Translate conversational phrases into explicit requests for the local planner."""
+
+from __future__ import annotations
+
+import re
+
+from rapidfuzz.distance import DamerauLevenshtein
+
+from taskdive.agents.intent_model import load_intents
+
+
+class DesktopError(Exception):
+    """An operator-facing status with no command or captured content."""
+
+
+class RejectedCommand(DesktopError):
+    """A non-request or ambiguous target must not be retried by another controller."""
+
+
+AMBIGUOUS = "I’m unsure what to do. Try one action and name the app."
+POLITE = re.compile(
+    r"^(?:(?:hey|hi|okay|ok|taskdive|spotlight|pls+|plz|please|kindly|just|"
+    r"would you mind|(?:can|could|would|will) (?:you|u|we)(?: please)?|"
+    r"i(?:'d like| want| need) (?:you|u) to|can i|could i)[:, ]+)+",
+    re.I,
+)
+ENDING = re.compile(
+    r"(?:[, ]+(?:please|pls+|plz|thanks|for me|real quick|for now|right now))+$", re.I
+)
+NON_REQUEST = re.compile(
+    r"\b(?:no|not|never|don'?t|can'?t|won'?t|shouldn'?t|wouldn'?t|isn'?t|"
+    r"cancel|stop|avoid|unless|without|instead|if|whether|suppose|imagine|or|"
+    r"explain|tell me how|show me how)\b",
+    re.I,
+)
+UNSAFE = re.compile(
+    r"\b(?:delete|remove|submit|send|purchase|pay|"
+    r"install|uninstall|execute|format disk|shut ?down|close|save|upload|download|"
+    r"paste|email|post|share|restart|powershell|cmd|terminal)\b",
+    re.I,
+)
+QUESTION = re.compile(
+    r"^(?:how (?!much is )|what (?:does|did|would|happens)|when |why |where |"
+    r"who |is |are |did |do |does |should |would |will |i (?:opened|was|have|had) )",
+    re.I,
+)
+# The classifier may suggest an action, but it cannot supply a target or literal.
+CUES = {
+    "open": r"open|opn|oepn|launch|run|start|strt|fire|boot|pull|pop|bring|get|show|load|need|want|wanna|like|give|use|turn on",
+    "switch": r"switch|back|focus|jump|bring|return|go|take|foreground|front|move",
+    "select_all": r"all|everything|whole|entire|every",
+    "copy": r"copy|clipboard",
+    "undo": r"undo|reverse|revert|take back|take that back|roll back|back one edit",
+    "redo": r"redo|undid|undone|undo|bring back|restore the edit",
+    "maximize": r"maximi[sz]e|bigger|larger|enlarge|expand|full ?screen|fill|whole screen|entire screen|max out",
+    "minimize": r"minimi[sz]e|hide|tuck|away|taskbar|collapse|out of the way",
+    "restore": r"restore|unmaximi[sz]e|normal|original size|old size|previous size|windowed|exit|leave|back the way",
+    "snap_left": r"left",
+    "snap_right": r"right",
+    "new_tab": r"new|fresh|blank|another|add|create|one more",
+    "next_tab": r"next|forward|right|following",
+    "previous_tab": r"previous|prior|back|left|last|backwards",
+    "scroll_up": r"up|upwards?|higher",
+    "scroll_down": r"down|downwards?|lower",
+    "click": r"click|press|choose|hit|pick|open|show|select|go to",
+    "type": r"type|write|insert|enter|put|jot|note down",
+}
+
+SMALL = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+]
+NUMBERS = {name: i for i, name in enumerate(SMALL)}
+TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+NUMBERS.update({name: i * 10 for i, name in enumerate(TENS, 2)})
+NUMBER_WORD = re.compile(r"\b(?:" + "|".join(NUMBERS) + r")\b")
+NUM = r"(\d+(?:\.\d+)?)"
+
+
+def arithmetic(text: str) -> str | None:
+    """Only convert complete expressions. Preserve operand order for subtraction."""
+    text = re.sub(
+        r"^(?:what is|what's|how much is|calculate|compute|work out|evaluate)\s+",
+        "",
+        text,
+    )
+    text = re.sub(
+        rf"\b({'|'.join(TENS)})[ -]({'|'.join(SMALL[1:10])})\b",
+        lambda m: str(NUMBERS[m[1]] + NUMBERS[m[2]]),
+        text,
+    )
+    text = NUMBER_WORD.sub(lambda m: str(NUMBERS[m[0]]), text)
+    for pattern, op, reverse in [
+        (rf"add {NUM} (?:to|and) {NUM}", "+", False),
+        (rf"(?:subtract|take) {NUM} (?:away )?from {NUM}", "-", True),
+        (rf"multiply {NUM} by {NUM}", "*", False),
+        (rf"divide {NUM} by {NUM}", "/", False),
+    ]:
+        if m := re.fullmatch(pattern, text):
+            a, b = m.groups()
+            return b + op + a if reverse else a + op + b
+    for words, op in [
+        ("plus", "+"),
+        ("minus", "-"),
+        ("times|multiplied by", "*"),
+        ("divided by|over", "/"),
+    ]:
+        text = re.sub(rf"\b(?:{words})\b", op, text)
+    text = text.translate(str.maketrans("×÷−x", "*/-*"))
+    if re.fullmatch(rf"{NUM}(?:\s*[-+*/]\s*{NUM}){{1,5}}", text):
+        return text.replace(" ", "")
+    return None
+
+
+def _app_slot(text, apps):
+    # Correct only unambiguous one-edit errors in longer application names.
+    aliases = {alias: app for app, names in apps.items() for alias in names}
+    for word in re.findall(r"\b[a-z]{6,}\b", text):
+        if word not in aliases:
+            close = {
+                app
+                for name, app in aliases.items()
+                if len(name) >= 7
+                and " " not in name
+                and word[0] == name[0]
+                and DamerauLevenshtein.distance(name, word) == 1
+            }
+            if len(close) == 1:
+                aliases[word] = close.pop()
+    pattern = (
+        r"\b(?:"
+        + "|".join(map(re.escape, sorted(aliases, key=len, reverse=True)))
+        + r")\b"
+    )
+    found = re.findall(pattern, text)
+    if len(found) > 1:
+        raise RejectedCommand(AMBIGUOUS)
+    if not found:
+        return text, None
+    app = aliases[found[0]]
+    return re.sub(pattern, "appname", text), apps[app][0]
+
+
+def _phrase(original, token, apps, menus):
+    raw = original.strip(" ,.?!").replace("’", "'")
+    clean = ENDING.sub("", POLITE.sub("", raw)).strip()
+    text = clean.lower()
+    if not text or QUESTION.search(text) or NON_REQUEST.search(text):
+        raise RejectedCommand("Use a direct, supported command. No actions taken.")
+    if UNSAFE.search(text):
+        raise DesktopError("Use a direct, supported command. No actions taken.")
+    if expression := arithmetic(text):
+        return "calculate " + expression
+    if text.startswith(("what ", "what's ", "how ", "could ", "can ", "maybe ")):
+        raise RejectedCommand(AMBIGUOUS)
+    text, app = _app_slot(text, apps)
+    menu = None
+    if token and token.lower() in text:
+        text = text.replace(token.lower(), "message").strip()
+        text = re.sub(r"""["“'‘]message["”'’]""", "message", text)
+    elif "message" in text or re.search(r"[\[\]]", text):
+        raise DesktopError(AMBIGUOUS)
+    elif re.search(
+        r"\b(?:click|press|choose|hit|pick|open|show|select|menu)\b", text
+    ) and (m := re.search(r"\b(?:" + "|".join(sorted(menus)) + r")\b", text)):
+        menu = m[0]
+        text = text[: m.start()] + "menuitem" + text[m.end() :]
+
+    masked = re.sub(r"\b(?:(?:the|my|windows) )+appname\b", "appname", text)
+    action, score, margin = load_intents().predict(masked)
+    if action not in CUES or score < 0.43 or margin < 0.14:
+        raise DesktopError(AMBIGUOUS)
+    if masked != "appname" and not re.search(rf"\b(?:{CUES[action]})\b", text):
+        raise DesktopError(AMBIGUOUS)
+    if action in {"new_tab", "previous_tab", "next_tab"} and not re.search(
+        r"\b(?:tabs?|document)\b", text
+    ):
+        raise DesktopError(AMBIGUOUS)
+    if action in {"snap_left", "snap_right"} and "tab" in text:
+        raise DesktopError(AMBIGUOUS)
+    if (
+        action in {"minimize", "maximize", "restore", "snap_left", "snap_right"}
+        and not app
+    ):
+        # A named but unsupported app must never become "the active window".
+        known = load_intents().vocab
+        extra = {
+            "its",
+            "current",
+            "active",
+            "side",
+            "please",
+            "larger",
+            "size",
+            "normal",
+            "over",
+        }
+        if any(w not in known and w not in extra for w in re.findall(r"[a-z']+", text)):
+            raise DesktopError("Name a supported application or say ‘this window’.")
+    if ("message" in text) != (action == "type") or bool(menu) != (action == "click"):
+        raise DesktopError(AMBIGUOUS)
+    if action in {"open", "switch"}:
+        if not app:
+            raise DesktopError("Name the app to open or switch to.")
+        if action == "open" and clean.lower() == f"open {app}":
+            return clean
+        return ("open " if action == "open" else "switch to ") + app
+    if action == "type":
+        if not token or app not in (None, "notepad"):
+            raise DesktopError("Give the text to insert in Notepad.")
+        if not app and re.fullmatch(r'(?i)(?:type|write) "?\[TEXT_\d+\]"?', clean):
+            return clean
+        verb = "type " + token
+    elif action == "click":
+        verb = "click " + menu
+    else:
+        verb = action.replace("_", " ")
+    return f"switch to {app} and {verb}" if app else verb
+
+
+def normalize_request(safe: str, token: str | None, apps, menus, native_apps) -> str:
+    """Classify all clauses before any model or controller work."""
+    text = re.sub(r"\s+", " ", safe).strip().replace("’", "'")
+    if NON_REQUEST.search(text) or QUESTION.search(POLITE.sub("", text)):
+        raise RejectedCommand("Use a direct, supported desktop command.")
+    # Keep the 'and' of an addition inside the expression, even after an app launch.
+    text = re.sub(
+        r"\b(add (?:\d+(?:\.\d+)?|[a-z]+(?:[ -][a-z]+)?)) and (?=\w+)",
+        r"\1 to ",
+        text,
+        flags=re.I,
+    )
+    pieces = re.split(
+        r"\s*(?:,\s*(?:and )?then |;|\s+(?:and then|then|and|n|&)\s+)\s*",
+        text,
+        flags=re.I,
+    )
+    if len(pieces) > 8:
+        raise DesktopError(AMBIGUOUS)
+    phrases = [_phrase(part, token, apps, menus) for part in pieces]
+    # Catalog launches can open a browser. Do not treat that browser as the
+    # named native application's editor or apply follow-up actions to it.
+    for phrase in phrases:
+        for key in apps.keys() - native_apps.keys():
+            if re.search(rf"\b{re.escape(apps[key][0])}\b", phrase, re.I) and (
+                len(phrases) != 1 or not phrase.lower().startswith("open ")
+            ):
+                raise RejectedCommand(
+                    "Open that app by itself before requesting another action."
+                )
+    return " and ".join(phrases)
