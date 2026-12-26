@@ -172,7 +172,7 @@ flowchart LR
 - [ ] Lead final end-to-end integration validation, cross-check all `0 KB Cloud Egress` and safety invariants, and approve the final release PR into `main`.
 
 ### Pranav — UI/UX Lead & Frontend Designer
-- [ ] Design and implement the Hosted Interactive Judge Sandbox Replay UI (`/sandbox`) with step-by-step scrubbing and AR/UIA/VLM grounding overlays.
+- [x] Design and implement the Hosted Interactive Judge Sandbox Replay UI (`/sandbox`) with step-by-step scrubbing and AR/UIA/VLM grounding overlays. [Replay guide](docs/studio.md#trace-navigation)
 - [ ] Build the interactive *Raw Frame ↔ Token-Masked Frame* Before/After PII Redaction Diff Slider and ROI impact dashboard (cloud cost avoided + human hours saved).
 - [ ] Conduct a comprehensive UI/UX polish pass across the Spotlight HUD, AR Overlay, Approval Pill, Studio, and Judge Sandbox Replay portal.
 

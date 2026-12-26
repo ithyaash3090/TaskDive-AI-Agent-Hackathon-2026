@@ -66,6 +66,13 @@ A run key selects a sample and the one-based step selects a moment in it. Audit
 defaults to the last step. A new replay defaults to the first. The inspector and
 replay links preserve the selected step. Samples include the following paths.
 
+In **Judge replay**, drag the timeline slider, use the arrow keys while it has
+focus, or select a step in the list. The green AR outline follows the target
+control in the frame. A solid blue boundary identifies the UIA element. A
+dashed purple boundary identifies the area sent to the simulated vision path.
+The frame, target label, and Audit link update together. The samples are
+browser-rendered and run on the Studio server without Windows UIA installed.
+
 - [Invoice reminder](http://127.0.0.1:8765/sandbox?run=invoice&step=4) pauses before sending. Toggle **Mask values** to compare the fictional address with its typed token. Replaying the last step never grants approval.
 - [Expense reconciliation](http://127.0.0.1:8765/audit?run=ledger&step=2) shows recovery from focus loss. Follow **View frame** to see the restored ledger window.
 - On the [recorded focus-loss step](http://127.0.0.1:8765/sandbox?run=ledger&step=2), choose **Replay recovery** to see the blocker and both attempts in order. Restart the sequence with the same button or move to the next step with the player controls.

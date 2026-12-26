@@ -1,32 +1,51 @@
 {% extends "base.html" %}
+{% block assets %}
+<link rel="stylesheet" href="/static/sandbox.css">
+<script defer src="/static/sandbox.js"></script>
+{% endblock %}
 {% block content %}
 <div class="workspace replay">
-  <section class="panel player" aria-label="Sample frames">
+  <section class="panel player" aria-labelledby="replay-frame-title">
     <div class="section-head">
-      <h2>Frame preview</h2>
+      <div>
+        <h2 id="replay-frame-title">Replay frame</h2>
+        <p class="caption muted">{{ run.name }} · {{ run.id }}</p>
+      </div>
       <button class="btn" id="mask" aria-pressed="true">{{ icon("shield") }}Mask values</button>
     </div>
-    <div class="stage" id="frames">
+    <div class="stage replay-stage" id="frames">
       {% for item in run.steps %}
-      <div class="sample-window" {% if loop.index != step %}hidden{% endif %}>
+      {% set vision = item.route == "Vision" %}
+      <div class="sample-window" data-route="{{ item.route }}"
+           aria-label="{{ item.app }} sample frame" {% if loop.index != step %}hidden{% endif %}>
         <div class="app-title">{{ icon(run.icon) }}{{ item.app }}</div>
-        <div class="field">
-          <p class="muted">{{ item.field }}</p>
-          <div class="outline">
-            <code class="masked">{{ item.masked }}</code>
-            <code class="original">{{ item.original }}</code>
-            <span>{{ item.route }}</span>
+        <div class="field replay-field">
+          <div class="grounding-region">
+            <span class="grounding-label">{{ "VLM crop" if vision else "UIA element" }}</span>
+            <p class="muted">{{ item.field }}</p>
+            <div class="outline">
+              <code class="masked">{{ item.masked }}</code>
+              <code class="original">{{ item.original }}</code>
+              <span>AR target</span>
+            </div>
           </div>
         </div>
       </div>
       {% endfor %}
+    </div>
+    <div class="grounding-legend">
+      <span class="legend-key">AR target</span>
+      <span id="grounding-route" class="legend-key" data-route="{{ current.route }}">
+        {{ "Tier 2 · VLM crop" if current.route == "Vision" else "Tier 1 · UIA element" }}
+      </span>
+      <span id="grounding-target" class="caption muted">{{ current.app }} / {{ current.field }}</span>
     </div>
     <div class="controls">
       <button class="btn" id="prev" aria-label="Previous step">{{ icon("back") }}</button>
       <button class="btn primary" id="play">Play</button>
       <button class="btn" id="next" aria-label="Next step">{{ icon("chevron") }}</button>
       <input id="seek" type="range" aria-label="Step" min="1" max="{{ run.steps|length }}" value="{{ step }}">
-      <output for="seek">{{ step }} / {{ run.steps|length }}</output>
+      <output id="step-position" for="seek">{{ step }} / {{ run.steps|length }}</output>
     </div>
   </section>
   <section class="panel events" aria-label="Replay events">
@@ -34,8 +53,11 @@
     <ol class="timeline">
       {% for item in run.steps %}
       <li>
-        <button class="run-row" data-step="{{ loop.index }}" {% if loop.index == step %}aria-current="step"{% endif %}>
-          <span class="index">{{ loop.index }}</span>{{ item.name }}<span class="route {{ item.route }}">{{ item.route }}</span>
+        <button class="run-row" data-step="{{ loop.index }}" data-route="{{ item.route }}"
+                data-target="{{ item.app }} / {{ item.field }}" {% if loop.index == step %}aria-current="step"{% endif %}>
+          <span class="index">{{ loop.index }}</span>
+          <span class="replay-step-name">{{ item.name }}</span>
+          <span class="route {{ item.route }}">{{ "Tier 2 · VLM" if item.route == "Vision" else "Tier 1 · UIA" }}</span>
         </button>
       </li>
       {% endfor %}
@@ -70,5 +92,5 @@
     </div>
   </section>
 </div>
-<p class="muted replay-note">Synthetic frames and sample timings only. Playback pauses at the final step. Nothing runs on your desktop.</p>
+<p class="muted replay-note">This preview uses synthetic frames and sample timings. Playback pauses on the final step.</p>
 {% endblock %}
