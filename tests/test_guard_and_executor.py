@@ -33,6 +33,10 @@ class _StubOSBackend:
     def __init__(self) -> None:
         self.events: list[tuple[str, object]] = []
 
+    def focus_window(self, hwnd: int | None = None, window_title: str = "") -> bool:
+        self.events.append(("focus_window", (hwnd, window_title)))
+        return True
+
     def move_to(self, x: int, y: int, duration: float = 0.12) -> None:
         self.events.append(("move_to", (x, y, duration)))
 
@@ -218,4 +222,43 @@ def test_executor_does_not_detokenize_or_dispatch_when_hitl_aborts() -> None:
         ),
     )
     assert outcome.executed is False
+    assert backend.events == []
+
+
+def test_executor_restores_target_window_focus_before_input() -> None:
+    backend = _StubOSBackend()
+    executor = OSKinematicsExecutor(backend=backend)
+    target = UIElementNode(
+        element_id="focused_window",
+        name="Calculator",
+        control_type="WindowControl",
+        bounds=BoundingBox(x=50, y=50, width=300, height=400),
+        source=GroundSource.UIA_FAST_PATH,
+        window_title="Calculator",
+        properties={"hwnd": 4242},
+    )
+    step = PlannedStep(
+        step_id="step-calc",
+        intent="Calculate 1+1",
+        action_type="type",
+        target=target,
+        sanitized_payload="1+1=",
+        risk_tier=RiskTier.REVERSIBLE_UI,
+    )
+
+    outcome = executor.execute_step(step)
+    assert outcome.executed is True
+    assert backend.events[0] == ("focus_window", (4242, "Calculator"))
+    assert backend.events[1] == ("write_text", "1+1=")
+
+    # Read-only actions must not steal or switch window focus
+    backend.events.clear()
+    read_step = PlannedStep(
+        step_id="step-read",
+        intent="Inspect Calculator",
+        action_type="read",
+        target=target,
+        risk_tier=RiskTier.SAFE_READ,
+    )
+    assert executor.execute_step(read_step).executed is True
     assert backend.events == []

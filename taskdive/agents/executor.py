@@ -59,6 +59,76 @@ class OSBackend(Protocol):
     ) -> None: ...
 
 
+def _focus_win32_window(hwnd: int | None = None, window_title: str = "") -> bool:
+    """Bring a target Win32 window to the foreground, restoring it if minimized."""
+    if sys.platform != "win32":
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        target_hwnd = int(hwnd or 0)
+        if target_hwnd <= 0 and window_title:
+            query = window_title.strip().lower()
+            matched: list[int] = []
+
+            @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+            def _enum_cb(cand_hwnd: int, _lparam: int) -> bool:
+                if not user32.IsWindowVisible(cand_hwnd):
+                    return True
+                length = user32.GetWindowTextLengthW(cand_hwnd)
+                if length <= 0:
+                    return True
+                buf = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(cand_hwnd, buf, length + 1)
+                title = buf.value.strip().lower()
+                if query in title and "taskdive" not in title:
+                    matched.append(int(cand_hwnd))
+                    return False
+                return True
+
+            user32.EnumWindows(_enum_cb, 0)
+            if matched:
+                target_hwnd = matched[0]
+
+        if target_hwnd <= 0 or not user32.IsWindow(target_hwnd):
+            return False
+
+        # SW_RESTORE = 9
+        if user32.IsIconic(target_hwnd):
+            user32.ShowWindow(target_hwnd, 9)
+
+        fg_hwnd = int(user32.GetForegroundWindow() or 0)
+        if fg_hwnd == target_hwnd:
+            return True
+
+        fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+        cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+        attached = False
+        if fg_tid and fg_tid != cur_tid:
+            attached = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+        try:
+            user32.BringWindowToTop(target_hwnd)
+            ok = bool(user32.SetForegroundWindow(target_hwnd))
+        finally:
+            if attached:
+                user32.AttachThreadInput(cur_tid, fg_tid, False)
+        return ok
+    except Exception:
+        return False
+
+
+def _wait_for_app_window(app_name: str, timeout_s: float = 2.0) -> bool:
+    """Poll briefly until a launched app window appears and receives focus."""
+    if sys.platform != "win32" or not app_name.strip():
+        return False
+    deadline = time.monotonic() + max(0.2, timeout_s)
+    query = app_name.strip().lower()
+    while time.monotonic() < deadline:
+        if _focus_win32_window(window_title=query):
+            return True
+        time.sleep(0.12)
+    return False
+
+
 class PyAutoGUIBackend:
     """Lazy-loaded PyAutoGUI backend for smooth pointer kinematics and keystrokes."""
 
@@ -66,6 +136,10 @@ class PyAutoGUIBackend:
         self._pag: Any = None
         self._app_resolver = app_resolver or DesktopAppResolver()
         self.last_launch: LaunchResolution | None = None
+
+    def focus_window(self, hwnd: int | None = None, window_title: str = "") -> bool:
+        """Ensure target window is foregrounded before dispatching OS input."""
+        return _focus_win32_window(hwnd=hwnd, window_title=window_title)
 
     def _get_pag(self) -> Any:
         if self._pag is None:
@@ -103,9 +177,14 @@ class PyAutoGUIBackend:
             before_fg = int(ctypes.windll.user32.GetForegroundWindow())
         execute_launch_resolution(resolution)
         if sys.platform == "win32":
-            deadline = time.monotonic() + (3.2 if resolution.kind == "browser_url" else 2.5)
+            deadline = time.monotonic() + (
+                3.2 if resolution.kind == "browser_url" else 2.5
+            )
             while time.monotonic() < deadline:
-                if int(ctypes.windll.user32.GetForegroundWindow()) not in (0, before_fg):
+                if int(ctypes.windll.user32.GetForegroundWindow()) not in (
+                    0,
+                    before_fg,
+                ):
                     time.sleep(0.3)
                     return
                 time.sleep(0.1)
@@ -181,6 +260,17 @@ class OSKinematicsExecutor:
         action = step.action_type.strip().lower()
         rehydrated_chars = 0
 
+        if action not in {"launch", "open", "open_app", "read", "inspect", "noop"}:
+            focus_fn = getattr(self.backend, "focus_window", None)
+            if callable(focus_fn):
+                raw_hwnd = step.target.properties.get("hwnd")
+                target_hwnd = int(raw_hwnd) if isinstance(raw_hwnd, int) else None
+                if target_hwnd or step.target.window_title:
+                    focus_fn(
+                        hwnd=target_hwnd,
+                        window_title=step.target.window_title,
+                    )
+
         if action in {"click", "left_click", "submit", "press"}:
             self.backend.move_to(tx, ty, duration=self.move_duration_s)
             self.backend.click(tx, ty, button="left", clicks=1)
@@ -215,7 +305,9 @@ class OSKinematicsExecutor:
                     time.sleep(0.15)
                 self.backend.write_text(app_name, interval=self.keystroke_interval_s)
                 self.backend.press_key("enter")
-            if self.post_action_delay_s > 0.0:
+            if self.post_action_delay_s > 0.0 and not _wait_for_app_window(
+                app_name, timeout_s=2.0
+            ):
                 time.sleep(max(self.post_action_delay_s, 0.7))
         elif action == "key":
             if gate.effective_payload:
