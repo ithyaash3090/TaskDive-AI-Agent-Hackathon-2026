@@ -1,9 +1,9 @@
 # TaskDive — Zero-Egress Hybrid Desktop Agent
 
-> **TaskDive | AI Agent Hackathon 2026 (30-Hour Build)**  
+> **TaskDive | AI Agent Hackathon 2026 (Phase-Based Build)**  
 > **100% Local · Privacy-First · Hybrid UIA + Vision Grounding · Human-in-the-Loop Safe Execution**
 
-> **Repository Status:** Initialized with architectural specification and innovation blueprint (`README.md` only) for the **TaskDive AI Agent Hackathon 2026** sprint.
+> **Repository Status:** Initialized with architectural specification ([README.md](README.md)), 5-phase team execution plan ([roadmap.md](roadmap.md)), and CI quality/budget workflows (`.github/workflows/`).
 
 ---
 
@@ -102,14 +102,18 @@ Local Windows GPU agents are hard for remote judges to verify live. TaskDive sol
 
 ## Planned Architecture Layout
 
-> Note: This blueprint outlines the target modular structure for the 30-hour hackathon implementation. Source modules will be added cleanly during the build phase.
+> Note: This blueprint outlines the target modular structure for the 5-phase hackathon implementation. Source modules will be added cleanly across Phases 1–5 via PRs gated by CI checks.
 
 ```text
 TaskDive-AI-Agent-Hackathon-2026/
 ├── README.md
+├── roadmap.md
+├── .github/
+│   ├── scripts/            # CI quality, zero-egress AST guard, and PR/resource budget scripts
+│   └── workflows/          # 3 PR checks (Quality, Tests/Zero-Egress, Budget) + 1 Merge-to-Main check
 └── (Planned Hackathon Modules)
     ├── taskdive/
-    │   ├── enclave/        # Offline OCR/NER PII detector, OpenCV masking & RAM token vault
+    │   ├── enclave/        # Offline OCR/NER PII detector, OpenCV masking & in-memory token vault
     │   ├── graph/          # Tier-1 Windows UIA tree builder + Tier-2 ROI crop VLM grounder
     │   ├── agents/         # Planner, Executor, Verifier & Episodic Recovery orchestration
     │   ├── guard/          # Action risk classifier, 0 KB egress monitor & HITL policy gate
@@ -134,12 +138,21 @@ TaskDive-AI-Agent-Hackathon-2026/
 
 ---
 
-## 30-Hour Hackathon Execution Roadmap
+## 5-Phase Execution Roadmap
 
-- [ ] **Hours 0–6 · Core Enclave & Hybrid Graph:** Implement `mss` capture, offline PII token vault + OpenCV redaction diff, Tier-1 UIA graph resolver, and Tier-2 cropped `llama-server` VLM grounder.
-- [ ] **Hours 6–14 · Policy Gate & State Recovery:** Build `READ` / `REVERSIBLE` / `COMMIT` risk classifier, top-of-screen AR Approval Pill HUD, ROI-scoped SSIM + UIA delta verifier, and SQLite episodic recovery cache.
-- [ ] **Hours 14–22 · Workflow Studio & Judge Sandbox Replay:** Ship FastAPI `/workflows`, `/audit`, and public `/sandbox` Judge Demo Mode with Raw vs. Redacted slider, AR trace playback, and ROI metrics.
-- [ ] **Hours 22–30 · Hardening, Benchmarks & Demo:** Record multi-app ERP/invoice traces, verify `0 KB Cloud Egress` audit telemetry, deploy Sandbox Replay URL, and finalize demo.
+See [roadmap.md](roadmap.md) for detailed team role assignments, per-phase deliverables, and PR/merge CI gate policies.
+
+- [ ] **Phase 1 · Core Architecture, Design System & Privacy Enclave:** Repo contracts, local `llama-server` VLM wrapper, `mss` + OpenCV capture, offline PII token vault, and complete UI/UX design system & wireframes.
+- [ ] **Phase 2 · Hybrid Grounding Graph & Core HUD:** Tier-1 Windows UIA resolver, Tier-2 cropped `Qwen3-VL-4B-Instruct` VLM grounder, Cross-Modal Anchor Fusion, `Ctrl+Space` Spotlight HUD, and AR bounding-box overlay.
+- [ ] **Phase 3 · Policy Safety Guard, HITL Approval Pill & OS Executor:** `SAFE_READ` / `REVERSIBLE_UI` / `EXTERNAL_COMMIT` risk gating, `0 KB Cloud Egress` monitor, keystroke-time token re-hydration, Approval Pill HUD (`Enter` / `Esc` / `E`), and Workflow Studio (`/workflows`).
+- [ ] **Phase 4 · ROI-SSIM State Verifier, Episodic Recovery & Audit Studio:** ROI-scoped SSIM + UIA delta verification, SQLite episodic recovery memory, and FastAPI Audit Inspector (`/audit`).
+- [ ] **Phase 5 · Hosted Judge Sandbox Replay, Benchmarks & Release:** Scrubbed trace exporter, interactive Judge Sandbox Replay (`/sandbox`) with Raw vs. Redacted diff slider, VLM tuning, end-to-end integration validation, and release on `main`.
+- [ ] **Post-Phase 5 · Optional Extra Features:** Offline local voice steering, multi-monitor DPI calibration, custom policy templates, and guided sandbox tour mode.
+
+### CI & Merge Policy
+
+- **Pull Requests to `main` (3 CI Checks):** `CI Quality & Lint`, `Unit Tests & Zero-Egress Guard`, and `PR Size & Latency-Resource Budget`.
+- **Merge into `main` (1 CI Check):** `Merge-to-Main Integration & Build` across the full repository.
 
 ---
 

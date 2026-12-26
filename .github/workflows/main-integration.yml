@@ -1,0 +1,72 @@
+name: Merge-to-Main CI — Integration & Build
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  merge-to-main-integration:
+    name: Merge-to-Main Integration & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CI validators
+        run: python -m pip install --quiet ruff pyyaml
+
+      - name: Run full-repo quality and Zero-Egress verification
+        run: |
+          python .github/scripts/check_quality.py
+          python .github/scripts/check_zero_egress.py
+          python .github/scripts/check_budget.py --mode main
+
+      - name: Run full Ruff check
+        shell: bash
+        run: |
+          PY_PATHS=".github/scripts"
+          for dir in taskdive web tests; do
+            if [ -d "$dir" ] && [ -n "$(find "$dir" -name '*.py' -print -quit)" ]; then
+              PY_PATHS="$PY_PATHS $dir"
+            fi
+          done
+          ruff check $PY_PATHS
+
+      - name: Run integration tests and web app smoke check
+        shell: bash
+        run: |
+          if [ -f "requirements.txt" ]; then
+            python -m pip install --quiet -r requirements.txt
+          fi
+          if [ -f "requirements-dev.txt" ]; then
+            python -m pip install --quiet -r requirements-dev.txt
+          fi
+          if [ -d "tests" ] && [ -n "$(find tests -name '*.py' -print -quit)" ]; then
+            python -m pip install --quiet pytest
+            pytest -v tests
+          else
+            echo "No test suites in tests/ yet; skipping integration test run."
+          fi
+          if [ -f "web/main.py" ] || [ -f "web/app.py" ]; then
+            python -c "import importlib; mod = 'web.main' if __import__('os').path.exists('web/main.py') else 'web.app'; importlib.import_module(mod); print('FastAPI web import OK:', mod)"
+          else
+            echo "No web entrypoint yet; skipping FastAPI smoke import."
+          fi
+
+      - name: Write release verification summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Merge-to-Main Integration & Build"
+            echo "- Verified full-repo quality, Zero-Egress compliance, asset/SLO budgets, and build smoke checks on \`main\`."
+          } >> "$GITHUB_STEP_SUMMARY"

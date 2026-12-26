@@ -1,0 +1,51 @@
+name: PR Check — Unit Tests & Zero-Egress Guard
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests-and-zero-egress:
+    name: Unit Tests & Zero-Egress Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run static Zero-Egress AST guard
+        run: python .github/scripts/check_zero_egress.py
+
+      - name: Run unit tests when available
+        shell: bash
+        run: |
+          if [ -d "tests" ] && [ -n "$(find tests \( -name 'test_*.py' -o -name '*_test.py' \) -print -quit)" ]; then
+            if [ -f "requirements.txt" ]; then
+              python -m pip install --quiet -r requirements.txt
+            fi
+            if [ -f "requirements-dev.txt" ]; then
+              python -m pip install --quiet -r requirements-dev.txt
+            fi
+            python -m pip install --quiet pytest
+            pytest -v tests
+          else
+            echo "No unit test files in tests/ yet; skipping pytest execution."
+          fi
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Unit Tests & Zero-Egress Guard"
+            echo "- Verified 0 KB Cloud Egress static AST rules across runtime modules."
+            echo "- Executed \`pytest\` on \`tests/\` when test suites are present."
+          } >> "$GITHUB_STEP_SUMMARY"

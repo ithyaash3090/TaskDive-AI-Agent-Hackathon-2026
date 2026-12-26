@@ -1,0 +1,49 @@
+name: PR Check — CI Quality & Lint
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  ci-quality-and-lint:
+    name: CI Quality & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lint and YAML validators
+        run: python -m pip install --quiet ruff pyyaml
+
+      - name: Run repository quality and syntax checks
+        run: python .github/scripts/check_quality.py
+
+      - name: Run Ruff lint and format checks
+        shell: bash
+        run: |
+          PY_PATHS=".github/scripts"
+          for dir in taskdive web tests; do
+            if [ -d "$dir" ] && [ -n "$(find "$dir" -name '*.py' -print -quit)" ]; then
+              PY_PATHS="$PY_PATHS $dir"
+            fi
+          done
+          ruff check $PY_PATHS
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### CI Quality & Lint"
+            echo "- Verified merge conflict hygiene, UTF-8, JSON/YAML validity, and Python AST syntax."
+            echo "- Executed \`ruff check\` on available Python packages."
+          } >> "$GITHUB_STEP_SUMMARY"

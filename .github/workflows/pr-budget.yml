@@ -1,0 +1,40 @@
+name: PR Check — PR Size & Latency-Resource Budget
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  pr-size-and-resource-budget:
+    name: PR Size & Latency-Resource Budget
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR branch with history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run PR size, asset, and resource budget checks
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python .github/scripts/check_budget.py --mode pr
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### PR Size & Latency-Resource Budget"
+            echo "- Enforced phase-scoped PR diff size bounds."
+            echo "- Blocked oversized binaries and model weights from Git."
+            echo "- Validated latency/resource SLO budgets (\`budget.json\`) when configured."
+          } >> "$GITHUB_STEP_SUMMARY"
