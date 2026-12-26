@@ -80,6 +80,23 @@ def test_live_enter_dispatches_and_hides_literal_from_bus(live_window):
     window.stop_key.release.assert_called()
 
 
+def test_direct_whatsapp_send_is_local_and_private(live_window):
+    window, controller = live_window
+    window.controller.vision_fallback = Mock()
+    controller.perform.side_effect = ["Message submitted to WhatsApp"]
+    window.command.setText("send private greeting to Alex T in whatsap")
+    QTest.keyClick(window.command, Qt.Key_Return)
+    wait_for(lambda: not window.session.active)
+    assert window.session.state == AgentState.COMPLETED
+    controller.perform.assert_called_once()
+    message = controller.perform.call_args.args[0]
+    assert (message.recipient, message.text) == ("Alex T", "private greeting")
+    window.controller.vision_fallback.run_sync.assert_not_called()
+    assert window.session.pending is None
+    history = repr(window.session.bus.history())
+    assert "Alex T" not in history and "private greeting" not in history
+
+
 def test_failed_escape_registration_prevents_all_actions(live_window):
     window, controller = live_window
     window.stop_key.register.return_value = False

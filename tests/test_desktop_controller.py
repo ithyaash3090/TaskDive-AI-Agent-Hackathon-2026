@@ -9,6 +9,7 @@ import httpx
 import numpy as np
 import pytest
 
+from taskdive.agents.desktop_language import RejectedCommand
 from taskdive.agents.desktop_plan import (
     MODEL,
     NLP_CONFIG,
@@ -124,6 +125,45 @@ def test_two_window_plan_keeps_targets_in_order():
         PIIEnclave(),
     )
     assert [(step.action, step.value) for step in plan.steps] == steps
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "open calculator and perform 1+1",
+        "Open Calculator and do 1 + 1",
+        "open calculator and add 1+1",
+        "Open calc then perform one plus one",
+    ],
+)
+def test_calculator_requests_use_local_controller(command):
+    assert compile_command(command, None, PIIEnclave()).steps == [
+        Action(action="open", value="calculator"),
+        Action(action="calculate", value="1+1"),
+    ]
+
+
+def test_calculation_with_trailing_app_name():
+    assert compile_command(
+        "perform 1+1 calculation in calculator", None, PIIEnclave()
+    ).steps == [Action(action="calculate", value="1+1")]
+
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        "add 1+!",
+        "add 1-2",
+        "perform 1+",
+        "do something",
+        "do I add 1+1?",
+        "do I save the result?",
+        "do not add 1+1",
+    ],
+)
+def test_unclear_calculation_never_falls_back_to_vision(clause):
+    with pytest.raises(RejectedCommand):
+        compile_command(f"open calculator and {clause}", None, PIIEnclave())
 
 
 def test_natural_arithmetic_is_checked_before_and_after():

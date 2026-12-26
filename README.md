@@ -53,6 +53,13 @@ Quit the tray app and run the local checks from the project folder.
 
 For more diagnostics, see the [laptop checklist](SETUP.md#taskdive-on-another-windows-laptop). The launcher updates its own runtime cache and leaves your Git checkout alone.
 
+## WhatsApp messages
+
+In the Windows command bar, `Send hi to Alex M on WhatsApp` sends immediately
+when one contact matches. **Enter authorizes the send**. Add a surname if the
+name is ambiguous. See [WhatsApp setup and matching](docs/native-hud.md#sending-a-whatsapp-message)
+for supported interfaces and WhatsApp Web.
+
 ## Approval demo
 
 Use `python -m taskdive.hud --demo` for the simulated event sequence and target outline. Try **Send reminder** to open the sample $1,240.00 [Approval Pill](docs/native-hud.md#approval-pill) without sending email. Press **Enter** to approve, **E** to edit or **Esc** to abort. Press **Ctrl+I** to compare fictional invoices with the privacy enclave’s token-masked output.

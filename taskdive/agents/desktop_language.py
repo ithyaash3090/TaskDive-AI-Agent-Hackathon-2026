@@ -41,7 +41,7 @@ UNSAFE = re.compile(
 )
 QUESTION = re.compile(
     r"^(?:how (?!much is )|what (?:does|did|would|happens)|when |why |where |"
-    r"who |is |are |did |do |does |should |would |will |i (?:opened|was|have|had) )",
+    r"who |is |are |did |does |should |would |will |i (?:opened|was|have|had) )",
     re.I,
 )
 # The classifier may suggest an action, but it cannot supply a target or literal.
@@ -99,10 +99,11 @@ NUM = r"(\d+(?:\.\d+)?)"
 def arithmetic(text: str) -> str | None:
     """Only convert complete expressions. Preserve operand order for subtraction."""
     text = re.sub(
-        r"^(?:what is|what's|how much is|calculate|compute|work out|evaluate)\s+",
+        r"^(?:what is|what's|how much is|calculate|compute|work out|evaluate|perform|do)\s+",
         "",
         text,
     )
+    text = re.sub(r" (?:calculation )?in (?:the )?(?:calculator|calc)$", "", text)
     text = re.sub(
         rf"\b({'|'.join(TENS)})[ -]({'|'.join(SMALL[1:10])})\b",
         lambda m: str(NUMBERS[m[1]] + NUMBERS[m[2]]),
@@ -126,6 +127,9 @@ def arithmetic(text: str) -> str | None:
     ]:
         text = re.sub(rf"\b(?:{words})\b", op, text)
     text = text.translate(str.maketrans("×÷−x", "*/-*"))
+    # "add 1+1" already includes the operator. Never discard a conflicting verb.
+    if re.fullmatch(rf"add {NUM}(?:\s*\+\s*{NUM}){{1,5}}", text):
+        text = text.removeprefix("add ")
     if re.fullmatch(rf"{NUM}(?:\s*[-+*/]\s*{NUM}){{1,5}}", text):
         return text.replace(" ", "")
     return None
@@ -166,10 +170,17 @@ def _phrase(original, token, apps, menus):
     text = clean.lower()
     if not text or QUESTION.search(text) or NON_REQUEST.search(text):
         raise RejectedCommand("Use a direct, supported command. No actions taken.")
-    if UNSAFE.search(text):
-        raise DesktopError("Use a direct, supported command. No actions taken.")
     if expression := arithmetic(text):
         return "calculate " + expression
+    if re.fullmatch(
+        r"(?:perform|do|add|calculate|compute|evaluate) \d[\d .+*/×÷−x-]*", text
+    ):
+        raise RejectedCommand("Use a complete calculation, such as 1+1.")
+    # Only a complete expression above can make "do ..." a direct command.
+    if text.startswith("do "):
+        raise RejectedCommand(AMBIGUOUS)
+    if UNSAFE.search(text):
+        raise DesktopError("Use a direct, supported command. No actions taken.")
     if text.startswith(("what ", "what's ", "how ", "could ", "can ", "maybe ")):
         raise RejectedCommand(AMBIGUOUS)
     text, app = _app_slot(text, apps)

@@ -22,6 +22,7 @@ from taskdive.agents.app_launcher import (
 )
 from taskdive.agents.desktop_plan import APPS, MENUS, Action, DesktopError
 from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend
+from taskdive.agents.whatsapp import WhatsAppMessage, WhatsAppSender
 from taskdive.enclave import PIIEnclave, ScreenCapturer
 from taskdive.graph.uia_tree import UIATreeBuilder, get_window_geometry
 from taskdive.schemas import (
@@ -619,7 +620,9 @@ class WindowsDesktop:
             )
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
-    def perform(self, step: Action):
+    def perform(self, step: Action | WhatsAppMessage):
+        if isinstance(step, WhatsAppMessage):
+            return WhatsAppSender(self).send(step)
         action = step.action
         if action in {"open", "switch"}:
             return self.open_app(step.value, switch=action == "switch")

@@ -56,6 +56,7 @@ Use `--no-hotkey` to leave Ctrl+Space free.
 | `Open Notepad and type "Hello, TaskDive!"` | Inserts literal text in a blank document. An existing nonempty document stays open. |
 | `Switch to Notepad and select all` | Selects text in the current document. You can also request copy, undo or redo. |
 | `Open Calculator and calculate 23 + 19` | Clicks the Windows Calculator buttons and checks the displayed answer. |
+| `Send hi to Alex M on WhatsApp` | Sends immediately if one saved contact matches and the verified composer is empty. |
 | `Restore Calculator` | Returns the window to its normal size. Also supports maximize, minimize and moving a window to the left or right half of the primary work area. |
 | `Switch to Notepad and click File` | Opens a supported, visible menu. |
 | `Open a new tab` | Uses the active supported browser, Notepad or File Explorer. Next and previous tab also work on versions with tabs. |
@@ -67,10 +68,29 @@ You can also request a standalone launch of an app in the
 [app catalog](../taskdive/agents/app_catalog.json), such as WhatsApp or Spotify.
 Some launches open the web version if the desktop app is unavailable.
 Those websites may use the internet. Model inference stays local. Use
-English menu labels. Text insertion is limited to a verified Notepad editor
-and 512 characters per request. Quote literal text that resembles commands.
-Copy changes the system clipboard. The controller does not run shell commands,
-send messages, delete files, submit forms or accept arbitrary coordinates.
+English menu labels. Use up to 512 characters for a Notepad insertion or a
+WhatsApp message. Copy changes the system clipboard. The controller does not
+run shell commands, delete files, submit forms or accept arbitrary coordinates.
+
+### Sending a WhatsApp message
+
+Sign in to WhatsApp Desktop on Windows and leave Chats visible. If you use
+the browser, say `Send "On my way to campus" to Alex M on WhatsApp Web`.
+The desktop controller needs English accessibility labels, including a New
+chat picker, the contact name in the message box and a Send button. It uses
+the signed-in account's contacts. No shared directory or API key is required.
+
+**Pressing Enter on an explicit send command authorizes one real send.**
+There is no second approval. Quote messages containing the word “to”.
+You can also say `Open WhatsApp and send Hi to Alex Morgan`.
+TaskDive matches the beginnings of name words in order, ignoring case.
+If multiple contacts match, repeat the command with a surname or more
+initials. It never picks the first result or overwrites an existing draft.
+Keep the window in front until the command finishes. If submission is
+unconfirmed, check the chat before retrying. A cleared composer confirms
+submission in the app and does not guarantee delivery.
+
+### Other desktop commands
 
 The local planner uses Qwen2.5-Instruct 3B on `127.0.0.1:8081`. A separate
 classifier trained on [English templates](../taskdive/agents/desktop_intents.json)

@@ -14,6 +14,7 @@ from taskdive.agents.desktop_plan import (
     compile_command,
     start_language_server,
 )
+from taskdive.agents.whatsapp import parse_whatsapp
 from taskdive.agents.windows_desktop import WindowsDesktop
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import (
@@ -110,7 +111,10 @@ class DesktopRunner(QObject):
             import uiautomation as auto
 
             self._publish(run_id, AgentState.GROUNDING, "Interpreting request…")
-            plan = compile_command(command, None, enclave)
+            # Only the operator's literal request can authorize this action. It is
+            # deliberately absent from the model's Action schema and tool list.
+            message = parse_whatsapp(command)
+            steps = [message] if message else compile_command(command, None, enclave).steps
             if stop.is_set():
                 return
             with self.input_lock, auto.UIAutomationInitializerInThread():
@@ -122,13 +126,13 @@ class DesktopRunner(QObject):
                 if not ready.wait(4) or stop.is_set():
                     raise DesktopError("TaskDive couldn’t release focus.")
                 desktop = WindowsDesktop(auto, stop, enclave)
-                for index, step in enumerate(plan.steps, 1):
+                for index, step in enumerate(steps, 1):
                     if stop.is_set():
                         return
                     self._publish(
                         run_id,
                         AgentState.EXECUTING,
-                        f"Step {index} of {len(plan.steps)}",
+                        f"Step {index} of {len(steps)}",
                     )
                     result = desktop.perform(step)
                 if not stop.is_set():
