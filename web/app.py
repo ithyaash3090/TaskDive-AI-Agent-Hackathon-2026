@@ -55,7 +55,7 @@ def _load_sample_runs() -> dict[str, Any]:
 def create_studio_app(
     memory_store: TaskDiveMemoryStore | None = None,
     bus: InMemoryEventBus | None = None,
-    traces_dir: Path | str | None = None,
+    traces_dir: Path | str | None = PROTOTYPES_DIR / "traces",
 ) -> FastAPI:
     """Create the FastAPI Studio application wired to TaskDiveMemoryStore."""
     store = memory_store or TaskDiveMemoryStore(":memory:")
