@@ -35,6 +35,7 @@ from taskdive.agents import (
     RecoveryAgent,
     StateVerifier,
 )
+from taskdive.agents.executor import _focus_win32_window
 from taskdive.enclave import CapturedFrame, PIIEnclave, ScreenCapturer
 from taskdive.enclave.enclave import RapidOCRAdapter
 from taskdive.graph import (
@@ -196,6 +197,10 @@ class LiveHudRunner:
             if self.spotlight is not None
             else None
         )
+        if self.spotlight is not None and hasattr(self.spotlight, "hide"):
+            self.spotlight.hide()
+        if _is_valid_hwnd(target_hwnd):
+            _focus_win32_window(hwnd=target_hwnd)
         worker = threading.Thread(
             target=self._run_worker,
             args=(run_id, command, target_hwnd),
@@ -236,7 +241,12 @@ class LiveHudRunner:
             if sys.platform == "win32":
                 try:
                     fg = int(ctypes.windll.user32.GetForegroundWindow())
-                    if fg and hud_hwnd and fg == hud_hwnd and _is_valid_hwnd(target_hwnd):
+                    if (
+                        fg
+                        and hud_hwnd
+                        and fg == hud_hwnd
+                        and _is_valid_hwnd(target_hwnd)
+                    ):
                         hwnd_to_walk = target_hwnd
                 except Exception:
                     hwnd_to_walk = None
@@ -320,9 +330,7 @@ class LiveHudRunner:
 
         return review_handler
 
-    def _run_worker(
-        self, run_id: str, command: str, target_hwnd: int | None
-    ) -> None:
+    def _run_worker(self, run_id: str, command: str, target_hwnd: int | None) -> None:
         com_ctx = nullcontext()
         if sys.platform == "win32":
             try:
@@ -356,7 +364,9 @@ class LiveHudRunner:
                             masked, _ = enclave.process_frame(frame_fn())
                             adapter.capture_step_frame(sid, masked)
 
-                unsub_frame = bus.subscribe(EventTopic.STATE_VERIFIED, _capture_verified)
+                unsub_frame = bus.subscribe(
+                    EventTopic.STATE_VERIFIED, _capture_verified
+                )
                 client = self._client_factory(self.config)
                 try:
                     router = HybridGroundingRouter(
@@ -385,7 +395,9 @@ class LiveHudRunner:
                         executor=executor,
                         router=router,
                         bus=bus,
-                        sleep_fn=(lambda _: None) if self._backend is not None else None,
+                        sleep_fn=(lambda _: None)
+                        if self._backend is not None
+                        else None,
                     )
                     egress = ZeroEgressMonitor(bus=bus)
                     runtime = ClosedLoopRuntime(
