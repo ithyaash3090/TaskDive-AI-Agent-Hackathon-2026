@@ -10,7 +10,9 @@ function illustration(art, img) {
   layer.setAttribute("aria-hidden", "true");
   source.width = layer.width = Math.round(box.width * scale);
   source.height = layer.height = Math.round(box.height * scale);
-  const base = source.getContext("2d");
+  // Avoid a synchronous GPU readback on first hover. The visible layer
+  // keeps its normal accelerated context for frame-by-frame rendering.
+  const base = source.getContext("2d", { willReadFrequently: true });
   const ctx = layer.getContext("2d");
   if (!base || !ctx || !source.width || !source.height) return;
 
