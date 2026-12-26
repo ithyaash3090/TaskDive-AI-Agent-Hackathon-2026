@@ -1,36 +1,82 @@
 {% extends "base.html" %}
 {% block assets %}
 <link rel="stylesheet" href="/static/audit.css">
-<script defer src="/static/audit-frames.js"></script>
+<script defer src="/static/audit-inspector.js"></script>
+{% if frame_available %}<script defer src="/static/audit-frames.js"></script>{% endif %}
 {% endblock %}
+{% set routes = {"UIA": "Tier 1 · UIA", "Vision": "Tier 2 · Vision crop", "Cache": "Recovery cache"} %}
 {% macro route_badge(item) -%}
-<span class="route {{ item.route }}">{{ "Tier 1 · UIA" if item.route == "UIA" else "Tier 2 · Vision crop" }}</span>
+{% if item.route in routes %}<span class="route {{ item.route }}">{{ routes[item.route] }}</span>{% endif %}
 {%- endmacro %}
 {% block content %}
-<dl class="panel stats">
-  <div><dt>Total step time</dt><dd>{{ total_ms }} ms</dd></div>
-  <div><dt>UIA fast path</dt><dd>{{ uia }} of {{ run.steps|length }}</dd></div>
-  <div><dt>Vision crops</dt><dd>{{ run.steps|length - uia }}</dd></div>
-  <div><dt>Cloud egress</dt><dd>Unmeasured</dd></div>
+{% if audit_error %}
+<div class="panel notice audit-empty" data-tone="error" role="alert"><p>{{ audit_error }}</p><a class="btn" href="/audit">Reload Audit Inspector</a></div>
+{% elif not run %}
+<div class="panel audit-empty"><h2>No audit run selected</h2><p class="muted">Choose a recorded example or a run from the local ledger.</p></div>
+{% else %}
+<header class="audit-run-title">
+  <h2>{{ run.name }}</h2>
+  <p class="muted">{{ run.source }} · <span class="mono">{{ run.id }}</span></p>
+</header>
+<dl class="audit-metrics" aria-label="Run telemetry">
+  <div class="panel">
+    <dt>{{ "Sample step time" if frame_available else "Logged step time" }}</dt>
+    <dd>{{ "%g"|format(total_ms) ~ " ms" if timed else "Unavailable" }}
+      <span class="metric-note muted">{{ timed }} of {{ run.steps|length }} steps timed{% if run.elapsed is defined and run.elapsed is not none %} · {{ "%g"|format(run.elapsed) }} ms elapsed{% endif %}</span>
+    </dd>
+  </div>
+  <div class="panel"><dt>UIA fast path</dt><dd>{{ uia }}<span class="metric-note muted">Steps with this route</span></dd></div>
+  <div class="panel"><dt>Vision crops</dt><dd>{{ vision }}<span class="metric-note muted">Steps with this route</span></dd></div>
+  <div class="panel">
+    <dt>Cloud egress</dt>
+    <dd{% if run.egress is not none %} class="egress-recorded"{% endif %}>{{ "%g"|format(run.egress) ~ " KB" if run.egress is not none else "Unmeasured" }}
+      <span class="metric-note muted">{{ "Recorded for this run" if run.egress is not none else "No confirmed measurement" }}</span>
+    </dd>
+  </div>
 </dl>
+{% if not current %}
+<div class="panel audit-empty"><h2>No steps recorded</h2><p class="muted">Step details will appear after they are written to the ledger.</p></div>
+{% else %}
 <div class="workspace audit">
   <section class="panel" aria-labelledby="timeline-title">
-    <div class="section-head"><h2 id="timeline-title">Step timeline</h2><span class="muted caption">{{ run.id }}</span></div>
+    <div class="section-head">
+      <h2 id="timeline-title">Step timeline</h2>
+      <p id="audit-count" class="muted caption" role="status">{{ run.steps|length }} steps</p>
+    </div>
+    <div class="filter-bar audit-filters" hidden>
+      <div><label for="audit-search">Search steps</label><input type="search" id="audit-search" placeholder="Step or app" autocomplete="off"></div>
+      <div>
+        <label for="audit-route">Grounding</label>
+        <select id="audit-route">
+          <option value="">All routes</option>
+          {% for value, label in routes.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="audit-risk">Risk</label>
+        <select id="audit-risk">
+          <option value="">All risks</option>
+          {% for value, label in risks.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <button class="btn ghost" type="button" id="audit-reset" hidden>Reset filters</button>
+    </div>
+    <p id="audit-no-matches" class="audit-empty muted" hidden>No steps match these filters.</p>
     <ol class="timeline">
       {% for item in run.steps %}
-      <li>
-        <a class="run-row" href="/audit?run={{ key }}&amp;step={{ loop.index }}#step-detail"
+      <li data-audit-step data-route="{{ item.route or '' }}" data-risk-tier="{{ item.risk or '' }}">
+        <a class="run-row" href="/audit?run={{ key | urlencode }}&amp;step={{ loop.index }}#step-detail"
            {% if step == loop.index %}aria-current="step"{% endif %}>
           <span class="index">{{ loop.index }}</span>
           <div class="step-label">
             <h3>{{ item.name }}</h3>
-            <p class="muted caption">{{ item.app }}</p>
+            {% if item.app %}<p class="muted caption">{{ item.app }}</p>{% endif %}
           </div>
           {{ route_badge(item) }}
-          <span class="mono">{{ item.ms }} ms</span>
+          {% if item.ms is not none %}<span class="mono">{{ "%g"|format(item.ms) }} ms</span>{% endif %}
         </a>
-        {% if item.blocker %}
-        <a class="branch-link" href="/audit?run={{ key }}&amp;step={{ loop.index }}#recovery-branch">
+        {% if item.blocker and frame_available %}
+        <a class="branch-link" href="/audit?run={{ key | urlencode }}&amp;step={{ loop.index }}#recovery-branch">
           {{ icon("back") }}Recovery branch <code>{{ item.blocker }}</code>
         </a>
         {% endif %}
@@ -38,18 +84,33 @@
       {% endfor %}
     </ol>
   </section>
-  <section class="panel run-card" id="step-detail" aria-labelledby="step-title">
+  <section class="panel run-card" id="step-detail" aria-labelledby="step-title" tabindex="-1">
     <p class="eyebrow">Step {{ step }} of {{ run.steps|length }}</p>
     <h2 id="step-title">{{ current.name }}</h2>
-    {{ risk(current) }}
-    <p class="detail">{{ current.detail }}</p>
-    <dl class="facts">
-      <div><dt>Grounding</dt><dd>{{ route_badge(current) }}</dd></div>
-      <div><dt>Target</dt><dd>{{ current.app }} / {{ current.field }}</dd></div>
-      <div><dt>Visible value</dt><dd><code>{{ current.masked }}</code></dd></div>
-      {% if current.blocker %}<div><dt>Recovered from</dt><dd><code>{{ current.blocker }}</code></dd></div>{% endif %}
-    </dl>
-    {% if current.blocker %}
+    {% if current.risk in risks %}{{ risk(current) }}{% endif %}
+    {% if current.detail %}<p class="detail">{{ current.detail }}</p>{% endif %}
+    <p id="audit-outside-filter" class="caption muted" hidden>This step is outside the current filters.</p>
+    <details class="audit-drawer" open>
+      <summary>Step details</summary>
+      <dl class="facts">
+        {% if current.route %}<div><dt>Grounding</dt><dd>{{ route_badge(current) }}</dd></div>{% endif %}
+        {% if current.app or current.field %}<div><dt>{{ "Target" if current.field else "App" }}</dt><dd>{{ current.app }}{% if current.field %} / {{ current.field }}{% endif %}</dd></div>{% endif %}
+        {% if current.masked %}<div><dt>Visible value</dt><dd><code>{{ current.masked }}</code></dd></div>{% endif %}
+        {% if current.verified is defined %}<div><dt>Verification</dt><dd>{{ "Passed" if current.verified else "Not verified" }}</dd></div>{% endif %}
+        {% if current.roi_ssim is defined and current.roi_ssim is not none %}<div><dt>ROI SSIM</dt><dd>{{ "%.3f"|format(current.roi_ssim) }}</dd></div>{% endif %}
+        {% if current.blocker %}<div><dt>Blocker</dt><dd><code>{{ current.blocker }}</code></dd></div>{% endif %}
+        {% if current.recovery_attempts is defined and current.recovery_attempts is not none %}<div><dt>Recovery attempts</dt><dd>{{ current.recovery_attempts }}</dd></div>{% endif %}
+        {% if current.recovery_logged %}<div><dt>Recovery event</dt><dd>Recorded</dd></div>{% endif %}
+        {% if not (current.route or current.app or current.field or current.masked or current.verified is defined or current.blocker) %}
+        <div><dt>Step metadata</dt><dd>Unavailable</dd></div>
+        {% endif %}
+      </dl>
+    </details>
+    <details class="audit-drawer">
+      <summary>Masked JSON</summary>
+      <pre tabindex="0" role="region" aria-label="Step JSON"><code id="audit-step-json">{{ step_json | tojson(indent=2) }}</code></pre>
+    </details>
+    {% if current.blocker and frame_available %}
     <section id="recovery-branch" aria-labelledby="recovery-title" tabindex="-1">
       <h3 id="recovery-title">Recovery branch</h3>
       {% if current.recovery %}
@@ -67,7 +128,7 @@
       </ol>
       {% if current.recovery.resume_step %}
       {% set next_step = current.recovery.resume_step %}
-      <a class="resume-link" href="/audit?run={{ key }}&amp;step={{ next_step }}#step-detail">
+      <a class="resume-link" href="/audit?run={{ key | urlencode }}&amp;step={{ next_step }}#step-detail">
         {{ icon("chevron") }}Resume at step {{ next_step }} · {{ run.steps[next_step - 1].name }}
       </a>
       {% endif %}
@@ -76,8 +137,10 @@
       {% endif %}
     </section>
     {% endif %}
-    <a class="btn primary" href="/sandbox?run={{ key }}&amp;step={{ step }}">{{ icon("play") }}View frame</a>
+    {% if frame_available %}<a class="btn primary" href="/sandbox?run={{ key | urlencode }}&amp;step={{ step }}">{{ icon("play") }}View frame</a>{% endif %}
   </section>
 </div>
-{% include "audit_frames.html" %}
+{% if frame_available %}{% include "audit_frames.html" %}{% endif %}
+{% endif %}
+{% endif %}
 {% endblock %}

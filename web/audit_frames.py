@@ -62,3 +62,12 @@ def png(image: Image.Image) -> bytes:
     with BytesIO() as buffer:
         image.save(buffer, format="PNG")
         return buffer.getvalue()
+
+
+def sample_frame_png(item: dict, view: str) -> bytes:
+    """Render one of the fictional inspection frames used by Studio."""
+    after = sample_frame(item, raw=view == "raw")
+    if view in ("before", "delta"):
+        before = sample_frame(item, before=True)
+        after = before if view == "before" else compare_roi(before, after).heatmap
+    return png(after)

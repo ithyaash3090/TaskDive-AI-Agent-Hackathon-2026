@@ -11,7 +11,8 @@ from fastapi.templating import Jinja2Templates
 
 from taskdive.hud.examples import SAMPLES as FRAME_SAMPLES
 
-from .audit_frames import compare_roi, png, sample_frame
+from .audit_frames import sample_frame_png
+from .audit_views import audit_context, audit_samples
 from .scaffolding import create_templates
 from .workflow_views import sample_workflows
 
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parent
 SAMPLES = ROOT / "prototypes"
 RUNS = json.loads((SAMPLES / "runs.json").read_text(encoding="utf-8"))
 WORKFLOWS = sample_workflows(RUNS)
+AUDIT_SAMPLES = audit_samples(RUNS)
 PAGES = {
     "workflows": ("Workflows", "grid"),
     "audit": ("Audit inspector", "list"),
@@ -102,12 +104,8 @@ def audit_frame(run: str, step: int, view: Literal["masked", "raw", "before", "d
     if run not in RUNS or not 1 <= step <= len(RUNS[run]["steps"]):
         raise HTTPException(404, "Unknown sample frame")
     item = RUNS[run]["steps"][step - 1]
-    after = sample_frame(item, raw=view == "raw")
-    if view in ("before", "delta"):
-        before = sample_frame(item, before=True)
-        after = before if view == "before" else compare_roi(before, after).heatmap
     return Response(
-        png(after),
+        sample_frame_png(item, view),
         media_type="image/png",
         headers={"Cache-Control": "no-store"} if view == "raw" else {},
     )
@@ -124,11 +122,17 @@ def studio(request: Request, page: str, run: str = "invoice", step: int | None =
     if not 1 <= step <= len(steps):
         raise HTTPException(404, "Unknown sample step")
     current = steps[step - 1]
-    roi_score = None
     if page == "audit":
-        roi_score = compare_roi(
-            sample_frame(current, before=True), sample_frame(current)
-        ).similarity
+        return templates.TemplateResponse(
+            request=request,
+            name="audit.html",
+            context={
+                "page": page,
+                "pages": PAGES,
+                "risks": RISKS,
+                **audit_context(AUDIT_SAMPLES, run, step, current),
+            },
+        )
     return templates.TemplateResponse(
         request=request,
         name=f"{page}.html",
@@ -142,7 +146,6 @@ def studio(request: Request, page: str, run: str = "invoice", step: int | None =
             "run": selected,
             "step": step,
             "current": current,
-            "roi_score": roi_score,
             "risks": RISKS,
             "total_ms": sum(item["ms"] for item in steps),
             "uia": sum(item["route"] == "UIA" for item in steps),

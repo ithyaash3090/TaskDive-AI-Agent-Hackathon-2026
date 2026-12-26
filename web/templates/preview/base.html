@@ -52,16 +52,17 @@
         <form method="get" action="/{{ page }}">
           <label for="run" class="muted">Run</label>
           <select id="run" name="run">
+            {% if not run %}<option value="">Select a run</option>{% endif %}
             {% for slug, sample in runs.items() %}
-            <option value="{{ slug }}" {% if slug == key %}selected{% endif %}>{{ sample.id }} · {{ sample.name }}</option>
+            <option value="{{ slug }}" {% if slug == key %}selected{% endif %}>{{ sample.id }} · {{ sample.name }}{% if page == 'audit' and ledger_view %} · {{ sample.source }}{% endif %}</option>
             {% endfor %}
           </select>
-          <button class="btn">Load</button>
+          <button class="btn"{% if not runs %} disabled{% endif %}>Load</button>
         </form>
-        {{ status(run) }}
+        {% if run and run.status %}{{ status(run) }}{% endif %}
       </div>
       {% if page == 'audit' %}
-      <a class="btn" href="/sandbox?run={{ key }}&amp;step={{ step }}">{{ icon("play") }}Replay step</a>
+      {% if frame_available %}<a class="btn" href="/sandbox?run={{ key | urlencode }}&amp;step={{ step }}">{{ icon("play") }}Replay step</a>{% endif %}
       {% else %}
       <a class="btn" href="/audit?run={{ key }}&amp;step={{ step }}" data-view="audit">{{ icon("list") }}Inspect step</a>
       {% endif %}

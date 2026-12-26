@@ -1,5 +1,6 @@
 """Exercise Studio over loopback with the same HTML, assets and CSP users receive."""
 
+import json
 import socket
 import threading
 import time
@@ -43,7 +44,7 @@ def studio():
         yield url
 
 
-@pytest.mark.parametrize("width", [360, 1024, 1440])
+@pytest.mark.parametrize("width", [360, 768, 1024, 1440])
 def test_layouts_and_assets_stay_local(page, studio, width):
     page.set_viewport_size({"width": width, "height": 800})
     requests, failures = [], []
@@ -216,6 +217,99 @@ def test_audit_recovery_attempts_rejoin_the_timeline(page, studio):
         "Compare amounts"
     )
     assert "step=3" in urlsplit(page.url).query
+
+
+@pytest.mark.parametrize("width", [320, 768, 1180, 1440])
+def test_audit_filters_drawers_and_focus(page, studio, width):
+    page.set_viewport_size({"width": width, "height": 850})
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(studio + "/audit?run=invoice&step=4")
+    search = page.get_by_role("searchbox", name="Search steps")
+    search.fill("pdf invoice")
+    expect(page.locator("#audit-count")).to_have_text("1 of 4 steps")
+    expect(page.locator(".timeline li:visible")).to_contain_text("Read invoice total")
+    expect(page.locator("#audit-outside-filter")).to_be_visible()
+    page.get_by_label("Risk", exact=True).select_option("EXTERNAL_COMMIT")
+    expect(page.get_by_text("No steps match these filters.")).to_be_visible()
+    page.get_by_role("button", name="Reset filters").click()
+    expect(search).to_be_focused()
+    expect(search).to_have_css("outline-width", "3px")
+    page.get_by_label("Grounding", exact=True).select_option("Vision")
+    expect(page.locator(".timeline li:visible")).to_have_count(1)
+    expect(page.locator(".timeline .run-row:visible")).to_have_css("transition-duration", "0s, 0s")
+    page.get_by_role("button", name="Reset filters").click()
+    details = page.get_by_text("Step details", exact=True)
+    details.press("Enter")
+    expect(page.get_by_text("Visible value", exact=True)).to_be_hidden()
+    details.press("Space")
+    expect(page.get_by_text("Visible value", exact=True)).to_be_visible()
+    json_drawer = page.get_by_text("Masked JSON", exact=True)
+    json_drawer.press("Enter")
+    body = page.locator("#audit-step-json")
+    expect(body).to_be_visible()
+    data = json.loads(body.inner_text())
+    assert data["masked"] == "[EMAIL_1]"
+    assert data["latency_ms"] == 16
+    assert "original" not in data
+    assert urlsplit(page.url).query == "run=invoice&step=4"
+    assert "billing@example.test" not in page.content()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_ledger_audit_uses_recorded_telemetry_and_excludes_raw_detail(page):
+    store = TaskDiveMemoryStore(":memory:")
+    try:
+        store.record_run(AuditRunRecord(
+            run_id="LED-41", command="Reconcile accounts", window_title="Ledger",
+            status="COMPLETED", cloud_egress_kb=2.25,
+            metadata={"elapsed_ms": 58.75, "secret": "private@example.test"},
+        ))
+        store.record_run(AuditRunRecord(run_id="LED-42", command="Awaiting steps"))
+        store.record_step(AuditStepRecord(
+            run_id="LED-41", step_id="verify", intent="Check operator@example.test",
+            action_type="read", risk_tier="SAFE_READ", ground_source="EPISODIC_CACHE",
+            latency_ms=27.5, passed=False, roi_ssim=0.72,
+            detail={"raw_payload": "payload@example.test", "recovery_attempts": 2,
+                    "recovery_applied": "FOCUS_LOSS (secret@example.test)"},
+        ))
+        with serve_studio(create_studio_app(memory_store=store, traces_dir=None)) as url:
+            page.goto(url + "/audit?run=LED-41")
+            telemetry = page.get_by_role("term").all_text_contents()
+            assert "Cloud egress" in telemetry
+            details = page.locator("#step-detail")
+            expect(details).to_contain_text("Check [EMAIL]")
+            expect(page.locator(".audit-metrics")).to_contain_text("27.5 ms")
+            expect(page.locator(".audit-metrics")).to_contain_text("58.75 ms elapsed")
+            expect(page.locator(".audit-metrics")).to_contain_text("2.25 KB")
+            expect(details).to_contain_text("Recovery cache")
+            expect(details).to_contain_text("Not verified")
+            expect(details).to_contain_text("0.720")
+            expect(details).to_contain_text("FOCUS_LOSS")
+            page.get_by_text("Masked JSON", exact=True).click()
+            data = json.loads(page.locator("#audit-step-json").inner_text())
+            assert data["roi_ssim"] == 0.72 and data["verified"] is False
+            assert data["recovery_attempts"] == 2
+            assert "@example.test" not in page.content()
+            expect(page.locator(".audit-frames")).to_have_count(0)
+            page.goto(url + "/audit?run=LED-42")
+            expect(page.get_by_text("No steps recorded")).to_be_visible()
+            expect(page.get_by_text("Unmeasured", exact=False)).to_be_visible()
+            page.goto(url + "/audit?run=missing")
+            expect(page.get_by_role("alert")).to_contain_text("This run is unavailable")
+            page.goto(url + "/audit?run=invoice&step=4")
+            expect(page.locator("#audit-compare")).to_have_js_property("naturalWidth", 640)
+    finally:
+        store.close()
+
+
+def test_audit_reports_frame_error_and_switches_back_to_masked(page, studio):
+    page.goto(studio + "/audit")
+    page.route("**/audit/frame/invoice/4/delta", lambda route: route.abort(), times=1)
+    page.get_by_role("button", name="ROI delta").click()
+    expect(page.locator("#frame-context")).to_contain_text("could not load")
+    expect(page.locator("#roi-legend")).to_be_hidden()
+    page.get_by_role("button", name="Token-masked").click()
+    expect(page.locator("#frame-context")).to_contain_text("outline marks the target")
 
 
 def test_command_preset_opens_the_matching_hud(page, studio):

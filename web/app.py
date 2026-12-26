@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
@@ -20,6 +21,8 @@ from taskdive.sandbox.exporter import (
     decode_frame_b64,
 )
 
+from .audit_frames import sample_frame_png
+from .audit_views import audit_context, audit_ledger_run, audit_samples
 from .workflow_views import ledger_workflow, sample_workflows
 
 ROOT = Path(__file__).resolve().parent
@@ -65,6 +68,7 @@ def create_studio_app(
     templates = Jinja2Templates(directory=ROOT / "templates" / "preview")
     sample_runs = _load_sample_runs()
     workflow_samples = sample_workflows(sample_runs)
+    recorded_audits = audit_samples(sample_runs)
     exporter = TraceExporter()
     trace_cache: dict[str, SandboxTraceBundle] = {}
     traces_root = Path(traces_dir) if traces_dir is not None else None
@@ -190,7 +194,6 @@ def create_studio_app(
         )
         current = steps_list[step_idx - 1] if steps_list else {}
 
-        roi_score = float(current.get("roi_ssim", 1.0)) if page == "audit" else None
         return templates.TemplateResponse(
             request=request,
             name=f"{page}.html",
@@ -203,7 +206,6 @@ def create_studio_app(
                 "run": selected,
                 "step": step_idx,
                 "current": current,
-                "roi_score": roi_score,
                 "risks": RISKS,
                 "total_ms": sum(int(item.get("ms", 0)) for item in steps_list),
                 "uia": sum(item.get("route") == "UIA" for item in steps_list),
@@ -249,7 +251,52 @@ def create_studio_app(
     def audit_page(
         request: Request, run: str | None = None, step: int | None = None
     ) -> Any:
-        return _render_page(request, "audit", run_id=run, step=step)
+        available = {}
+        frame_step = None
+        error = None
+        key = run or ""
+        try:
+            available = {item.run_id: audit_ledger_run(item, ()) for item in store.list_runs(limit=20)}
+            key = key or next(iter(available), "")
+            record, records = store.get_run_detail(key) if key else (None, [])
+            if record:
+                available[key] = audit_ledger_run(record, records)
+            available = {**recorded_audits, **available}
+            if key and key not in available:
+                error = "This run is unavailable. Choose another run."
+        except sqlite3.Error:
+            available = {}
+            error = "The audit ledger could not be read. Reload Audit Inspector to try again."
+
+        selected = available.get(key)
+        count = len(selected["steps"]) if selected else 0
+        index = step if step is not None and 1 <= step <= count else count
+        if selected and selected is recorded_audits.get(key) and index:
+            frame_step = sample_runs[key]["steps"][index - 1]
+        return templates.TemplateResponse(
+            request=request,
+            name="audit.html",
+            context={
+                "page": "audit",
+                "pages": {slug: item for slug, item in PAGES.items() if slug != "privacy"},
+                "risks": RISKS,
+                "ledger_view": True,
+                "audit_error": error,
+                **audit_context(available, key if selected else "", index, frame_step),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/audit/frame/{run}/{step}/{view}")
+    def audit_frame(run: str, step: int, view: Literal["masked", "raw", "before", "delta"]):
+        sample = sample_runs.get(run)
+        if not sample or not 1 <= step <= len(sample["steps"]):
+            raise HTTPException(404, "Unknown sample frame")
+        return Response(
+            sample_frame_png(sample["steps"][step - 1], view),
+            media_type="image/png",
+            headers={"Cache-Control": "no-store"} if view == "raw" else {},
+        )
 
     @app.get("/sandbox")
     def sandbox_page(

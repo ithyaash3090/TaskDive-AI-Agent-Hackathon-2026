@@ -40,7 +40,7 @@ textarea { display: block; resize: vertical; margin-top: var(--space-2); }
   padding-inline: 10px;
 }
 .samples button:hover, .samples button[aria-pressed=true] { background: var(--tint); color: var(--accent); }
-#hint, #validation { color: var(--danger); margin-top: var(--space-2); }
+#hint, #validation { margin-top: var(--space-2); }
 #steps { padding: 0; list-style: none; flex-wrap: wrap; font-size: var(--caption); color: var(--muted); }
 #steps li + li::before { content: "›"; margin-right: var(--space-3); }
 #steps [aria-current] { font-weight: 700; color: var(--accent); }

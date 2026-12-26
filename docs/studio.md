@@ -59,8 +59,23 @@ The run and step stay in the URL so the same detail opens from a bookmark or rep
 
 Choose **Expense reconciliation** and open **Recovery branch** to inspect the
 cached attempt, the fallback and its verification. Select **Resume at step 3**
-to follow the recorded run after focus returns. This sample uses fictional
-attempts while the runtime ledger is being built.
+to follow the recorded run after focus returns. This example contains fictional
+recovery attempts.
+
+### Filter and inspect audit steps
+
+Search the selected run by step or app and combine that search with **Grounding**
+and **Risk**. **Reset filters** restores the full timeline. Search stays in the
+page and resets when navigating to a different step. Use **Step details** and
+**Masked JSON** to inspect the selected row with Enter or Space.
+
+In the SQLite-backed Studio, the run picker labels ledger snapshots and recorded
+examples separately. Logged step time uses available step measurements. The
+ledger also shows recorded verification, ROI SSIM and recovery information when
+present. A default zero is shown as **Unmeasured** when the ledger cannot confirm
+that egress was measured. The JSON drawer exposes a fixed set of inspection fields
+and omits arbitrary ledger metadata and payloads. The fictional frame comparison
+and replay links are available for recorded examples.
 
 ## Inspect frames
 

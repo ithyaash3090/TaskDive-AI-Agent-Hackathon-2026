@@ -97,6 +97,7 @@ def test_demo_and_eject(hud, qt):
 
 
 def test_recovery_requires_verification_of_the_current_attempt(hud, qt):
+    hud.setFixedWidth(400)
     enter(hud)
     emit(hud, EventTopic.PLAN_COMPILED, steps=["ledger", "next"])
     emit(
@@ -113,14 +114,19 @@ def test_recovery_requires_verification_of_the_current_attempt(hud, qt):
     assert hud.status.text() == "Recovering"
     assert "Window lost focus" in hud.recovery_notice.text()
     assert "Attempt 1 of 2" in hud.recovery_notice.text()
+    assert hud.recovery_notice.property("phase") == "healing"
+    assert hud.recovery_notice.wordWrap()
+    assert hud.card.rect().contains(hud.recovery_notice.geometry())
     emit(hud, EventTopic.RECOVERY_APPLIED, step_id="ledger", attempt=1)
     emit(hud, EventTopic.STATE_VERIFIED, step_id="next", attempt=1, passed=True)
     emit(hud, EventTopic.STATE_VERIFIED, step_id="ledger", attempt=2, passed=True)
     qt.processEvents()
     assert hud.status.text() == "Verifying recovery"
+    assert hud.recovery_notice.property("phase") == "checking"
     emit(hud, EventTopic.STATE_VERIFIED, step_id="ledger", attempt=1, passed=False)
     qt.processEvents()
     assert hud.status.text() == "Recovery not verified"
+    assert hud.recovery_notice.property("phase") == "retry"
     hud.session.interrupt()
     emit(hud, EventTopic.STATE_VERIFIED, step_id="ledger", attempt=1, passed=True)
     qt.processEvents()

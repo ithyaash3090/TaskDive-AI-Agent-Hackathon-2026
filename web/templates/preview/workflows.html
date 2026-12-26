@@ -103,10 +103,10 @@
     </form>
     {% endif %}
   </div>
-  <p id="workflow-refresh-message" class="workflow-refresh-message" role="status" hidden></p>
+  <p id="workflow-refresh-message" class="notice workflow-refresh-message" role="status" hidden></p>
   <div class="workspace workflow-workspace" id="workflow-snapshot" data-source="{{ source }}">
     <section class="panel workflow-list" aria-label="Workflow table">
-      <div class="workflow-filters" hidden>
+      <div class="filter-bar workflow-filters" hidden>
         <div>
           <label for="workflow-search">Search</label>
           <input id="workflow-search" type="search" placeholder="Name, app or run ID" autocomplete="off">

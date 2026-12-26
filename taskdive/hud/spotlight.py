@@ -45,8 +45,13 @@ QFrame#card[hudState="grounding"] { border-color: {{change}}; }
 QFrame#card[hudState="interrupted"] { border-color: {{commit}}; }
 QLabel#title { font-size: 17px; font-weight: 700; }
 QLabel#hint, QLabel#trail, QLabel#mode { color: {{muted}}; font-size: 13px; }
-QLabel#recovery { color: {{muted}}; background: {{canvas}}; border: 1px solid {{line}};
-                  border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+QLabel#recovery { color: {{ink}}; background: {{canvas}}; border: 1px solid {{line}};
+                  border-left: 3px solid {{accent}}; border-radius: {{r-control}};
+                  padding: {{space-2}} {{space-3}}; font-size: {{body}}; }
+QLabel#recovery[phase="healing"], QLabel#recovery[phase="retry"] {
+    background: {{commit-bg}}; border-left-color: {{commit}};
+}
+QLabel#recovery[phase="restored"] { background: {{read-bg}}; border-left-color: {{read}}; }
 QLabel#state { border-radius: 7px; padding: 5px 10px; font-size: 13px; font-weight: 600; }
 QLabel[tone="neutral"] { color: {{muted}}; background: {{inset}}; }
 QLabel[tone="work"] { color: {{accent}}; background: {{tint}}; }
@@ -60,8 +65,11 @@ QLineEdit:disabled { background: {{canvas}}; border-color: {{line}}; }
 QPushButton { border: 2px solid transparent; border-radius: 9px;
               padding: 7px 12px; background: {{inset}}; font-weight: 600; }
 QPushButton:hover { background: {{line}}; }
+QPushButton:pressed { background: {{tint}}; border-color: {{accent}}; }
+QPushButton:disabled { background: {{inset}}; color: {{muted}}; }
 QPushButton#primary { background: {{accent}}; color: white; }
 QPushButton#primary:hover { background: {{accent-hover}}; }
+QPushButton#primary:pressed { background: {{accent-hover}}; border-color: {{ink}}; }
 QPushButton#primary:disabled { background: {{inset}}; color: {{muted}}; }
 QPushButton:focus, QPushButton#primary:focus { border-color: {{ink}}; }
 QPushButton#exit { background: transparent; padding: 2px; font-size: 19px; }
@@ -292,6 +300,10 @@ class Spotlight(QWidget):
         self.recovery_notice.setVisible(show_recovery)
         if show_recovery:
             self.recovery_notice.setText(recovery.detail())
+            if self.recovery_notice.property("phase") != recovery.phase:
+                self.recovery_notice.setProperty("phase", recovery.phase)
+                self.recovery_notice.style().unpolish(self.recovery_notice)
+                self.recovery_notice.style().polish(self.recovery_notice)
             if active:
                 label, tone = {
                     "healing": ("Recovering", "wait"),
