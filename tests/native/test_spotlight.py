@@ -97,7 +97,7 @@ def test_demo_and_eject(hud, qt):
 
 
 def test_no_shortcut_still_usable(hud, qt):
-    if qt.platformName() == "offscreen":
+    if qt.platformName() != "windows":
         hud.enable_hotkey()
         assert "unavailable" in hud.hint.text()
     hud.command.setText("text")

@@ -41,4 +41,4 @@ bus retains history. Send progress as `ExecutionEvent` objects with that run ID.
 
 Terminal states ignore late updates. Qt queues events from worker threads.
 Close the window when done to remove the subscription. Test with
-`python -m pytest tests/native`. The default offscreen tests do not reserve a real shortcut.
+`python -m pytest tests/native`. The default headless tests do not reserve a real shortcut.

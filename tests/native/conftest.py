@@ -11,10 +11,14 @@ from taskdive.hud.spotlight import Spotlight
 
 
 @pytest.fixture(scope="session")
-def qt():
-    return QApplication.instance() or QApplication(
-        ["tests", "-platform", os.getenv("TASKDIVE_TEST_QPA", "offscreen")]
-    )
+def qt(pytestconfig):
+    # The minimal backend avoids a display server and the offscreen GL dependency.
+    # Keep startup diagnostics visible even if Qt aborts before pytest can report.
+    capture = pytestconfig.pluginmanager.getplugin("capturemanager")
+    with capture.global_and_fixture_disabled():
+        return QApplication.instance() or QApplication(
+            ["tests", "-platform", os.getenv("TASKDIVE_TEST_QPA", "minimal")]
+        )
 
 
 @pytest.fixture
