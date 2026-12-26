@@ -108,6 +108,15 @@ function render(announcement) {
   const status = byId("queue-state");
   status.textContent = review ? "Needs approval" : active ? "Running" : "Idle";
   status.dataset.state = status.textContent;
+  byId("simulation-progress").hidden = !active;
+  if (active) {
+    const total = modes[active.mode].steps;
+    byId("simulation-step").textContent = "Step " + active.step + " of " + total;
+    byId("simulation-state").textContent = active.state;
+    const meter = byId("simulation-meter");
+    meter.max = total;
+    meter.value = active.step - 1;
+  }
   byId("empty").hidden = Boolean(active || queue.history.length);
   byId("temporary").hidden = !active;
   byId("runs").replaceChildren(...queue.runs.map(job => row(job, false)));

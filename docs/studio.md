@@ -19,6 +19,21 @@ Open [Studio](http://127.0.0.1:8765/workflows). Press Ctrl+C in the terminal to 
 
 The queue, pending review and five most recent outcomes live in the page. **Clear history** removes outcomes without affecting pending work. Filtering or selecting a recorded example keeps the queue intact. Reloading the document resets the simulation. The separate Spotlight prototype receives only the selected preset, never the message.
 
+### Find and inspect runs
+
+Search by workflow name, app or run ID and combine the search with the status filter.
+Select a row with the mouse or press Enter on its workflow link to focus the detail
+panel. Recorded examples show the last step, any approval checkpoint, step timing
+from the example, and links to Audit and replay.
+
+For the SQLite-backed view, run `python -m uvicorn web.app:app --host 127.0.0.1 --port 8765`.
+Its default store starts empty. Embedded deployments can pass their existing
+`TaskDiveMemoryStore` into `create_studio_app`. The **Local ledger** source shows
+recent records from that store. Use **Refresh runs** to check for changes or retry
+a failed refresh. **Recorded examples** is a separate source. The ledger panel
+shows available step counts, grounding, risk and timing. A missing metric or
+unconfirmed zero-egress measurement stays unavailable or unmeasured.
+
 ## Page hierarchy
 
 | Location | Operator question | Primary region | Supporting region |

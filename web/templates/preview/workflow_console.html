@@ -1,5 +1,5 @@
 <section class="composer" aria-labelledby="composer-title">
-  <h2 id="composer-title">Run a workflow</h2>
+  <h2 id="composer-title">Simulate a workflow</h2>
   <p>Simulate an invoice task in this tab. No email or desktop actions.</p>
   <form id="command-form" autocomplete="off">
     {{ icon("spot") }}
@@ -19,7 +19,7 @@
 <div class="workspace live">
   <section class="panel" aria-labelledby="queue-title">
     <div class="section-head">
-      <h2 id="queue-title">Execution queue <span class="badge" id="count">0</span></h2>
+      <h2 id="queue-title">Simulation queue <span class="badge" id="count">0</span></h2>
       <span id="queue-state" class="status">Idle</span>
     </div>
     <div id="empty">
@@ -42,6 +42,13 @@
     <div class="section-head">
       <h2 id="review-title" tabindex="-1">Workflow preview</h2>
       <span class="caption muted" id="run-id"></span>
+    </div>
+    <div class="simulation-progress" id="simulation-progress" hidden>
+      <div class="stack">
+        <strong id="simulation-step"></strong>
+        <span id="simulation-state" class="caption muted"></span>
+      </div>
+      <progress class="workflow-progress" id="simulation-meter" aria-label="Completed simulation steps"></progress>
     </div>
     <div id="plan">
       <ol aria-label="Workflow steps" id="steps">

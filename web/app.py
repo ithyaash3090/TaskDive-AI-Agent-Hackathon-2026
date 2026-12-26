@@ -20,6 +20,8 @@ from taskdive.sandbox.exporter import (
     decode_frame_b64,
 )
 
+from .workflow_views import ledger_workflow, sample_workflows
+
 ROOT = Path(__file__).resolve().parent
 PROTOTYPES_DIR = ROOT / "prototypes"
 PAGES = {
@@ -62,6 +64,7 @@ def create_studio_app(
     event_bus = bus or InMemoryEventBus()
     templates = Jinja2Templates(directory=ROOT / "templates" / "preview")
     sample_runs = _load_sample_runs()
+    workflow_samples = sample_workflows(sample_runs)
     exporter = TraceExporter()
     trace_cache: dict[str, SandboxTraceBundle] = {}
     traces_root = Path(traces_dir) if traces_dir is not None else None
@@ -211,7 +214,36 @@ def create_studio_app(
     def workflows_page(
         request: Request, run: str | None = None, step: int | None = None
     ) -> Any:
-        return _render_page(request, "workflows", run_id=run, step=step)
+        # Keep the ledger and recorded examples labeled even if their IDs overlap.
+        ledger = {}
+        for entry in store.list_runs(limit=20):
+            record, records = store.get_run_detail(entry.run_id)
+            if record is not None:
+                ledger[record.run_id] = ledger_workflow(record, records)
+        if run and run not in ledger:
+            record, records = store.get_run_detail(run)
+            if record is not None:
+                ledger[run] = ledger_workflow(record, records)
+
+        runs = {**ledger, **{key: item for key, item in workflow_samples.items() if key not in ledger}}
+        key = run if run in runs else next(iter(ledger), "")
+        selected = runs.get(key)
+        step_count = len(selected["steps"]) if selected else 0
+        current_step = step if step is not None and 1 <= step <= step_count else step_count
+        return templates.TemplateResponse(
+            request=request,
+            name="workflows.html",
+            context={
+                "page": "workflows",
+                "pages": {slug: item for slug, item in PAGES.items() if slug != "privacy"},
+                "key": key,
+                "step": current_step,
+                "risks": RISKS,
+                "ledger_view": True,
+                "workflow_runs": runs,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/audit")
     def audit_page(

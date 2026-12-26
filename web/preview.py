@@ -13,10 +13,12 @@ from taskdive.hud.examples import SAMPLES as FRAME_SAMPLES
 
 from .audit_frames import compare_roi, png, sample_frame
 from .scaffolding import create_templates
+from .workflow_views import sample_workflows
 
 ROOT = Path(__file__).resolve().parent
 SAMPLES = ROOT / "prototypes"
 RUNS = json.loads((SAMPLES / "runs.json").read_text(encoding="utf-8"))
+WORKFLOWS = sample_workflows(RUNS)
 PAGES = {
     "workflows": ("Workflows", "grid"),
     "audit": ("Audit inspector", "list"),
@@ -135,6 +137,7 @@ def studio(request: Request, page: str, run: str = "invoice", step: int | None =
             "pages": PAGES,
             "samples": FRAME_SAMPLES if page == "privacy" else (),
             "runs": RUNS,
+            "workflow_runs": WORKFLOWS if page == "workflows" else None,
             "key": run,
             "run": selected,
             "step": step,
