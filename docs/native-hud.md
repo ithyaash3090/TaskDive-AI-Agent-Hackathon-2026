@@ -12,6 +12,11 @@ hides the bar. Click the tray icon to reopen it or right-click and choose
 **Quit TaskDive** to release the shortcut. If another app owns Ctrl+Space,
 Spotlight opens a regular window with a shortcut warning instead.
 
+Spotlight hides after 30 seconds without typing, clicking, moving the pointer
+or scrolling inside the bar. Press **Ctrl+Space** to resume an unfinished
+command. The timer pauses during runs and approval requests. If neither a
+shortcut nor a tray icon is available, the standalone window closes on timeout.
+
 To disable launch at sign-in, run `.\scripts\spotlight.ps1 -Remove`.
 Remove the shortcut before moving the checkout, then install it again from
 the new location.
