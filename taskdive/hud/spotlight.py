@@ -11,7 +11,6 @@ from PyQt5.QtGui import (
     QColor,
     QCursor,
     QIcon,
-    QLinearGradient,
     QPainter,
     QPainterPath,
     QPalette,
@@ -25,6 +24,7 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QMenu,
     QPushButton,
+    QSizePolicy,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
@@ -45,6 +45,7 @@ WM_THEMECHANGED = 0x031A
 DWMWA_BORDER_COLOR = 34
 DWMWA_COLOR_NONE = 0xFFFFFFFE
 IDLE_TIMEOUT_MS = 30_000
+BAR_WIDTH = 616
 INPUT_EVENTS = {
     QEvent.KeyPress,
     QEvent.InputMethod,
@@ -80,11 +81,8 @@ QMenu::item:selected { color: {{accent}}; background: {{tint}}; }
 QMenu::item:disabled { color: {{muted}}; }
 QMenu::separator { height: 1px; margin: 4px; background: {{line}}; }
 QFrame#card { background: {{hud-fill}}; border: 1px solid {{line}}; border-radius: {{r-hud}}; }
-QFrame#card[hudState="executing"] { border-color: {{primary}}; }
-QFrame#card[hudState="grounding"] { border-color: {{change}}; }
-QFrame#card[hudState="interrupted"] { border-color: {{commit}}; }
-QLabel#title { font-size: 18px; font-weight: 700; }
-QLabel#hint, QLabel#trail, QLabel#mode { color: {{muted}}; font-size: 13px; }
+QLabel#title { font-size: 15px; font-weight: 600; }
+QLabel#hint, QLabel#trail, QLabel#mode { color: {{muted}}; font-size: 12px; }
 QLabel#recovery { color: {{ink}}; background: {{canvas}}; border: 1px solid {{line}};
                   border-left: 3px solid {{accent}}; border-radius: {{r-control}};
                   padding: {{space-2}} {{space-3}}; font-size: {{body}}; }
@@ -92,19 +90,19 @@ QLabel#recovery[phase="healing"], QLabel#recovery[phase="retry"] {
     background: {{commit-bg}}; border-left-color: {{commit}};
 }
 QLabel#recovery[phase="restored"] { background: {{read-bg}}; border-left-color: {{read}}; }
-QLabel#state { border-radius: 7px; padding: 5px 10px; font-size: 13px; font-weight: 600; }
+QLabel#state { border-radius: 5px; padding: 3px 8px; font-size: 12px; font-weight: 600; }
 QLabel[tone="neutral"] { color: {{muted}}; background: {{inset}}; }
 QLabel[tone="work"] { color: {{accent}}; background: {{tint}}; }
 QLabel[tone="wait"] { color: {{commit}}; background: {{commit-bg}}; }
 QLabel[tone="done"] { color: {{read}}; background: {{read-bg}}; }
 QLabel[tone="error"] { color: {{danger}}; background: {{danger-bg}}; }
 QLineEdit, QPlainTextEdit { selection-background-color: {{primary}}; selection-color: white; }
-QLineEdit { font-size: 16px; border: 2px solid {{control}};
-            border-radius: 10px; background: {{surface}}; padding: 9px 12px; }
-QLineEdit:focus { border-color: {{accent}}; }
+QLineEdit { font-size: 15px; border: 1px solid {{control}};
+            border-radius: 8px; background: {{surface}}; padding: 10px 12px; }
+QLineEdit:focus { border-color: {{muted}}; }
 QLineEdit:disabled { background: {{canvas}}; border-color: {{line}}; }
-QPushButton { border: 2px solid transparent; border-radius: 9px;
-              padding: 7px 12px; background: {{inset}}; font-weight: 600; }
+QPushButton { border: 1px solid transparent; border-radius: 7px;
+              padding: 6px 12px; background: {{inset}}; font-weight: 600; }
 QPushButton:hover { background: {{line}}; }
 QPushButton:pressed { background: {{tint}}; border-color: {{accent}}; }
 QPushButton:disabled { background: {{inset}}; color: {{muted}}; }
@@ -113,15 +111,23 @@ QPushButton#primary:hover { background: {{primary-hover}}; }
 QPushButton#primary:pressed { background: {{primary-hover}}; border-color: {{ink}}; }
 QPushButton#primary:disabled { background: {{inset}}; color: {{muted}}; }
 QPushButton:focus, QPushButton#primary:focus { border-color: {{ink}}; }
-QPushButton#exit { background: transparent; padding: 2px; font-size: 19px; }
-QPushButton#exit:hover { background: {{danger-bg}}; color: {{danger}}; }
+QPushButton#exit { background: transparent; color: {{muted}}; padding: 0; font-size: 18px; }
+QPushButton#exit:hover { background: {{inset}}; color: {{ink}}; }
+QPushButton#openWorkflows { background: transparent; color: {{muted}};
+                           font-size: 12px; padding: 4px 6px; }
+QPushButton#openWorkflows:hover { background: {{inset}}; color: {{ink}}; }
 """
 
 
 class Mark(QWidget):
-    def __init__(self):
+    def __init__(self, color):
         super().__init__()
-        self.setFixedSize(32, 32)
+        self.setFixedSize(21, 21)
+        self.color = QColor(color)
+
+    def set_color(self, color):
+        self.color = QColor(color)
+        self.update()
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -129,9 +135,6 @@ class Mark(QWidget):
         p.setPen(Qt.NoPen)
         # The tray build runs independently of web/static/workspace/mark.svg.
         p.scale(self.width() / 36, self.height() / 36)
-        fill = QLinearGradient(0, 4, 29, 33)
-        fill.setColorAt(0, QColor("#836bff"))
-        fill.setColorAt(1, QColor("#5133dc"))
         path = QPainterPath()
         path.moveTo(2, 4)
         path.lineTo(34, 4)
@@ -149,7 +152,7 @@ class Mark(QWidget):
         path.quadTo(18, 34, 16.5, 31.7)
         path.lineTo(8.9, 20.5)
         path.quadTo(7.5, 18, 10.2, 18)
-        p.fillPath(path, fill)
+        p.fillPath(path, self.color)
 
 
 class Spotlight(QWidget):
@@ -182,19 +185,20 @@ class Spotlight(QWidget):
         self.card = QFrame(objectName="card")
         outer.addWidget(self.card)
         self.layout_card = QVBoxLayout(self.card)
-        self.layout_card.setContentsMargins(22, 18, 22, 18)
-        self.layout_card.setSpacing(14)
+        self.layout_card.setContentsMargins(16, 10, 16, 10)
+        self.layout_card.setSpacing(10)
         header_row = QHBoxLayout()
         self.header = QWidget()
         self.header.setCursor(Qt.OpenHandCursor)
         header = QHBoxLayout(self.header)
         header.setContentsMargins(0, 0, 0, 0)
-        header.setSpacing(self.layout_card.spacing())
-        self.mark = Mark()
+        header.setSpacing(8)
+        self.mark = Mark(self.colors["accent"])
         header.addWidget(self.mark)
         self.title = QLabel("TaskDive", objectName="title")
         header.addWidget(self.title)
         self.mode = QLabel("Simulation" if demo else "Desktop", objectName="mode")
+        self.mode.setVisible(demo)
         header.addWidget(self.mode)
         header.addStretch()
         self.status = QLabel(objectName="state")
@@ -203,7 +207,7 @@ class Spotlight(QWidget):
             label.setAttribute(Qt.WA_TransparentForMouseEvents)
         header_row.addWidget(self.header, 1)
         self.close_button = QPushButton("×", objectName="exit")
-        self.close_button.setFixedSize(32, 32)
+        self.close_button.setFixedSize(26, 26)
         self.close_button.setAccessibleName("Quit TaskDive")
         self.close_button.setToolTip("Quit TaskDive")
         self.close_button.clicked.connect(self.close)
@@ -218,7 +222,8 @@ class Spotlight(QWidget):
         self.command.textChanged.connect(self._enable_action)
         row.addWidget(self.command, 1)
         self.action = QPushButton(objectName="primary")
-        self.action.setMinimumSize(104, 44)
+        self.action.setMinimumWidth(76)
+        self.action.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
         self.action.clicked.connect(self._action)
         row.addWidget(self.action)
         self.layout_card.addLayout(row)
@@ -289,6 +294,8 @@ class Spotlight(QWidget):
         palette.setColor(QPalette.PlaceholderText, QColor(colors["muted"]))
         self.setPalette(palette)
         self.command.setPalette(palette)
+        if hasattr(self, "mark"):
+            self.mark.set_color(colors["accent"])
 
     def eventFilter(self, obj, event):
         if event.type() in INPUT_EVENTS and self.idle_timer.isActive():
@@ -376,7 +383,7 @@ class Spotlight(QWidget):
         self.capture_foreground_target()
         screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         area = screen.availableGeometry()
-        self.setFixedWidth(min(area.width(), 736))
+        self.setFixedWidth(min(area.width(), BAR_WIDTH))
         self.adjustSize()
         self._place_on(screen)
         self.show()
@@ -390,7 +397,7 @@ class Spotlight(QWidget):
 
     def enable_hotkey(self):
         if QApplication.platformName() == "windows" and self.hotkey.register(self):
-            self.hint.setText("Ctrl + Space   ·   Toggle")
+            self.hint.setText("Ctrl + Space")
         else:
             self.hint.setText("Shortcut unavailable   ·   Use this window")
 
@@ -406,7 +413,7 @@ class Spotlight(QWidget):
             if self.hotkey.hwnd:
                 self.hide()
 
-        self.workflows = QPushButton("Workflows ↗")
+        self.workflows = QPushButton("Workflows ↗", objectName="openWorkflows")
         self.workflows.setAccessibleName("Open Workflows")
         self.workflows.setMouseTracking(True)
         self.workflows.installEventFilter(self)
@@ -469,7 +476,7 @@ class Spotlight(QWidget):
         if compact == self.compact:
             return
         self.compact = compact
-        self.mode.setVisible(not compact)
+        self.mode.setVisible(self.demo and not compact)
         self.hint.setVisible(not compact and self.session.pending is None)
         self.status.setWordWrap(compact)
         self.status.setMaximumWidth(117 if compact else 16777215)
@@ -587,6 +594,8 @@ class Spotlight(QWidget):
         self.card.style().unpolish(self.card)
         self.card.style().polish(self.card)
         self.status.setText(label)
+        # The approval panel already shows the risk badge beside the action.
+        self.status.setVisible(not reviewing and self.session.state != AgentState.IDLE)
         self.status.setProperty("tone", tone)
         self.status.setProperty("hudState", hud_state)
         self.status.style().unpolish(self.status)
@@ -597,12 +606,12 @@ class Spotlight(QWidget):
             "Type a command to simulate…" if self.demo else "What should TaskDive do?"
         )
         if self.live:
-            placeholder = "Open Notepad and type Hello"
+            placeholder = "What would you like to do?"
         self.command.setPlaceholderText(
             "Press Esc to interrupt" if active else placeholder
         )
         self.action.setText(
-            "Stop" if active else ("Simulate" if self.demo else "Start")
+            "Stop" if active else ("Simulate" if self.demo else "Run")
         )
         self._enable_action()
         self.trail.setText(
@@ -614,7 +623,7 @@ class Spotlight(QWidget):
             )
         )
         if self.live:
-            self.trail.setText(self.session.detail or "Enter to run on this PC")
+            self.trail.setText(self.session.detail or "Enter to run")
         if reviewing:
             self.trail.setText(self.session.breadcrumbs() or "External action")
             if not self.isVisible():
