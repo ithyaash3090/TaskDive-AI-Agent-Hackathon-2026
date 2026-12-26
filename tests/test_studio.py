@@ -46,7 +46,7 @@ def test_layouts_and_assets_stay_local(page, studio, width):
             failures.append(response.url) if response.status >= 400 else None
         ),
     )
-    for path in ["/", "/audit", "/sandbox", "/design", "/hud"]:
+    for path in ["/", "/audit", "/sandbox", "/design", "/hud", "/privacy"]:
         response = page.goto(studio + path)
         assert response.ok
         assert "connect-src 'none'" in response.headers["content-security-policy"]
@@ -129,3 +129,35 @@ def test_unknown_or_mutating_requests_are_rejected(page, studio):
     for path in ["/missing", "/audit?run=unknown", "/audit?step=0", "/sandbox?step=99"]:
         assert page.request.get(studio + path).status == 404
     assert page.request.post(studio + "/workflows").status == 405
+
+
+def test_comparison_updates_both_frames_and_keeps_raw_hidden(page, studio):
+    page.clock.install()
+    page.goto(studio + "/privacy")
+    page.clock.fast_forward(3100)
+    raw = page.locator(".raw-view .document:visible")
+    masked = page.locator(".masked-view .document:visible")
+    expect(raw).to_contain_text("INV-105")
+    expect(masked).to_contain_text("[INVOICE_ID_1]")
+    expect(masked).not_to_contain_text("@example.test")
+    for view in [raw, masked]:
+        expect(view).to_contain_text("$258.40")
+    page.locator("#toggle-raw").click()
+    page.locator("#later").click()
+    expect(raw).to_have_count(0)
+    expect(masked).to_contain_text("$715.00")
+    expect(page.locator("#play-state")).to_have_text("Paused")
+    page.clock.fast_forward(5000)
+    expect(masked).to_contain_text("$715.00")
+    page.locator("#toggle-raw").click()
+    page.locator("#frame").press("Home")
+    expect(raw).to_contain_text("INV-104")
+
+
+def test_comparison_respects_reduced_motion(page, studio):
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(studio + "/workflows")
+    page.get_by_role("link", name="Frame comparison").click()
+    expect(page.locator("#play-state")).to_have_text("Paused")
+    page.locator("#earlier").click()
+    expect(page.locator("output")).to_have_text("Frame 3 of 3")

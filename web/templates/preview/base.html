@@ -15,6 +15,7 @@
   <title>{{ pages[page][0] }} · TaskDive Studio</title>
   <link rel="stylesheet" href="/static/studio.css">
   <script defer src="/static/studio.js"></script>
+  {% block assets %}{% endblock %}
 </head>
 <body>
   <a class="skip" href="#content">Skip to content</a>
@@ -43,7 +44,7 @@
       </div>
       <span class="sample">{{ icon("flask") }}Sample data</span>
     </header>
-    {% if page != 'workflows' %}
+    {% if page in ('audit', 'sandbox') %}
     <div class="run-heading">
       <div class="stack">
         <form method="get" action="/{{ page }}">

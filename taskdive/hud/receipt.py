@@ -38,6 +38,7 @@ class SampleReceipt(QFrame):
         layout.addWidget(self.amount)
         self.setFixedWidth(370)
         self.adjustSize()
+        hud.compare.toggled.connect(self.hide)
 
     def paintEvent(self, event):
         painter = QPainter(self)

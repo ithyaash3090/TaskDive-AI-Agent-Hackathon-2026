@@ -1,6 +1,6 @@
 """Frameless Spotlight command bar with a run-scoped status strip."""
 
-from PyQt5.QtCore import QPoint, Qt
+from PyQt5.QtCore import QEvent, QPoint, Qt
 from PyQt5.QtGui import QColor, QCursor, QPainter, QPolygon
 from PyQt5.QtWidgets import (
     QApplication,
@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
 
 from taskdive import AgentState
 
+from .frames import FramePreview
 from .hotkey import SpotlightHotkey
 from .overlay import TargetOverlay
 from .session import HudSession
@@ -136,8 +137,17 @@ class Spotlight(QWidget):
         self.hint = QLabel("Esc to clear", objectName="hint")
         self.footer.addWidget(self.trail, 1)
         self.footer.addWidget(self.hint)
+        self.compare = QPushButton("Compare frames")
+        self.compare.setMinimumWidth(154)
+        self.compare.setToolTip("Compare raw and token-masked frames (Ctrl+I)")
+        self.compare.setShortcut("Ctrl+I")
+        self.compare.setCheckable(True)
+        self.footer.addWidget(self.compare)
         self.layout_card.addLayout(self.footer)
         self.overlay = TargetOverlay(self)
+        self.preview = FramePreview(self)
+        self.layout_card.addWidget(self.preview)
+        self.compare.toggled.connect(self.toggle_preview)
         session.changed.connect(self.refresh)
         self.refresh()
 
@@ -157,6 +167,25 @@ class Spotlight(QWidget):
             self.hint.setText("Ctrl + Space   ·   Toggle")
         else:
             self.hint.setText("Shortcut unavailable   ·   Use this window")
+
+    def toggle_preview(self, visible):
+        self.overlay.clear()
+        self.preview.setVisible(visible)
+        self.compare.setText("Close preview" if visible else "Compare frames")
+        self.compare.setShortcut("Ctrl+I")
+        self.layout_card.activate()
+        self.layout().activate()
+        self.adjustSize()
+
+    def changeEvent(self, event):
+        if (
+            event.type() == QEvent.ActivationChange
+            and not self.isActiveWindow()
+            and hasattr(self, "preview")
+            and not self.demo
+        ):
+            self.preview.conceal()
+        super().changeEvent(event)
 
     def nativeEvent(self, event_type, message):
         if hasattr(self, "hotkey") and self.hotkey.matches(message):
