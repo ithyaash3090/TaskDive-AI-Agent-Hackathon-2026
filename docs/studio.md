@@ -1,6 +1,6 @@
 # TaskDive Studio · Information architecture
 
-Studio gives an operator three views of the same sample run. Start from the repository
+Studio combines an interactive workflow queue with recorded examples. Start from the repository
 root with Python 3.11+ and the web dependencies. No model files are needed.
 
 ```powershell
@@ -10,11 +10,20 @@ python -m uvicorn web.preview:app --host 127.0.0.1 --port 8765
 
 Open [Studio](http://127.0.0.1:8765/workflows). Press Ctrl+C in the terminal to stop it.
 
+## Workflow console
+
+1. Choose **Send reminder**, edit the sample message and keep `[INVOICE_ID_1]` exactly once. The sample recipient is fixed to `[EMAIL_1]`. Use fictional data only. The input checks catch some common mistakes and cannot guarantee removal of personal information.
+2. Choose **Add to queue** or press Enter in the message field. Add a **Draft reminder** or **Read invoice total** while the first run is active. The queue accepts eight runs including the active one. **Stop** interrupts the current step and **Cancel** removes a waiting run.
+3. At **Approval checkpoint**, verify the run ID, version, Mail target, recipient and message. No timer advances this step. **Edit** opens the inline editor. **Discard** restores the original. **Request review** or Ctrl+Enter creates a new version for explicit approval.
+4. Choose **Approve** to finish the simulated send or **Abort** to reject it. Esc inside the checkpoint also aborts. The next run starts automatically. Read and draft stop before an external action.
+
+The queue, pending review and five most recent outcomes live in the page. **Clear history** removes outcomes without affecting pending work. Filtering or selecting a recorded example keeps the queue intact. Reloading the document resets the simulation. The separate Spotlight prototype receives only the selected preset, never the message.
+
 ## Page hierarchy
 
 | Location | Operator question | Primary region | Supporting region |
 | --- | --- | --- | --- |
-| [Workflows](http://127.0.0.1:8765/workflows) | What needs attention? | Choose a sample command, open Spotlight or filter the run queue by status. | Inspect the selected run's steps and latest checkpoint. Continue into Audit or replay from the start. |
+| [Workflows](http://127.0.0.1:8765/workflows) | What needs attention? | Compose a message, follow active and queued runs, and review external actions. | Filter recorded examples, inspect checkpoints or continue into Audit and replay. |
 | [Audit inspector](http://127.0.0.1:8765/audit) | What happened at this step? | Compare total step time, routing counts and egress availability. Select a step in the timeline. | Inspect its risk, target, masked value, timing and any recovery. Open the matching frame. |
 | [Judge replay](http://127.0.0.1:8765/sandbox) | What did the agent see? | Play, pause, step or scrub through synthetic frames. Compare example and tokenized text. | Select a step, read the decision and return to the corresponding Audit entry. |
 | [Frame comparison](http://127.0.0.1:8765/privacy) | Which fields change after masking? | Play or step through matched sample invoices. Hide the raw side at any time. | Compare the reference and recipient tokens against the unchanged total. |
@@ -45,9 +54,14 @@ both forms of synthetic text. Hiding a value with CSS provides no privacy protec
 real traces, raw screenshots or secrets in these fixtures. Audit only renders masked
 values. Egress remains unmeasured and all times are illustrative.
 
-Phase 3 supplies live queue and approval state. Phase 4 connects the audit ledger
-and verifier. Phase 5 needs scrubbed replay bundles and a separate release surface.
-Keep the preview isolated when connecting those features.
+The [console partial](../web/templates/preview/workflow_console.html) and
+[view](../web/static/workflows.js) consume a [tab-local sample queue](../web/static/workflow-queue.js).
+Its timed steps exercise the frontend without an agent connection, OS actions or
+server writes. The preview keeps `connect-src 'none'`. For Phase 4, use a runtime
+adapter with the authenticated local backend in a separate application. The guard
+must bind decisions to the active run, unique request, step, target and masked
+payload and revalidate them before dispatch. Never accept simulator decisions in
+the executor. Audit and replay continue to show recorded examples only.
 
 For browser tests, install the [browser prerequisites](spotlight.md#browser-regression-tests)
 with the web dependencies above and run `python -m pytest tests/test_studio.py`.

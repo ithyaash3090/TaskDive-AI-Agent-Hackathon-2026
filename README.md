@@ -24,7 +24,7 @@ python -m pip install fastapi uvicorn jinja2
 python -m uvicorn web.preview:app --host 127.0.0.1 --port 8765
 ```
 
-Open [Workflows](http://127.0.0.1:8765/workflows), [Audit inspector](http://127.0.0.1:8765/audit) or [Judge replay](http://127.0.0.1:8765/sandbox). These read-only layouts use synthetic traces and need no model or desktop access.
+Open [Workflows](http://127.0.0.1:8765/workflows) and choose **Add to queue**. The [workflow console](docs/studio.md#workflow-console) simulates an invoice task and pauses before sending. Edit, approve or abort the masked message. The queue stays in the tab and performs no desktop actions. [Audit inspector](http://127.0.0.1:8765/audit) and [Judge replay](http://127.0.0.1:8765/sandbox) use recorded examples.
 
 Open [the design system](web/prototypes/design.html) in a local browser after cloning the repository. The [design guide](docs/design-system.md) maps visual roles and interaction rules to the desktop HUD and Studio.
 

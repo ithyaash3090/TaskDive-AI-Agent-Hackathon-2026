@@ -1,0 +1,87 @@
+<section class="composer" aria-labelledby="composer-title">
+  <h2 id="composer-title">Run a workflow</h2>
+  <p>Simulate an invoice task in this tab. No email or desktop actions.</p>
+  <form id="command-form" autocomplete="off">
+    {{ icon("spot") }}
+    <select id="mode" aria-label="Sample command">
+      <option value="send">Send reminder</option>
+      <option value="draft">Draft reminder</option>
+      <option value="read">Read invoice total</option>
+    </select>
+    <input id="message" aria-label="Masked message" spellcheck="false" maxlength="500"
+           aria-describedby="command-note" value="Please confirm payment for [INVOICE_ID_1]." required>
+    <button id="enqueue" class="btn primary" disabled>{{ icon("play") }}Add to queue</button>
+  </form>
+  <p id="command-note" class="caption" role="status">Sample recipient · [EMAIL_1]</p>
+  <noscript>Enable JavaScript to run a simulation. Recorded examples are available below.</noscript>
+</section>
+
+<div class="workspace live">
+  <section class="panel" aria-labelledby="queue-title">
+    <div class="section-head">
+      <h2 id="queue-title">Execution queue <span class="badge" id="count">0</span></h2>
+      <span id="queue-state" class="status">Idle</span>
+    </div>
+    <div id="empty">
+      <span class="tile">{{ icon("list") }}</span>
+      <h3>Ready for your first run</h3>
+      <p class="muted">Add a command above. Runs start in order and pause for your approval before sending.</p>
+    </div>
+    <ol id="runs" aria-label="Active and queued runs"></ol>
+    <p id="temporary" class="caption muted" hidden>Simulation only. Reloading this page resets the queue.</p>
+    <div id="history" hidden>
+      <div class="section-head">
+        <h3>Recent runs</h3>
+        <button class="btn ghost" id="clear-history">Clear history</button>
+      </div>
+      <ol id="results" aria-label="Recent runs"></ol>
+    </div>
+    <p id="announcement" class="sr-only" role="status"></p>
+  </section>
+  <section class="panel review" aria-labelledby="review-title">
+    <div class="section-head">
+      <h2 id="review-title" tabindex="-1">Workflow preview</h2>
+      <span class="caption muted" id="run-id"></span>
+    </div>
+    <div id="plan">
+      <ol aria-label="Workflow steps" id="steps">
+        <li><span class="index">1</span>Read invoice total <span class="badge" data-risk="SAFE_READ">Read only</span></li>
+        <li><span class="index">2</span>Prepare reminder <span class="badge" data-risk="REVERSIBLE_UI">Reversible</span></li>
+        <li><span class="index">3</span><span id="final-step">Review send</span>
+          <span id="final-risk" class="badge" data-risk="EXTERNAL_COMMIT">Approval required</span></li>
+      </ol>
+      <p id="draft-preview" hidden></p>
+      <p id="plan-note" class="muted"></p>
+    </div>
+    <div id="checkpoint" hidden>
+      <span class="badge" data-risk="EXTERNAL_COMMIT">Approval required</span>
+      <h3>Send reminder</h3>
+      <p class="muted"><span id="destination"></span> &nbsp;·&nbsp; To <code id="recipient"></code></p>
+      <p id="payload"></p>
+      <div id="edit-panel" hidden>
+        <label for="revision">Edit masked message</label>
+        <textarea id="revision" autocomplete="off" maxlength="500" rows="4"
+                  spellcheck="false" aria-describedby="edit-note"></textarea>
+        <p class="caption" id="edit-note" role="status"></p>
+      </div>
+      <div class="stack" id="decisions">
+        <button class="btn" id="abort">Abort</button>
+        <button class="btn" id="edit">Edit</button>
+        <button class="btn primary" id="approve">{{ icon("check") }}Approve</button>
+        <button class="btn primary" id="resubmit" hidden>Request review</button>
+      </div>
+    </div>
+  </section>
+</div>
+<template id="run-item">
+  <li>
+    <span class="tile">{{ icon("mail") }}{{ icon("sheet") }}</span>
+    <div class="summary">
+      <h3></h3>
+      <p class="muted caption"></p>
+    </div>
+    <button class="btn stop">Cancel</button>
+    <a class="btn review-link" href="#review-title" hidden>Review</a>
+    <span class="status" hidden></span>
+  </li>
+</template>
