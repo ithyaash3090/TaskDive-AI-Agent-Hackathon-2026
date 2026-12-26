@@ -18,6 +18,7 @@ from taskdive.graph.anchor_fusion import AnchorRegistry
 from taskdive.graph.hybrid_router import HybridGroundingRouter
 from taskdive.graph.prompts import build_recovery_prompt
 from taskdive.graph.roi_grid import encode_roi_with_grid
+from taskdive.graph.uia_tree import UIATreeSnapshot, WindowGeometry
 from taskdive.graph.vlm_client import LlamaServerClient
 from taskdive.schemas import (
     BlockerClass,
@@ -179,12 +180,15 @@ class BlockerClassifier:
         masked_image_png: bytes | None = None,
     ) -> tuple[BlockerClass, _RawVLMRecovery | None]:
         """Classify blocker deterministically first, escalating to VLM if unknown."""
-        if (
-            verification is not None
-            and verification.blocker is not None
-            and verification.blocker != BlockerClass.UNKNOWN
+        explicit_blocker = (
+            verification.blocker if verification is not None else None
+        )
+        if explicit_blocker not in (
+            None,
+            BlockerClass.UNKNOWN,
+            BlockerClass.SPINNER_WAIT,
         ):
-            return verification.blocker, None
+            return explicit_blocker, None
 
         expected_win = step.target.window_title if step.target else ""
         if (
@@ -221,6 +225,9 @@ class BlockerClassifier:
             return BlockerClass.FOCUS_LOSS, None
         if _LAYOUT_RE.search(signal_text):
             return BlockerClass.LAYOUT_SHIFT, None
+
+        if explicit_blocker == BlockerClass.SPINNER_WAIT:
+            return BlockerClass.SPINNER_WAIT, None
 
         if self.client is not None:
             safe_intent = self.enclave.sanitize_text(step.intent)
@@ -406,16 +413,42 @@ class RecoveryAgent:
         masked_frame: np.ndarray | None,
         window_bounds: BoundingBox | None,
         run_id: str | None,
+        uia_snapshot: UIATreeSnapshot | None = None,
     ) -> PlannedStep | None:
         if spec.action_type == "wait":
             return None
 
         target_node: UIElementNode | None = None
-        if self.router is not None and masked_frame is not None and spec.target_description:
+        if (
+            spec.action_type != "key"
+            and self.router is not None
+            and masked_frame is not None
+            and spec.target_description
+        ):
+            snap = uia_snapshot or UIATreeSnapshot(
+                window=WindowGeometry(
+                    hwnd=0,
+                    title=app_signature,
+                    class_name="",
+                    bounds=window_bounds
+                    or (
+                        failed_step.target.bounds
+                        if failed_step.target is not None
+                        else BoundingBox(
+                            x=0,
+                            y=0,
+                            width=int(masked_frame.shape[1]),
+                            height=int(masked_frame.shape[0]),
+                        )
+                    ),
+                ),
+                nodes=[],
+            )
             routed = self.router.ground(
                 query=spec.target_description,
+                snapshot=snap,
                 frame=masked_frame,
-                window_title=app_signature,
+                focus_hint=window_bounds,
                 run_id=run_id,
             )
             target_node = routed.target
@@ -466,6 +499,7 @@ class RecoveryAgent:
         blocker_hint: str = "",
         masked_frame: np.ndarray | None = None,
         window_bounds: BoundingBox | None = None,
+        uia_snapshot: UIATreeSnapshot | None = None,
         run_id: str | None = None,
         attempt: int = 1,
         max_attempts: int = 2,
@@ -538,6 +572,7 @@ class RecoveryAgent:
                 masked_frame,
                 window_bounds,
                 run_id,
+                uia_snapshot=uia_snapshot,
             )
             if (
                 spec.action_type == "reground"

@@ -28,6 +28,12 @@ from taskdive.agents.risk_summary import (
     build_approval_event,
     sanitize_step_for_hitl,
 )
+from taskdive.agents.runtime import (
+    AuditLedgerProtocol,
+    ClosedLoopRunResult,
+    ClosedLoopRuntime,
+    ClosedLoopStepRecord,
+)
 from taskdive.agents.steering import (
     InterruptReason,
     RunController,
@@ -46,7 +52,11 @@ from taskdive.agents.workflow_gate import (
 )
 
 __all__ = [
+    "AuditLedgerProtocol",
     "BlockerClassifier",
+    "ClosedLoopRunResult",
+    "ClosedLoopRuntime",
+    "ClosedLoopStepRecord",
     "CompiledPlan",
     "EpisodicRecoveryStore",
     "ExecutionOutcome",
