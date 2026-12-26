@@ -1,4 +1,4 @@
 -r requirements.txt
-pytest>=8.3.0
+-r requirements-ui-tests.txt
 ruff>=0.8.0
 pyyaml>=6.0.2

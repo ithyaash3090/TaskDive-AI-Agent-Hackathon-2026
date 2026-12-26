@@ -65,7 +65,7 @@ flowchart LR
 
 ### Pranav — UI/UX Lead & Frontend Designer
 - [x] Define the TaskDive UI/UX design system (color palette, typography, elevation tokens, HUD translucency, and risk-tier visual language). [Design guide](docs/design-system.md)
-- [ ] Create interactive wireframes and state flows for the `Ctrl+Space` Spotlight HUD, AR bounding-box overlay, and HITL Approval Pill.
+- [x] Create interactive wireframes and state flows for the `Ctrl+Space` Spotlight HUD, AR bounding-box overlay, and HITL Approval Pill. [HUD walkthrough](docs/spotlight.md)
 - [ ] Design information architecture and page layouts for the FastAPI Studio (`/workflows`, `/audit`, and `/sandbox` Judge Replay).
 
 ### Mithun — Systems & Backend Engineer

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Spotlight · TaskDive</title>
+  <link rel="stylesheet" href="../static/hud.css">
+  <script defer src="../static/hud.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">TaskDive</div>
+    <span class="badge">HUD preview</span>
+    <button id="reset" class="btn ghost">Reset demo</button>
+  </header>
+  <main>
+    <section class="hud" aria-label="Spotlight" aria-describedby="safety">
+      <div class="row">
+        <div class="brand" aria-hidden="true"></div>
+        <h1 aria-live="polite" id="title">Spotlight</h1>
+        <span id="risk" class="badge" hidden></span>
+        <kbd id="shortcut">Ctrl + Space</kbd>
+      </div>
+      <form id="composer" autocomplete="off">
+        <div class="row">
+          <input id="command" type="text" aria-label="Demo command" maxlength="90"
+            aria-describedby="hint" required spellcheck="false">
+          <button class="btn primary">Start <kbd>↵</kbd></button>
+        </div>
+        <div class="samples" aria-label="Example commands" role="group">
+          <button type="button" data-mode="read">Read invoice</button>
+          <button type="button" data-mode="draft">Draft reminder</button>
+          <button type="button" data-mode="send">Send reminder</button>
+        </div>
+        <p id="hint" role="alert" hidden>Choose one of the three sample commands to continue.</p>
+      </form>
+      <ol id="steps" hidden>
+        <li>Read invoice</li>
+        <li>Draft reminder</li>
+        <li>Review send</li>
+      </ol>
+      <p id="summary" hidden></p>
+      <form id="editor" autocomplete="off" hidden>
+        <label for="payload">Reminder text · Use sample data only</label>
+        <textarea id="payload" rows="3" maxlength="180" required spellcheck="false"></textarea>
+        <p id="validation" role="alert" hidden>Enter a message and keep the [INVOICE_ID_1] token.</p>
+        <div class="actions">
+          <button class="btn" id="discard" type="button">Discard edits</button>
+          <button class="btn primary">Save for review</button>
+        </div>
+      </form>
+      <div class="actions" id="actions" hidden>
+        <button class="btn ghost" id="abort">Abort <kbd>Esc</kbd></button>
+        <button class="btn" id="edit" hidden>Edit <kbd>E</kbd></button>
+        <button class="btn primary" id="next"></button>
+      </div>
+    </section>
+
+    <section class="mail panel" aria-label="Simulated mail window">
+      <div class="window row">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/>
+        </svg>
+        <h2>New message</h2>
+        <span class="muted caption">Mail · Sample window</span>
+      </div>
+      <div class="letter">
+        <dl>
+          <dt>To</dt><dd><code>[EMAIL_1]</code></dd>
+          <dt>Subject</dt><dd>Payment reminder for <code>[INVOICE_ID_1]</code></dd>
+        </dl>
+        <div id="message" class="target" data-label="UIA · Body · 99%"></div>
+        <div class="row target" id="attachment" data-label="Vision · Amount · 96%">
+          <span class="file">PDF</span>
+          <div><strong>Invoice statement</strong><br><span class="muted caption">[INVOICE_ID_1] · 1 page</span></div>
+          <strong class="total">$1,240.00</strong>
+        </div>
+        <div class="row bottom">
+          <span class="target" id="send" data-label="UIA · Send · 99%">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M3 3 22 12 3 21l3-9zM6 12h16"/>
+            </svg>
+            Send
+          </span>
+          <span id="draft-status" class="muted caption">Empty draft</span>
+        </div>
+      </div>
+    </section>
+    <p id="safety">Simulation only · No desktop access or email delivery</p>
+  </main>
+</body>
+</html>
