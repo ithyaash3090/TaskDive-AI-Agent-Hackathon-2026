@@ -74,8 +74,8 @@ flowchart LR
 - [x] Write Phase 1 unit tests for PII detection, reversible token vault round-trips, and capture cropping integrity.
 
 ### Prithiv — UI Designer
-- [ ] Create CSS/QSS design token variables, risk-tier badge styles, and icon/status asset pack aligned with the design system.
-- [ ] Build base Jinja2 HTML templates, navigation shell, and static asset scaffolding under `web/`.
+- [x] Create CSS/QSS design token variables, risk-tier badge styles, and icon/status asset pack aligned with the design system.
+- [x] Build base Jinja2 HTML templates, navigation shell, and static asset scaffolding under `web/`.
 
 **Phase 1 Exit Gate:** All Phase 1 PRs pass the 3 PR CI checks and clear `Merge-to-Main Integration & Build` on `main`.
 
