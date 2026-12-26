@@ -14,16 +14,20 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from taskdive.agents.app_controls import ControlRequest, control_action
+from taskdive.agents.app_controls import (
+    ControlRequest, _check_root, bind_controls, control_action, control_sequence,
+)
 from taskdive.agents.app_launcher import (
     AppLaunchError,
     DesktopAppResolver,
     close_desktop_app,
     execute_launch_resolution,
 )
-from taskdive.agents.desktop_plan import APPS, MENUS, Action, DesktopError
-from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend
+from taskdive.agents.desktop_plan import MENUS, Action, DesktopError
+from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend, _focus_win32_window
+from taskdive.agents.in_app import ControlSequence
 from taskdive.agents.media_controls import MediaPlayer, MediaRequest
+from taskdive.agents.paint import Drawing, draw
 from taskdive.agents.whatsapp import WhatsAppMessage, WhatsAppSender
 from taskdive.agents.whatsapp_actions import WhatsAppAction, WhatsAppController
 from taskdive.enclave import PIIEnclave, ScreenCapturer
@@ -210,6 +214,38 @@ class GuardedInput(PyAutoGUIBackend):
         super().scroll(clicks, x, y)
 
 
+class AppInput(GuardedInput):
+    """Constrain a vision continuation to the selected app or site."""
+
+    def __init__(self, desktop, app):
+        self.desktop = desktop
+        self.root, self.origin = bind_controls(desktop, ControlRequest(app, "inspect"))
+        super().__init__(lambda: _check_root(desktop, self.root, self.origin))
+        self.verify_point = self._inside
+
+    def focus_window(self, hwnd=None, window_title=""):
+        self.check()
+        return True
+
+    def _inside(self, x, y):
+        self.check()
+        auto = self.desktop.auto
+        node = auto.ControlFromPoint(x, y)
+        for _ in range(40):
+            if not node:
+                break
+            if auto.ControlsAreSame(node, self.root):
+                return
+            if self.origin and node.ControlTypeName == "DocumentControl":
+                break
+            node = node.GetParentControl()
+        raise DesktopError("The target is outside the requested application.")
+
+    def scroll(self, clicks, x=None, y=None):
+        self._inside(x, y)
+        super().scroll(clicks, x, y)
+
+
 class WindowsDesktop:
     def __init__(self, auto, cancel: threading.Event, enclave: PIIEnclave):
         self.auto = auto
@@ -268,6 +304,9 @@ class WindowsDesktop:
             raise DesktopError("The target window disappeared.")
         return self.capture.capture_region(geometry.bounds).image_bgr
 
+    def wait_for_change(self, before, message):
+        self.wait(lambda: changed(before, self.frame()), message)
+
     def dispatch(self, action: str, target: UIElementNode, payload=None):
         self.check()
         step = PlannedStep(
@@ -318,10 +357,8 @@ class WindowsDesktop:
             ):
                 raise DesktopError("The target moved or is covered.")
             top = found.GetTopLevelControl()
-            if not top or (self.hwnd and top.NativeWindowHandle != self.hwnd):
+            if not top or not self.hwnd or top.NativeWindowHandle != self.hwnd:
                 raise DesktopError("Another window covers the target.")
-            if not self.hwnd and top.ClassName != "Shell_TrayWnd":
-                raise DesktopError("Couldn’t verify the taskbar icon.")
 
         verify_point(x, y)
         point = target.model_copy(
@@ -333,25 +370,6 @@ class WindowsDesktop:
         finally:
             self.input.verify_point = None
 
-    def taskbar_button(self, app):
-        if app not in APPS:
-            return None
-        shell = ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None)
-        if not shell:
-            return None
-        snapshot = self.tree.build_snapshot(shell)
-        for node in snapshot.nodes:
-            label = re.split(r" - |,", node.name.lower(), maxsplit=1)[0].strip()
-            if node.control_type != "ButtonControl" or label not in APPS[app]:
-                continue
-            if not node.properties.get("is_enabled", True):
-                continue
-            if node.bounds.width > 300 or node.bounds.height > 150:
-                continue
-            if visible_shape(self.capture.capture_region(node.bounds).image_bgr):
-                return node
-        return None
-
     def open_app(self, app, *, switch=False):
         self.hwnd = 0
         self.check()
@@ -360,13 +378,17 @@ class WindowsDesktop:
         current = self.auto.GetForegroundControl()
         if self.identify(current) == app:
             self.hwnd = current.NativeWindowHandle
+            if self.auto.IsIconic(self.hwnd):
+                self.auto.ShowWindow(self.hwnd, 9)
         else:
-            button = self.taskbar_button(app)
+            existing = self._existing_windows(app)
             self.check()
-            if switch:
-                self.focus_existing(app, button)
-            elif button:
-                self.click(button)
+            if len(existing) == 1:
+                _focus_win32_window(hwnd=existing[0])
+            elif existing:
+                raise DesktopError("Several windows match. Focus the intended window first.")
+            elif switch:
+                raise DesktopError(f"Open {app.title()} first.")
             else:
                 path = installed_program(app)
                 self.check()
@@ -374,7 +396,9 @@ class WindowsDesktop:
 
             def activated():
                 window = self.auto.GetForegroundControl()
-                if self.identify(window) == app:
+                if self.identify(window) == app and (
+                    not existing or window.NativeWindowHandle == existing[0]
+                ):
                     return window.NativeWindowHandle
                 return None
 
@@ -423,8 +447,9 @@ class WindowsDesktop:
             return f"{resolution.display_name} opened in {resolution.browser_name}"
         return f"{resolution.display_name} is open"
 
-    def focus_existing(self, app, button):
+    def _existing_windows(self, app):
         names = PROGRAMS[app]
+        matches = []
         pids = {
             p.pid for p in self.auto.GetProcesses(False) if p.exeName.lower() in names
         }
@@ -434,17 +459,9 @@ class WindowsDesktop:
             )
             if candidate and self.identify(control) == app:
                 hwnd = control.NativeWindowHandle
-                self.check()
-                if self.auto.GetForegroundWindow() == hwnd:
-                    return
-                if button:
-                    self.click(button)
-                    return
-                if self.auto.IsIconic(hwnd):
-                    self.auto.ShowWindow(hwnd, 9)
-                self.auto.SetForegroundWindow(hwnd)
-                return
-        raise DesktopError(f"Open {app.title()} first.")
+                if hwnd:
+                    matches.append(hwnd)
+        return matches
 
     def notepad_editor(self):
         self.check()
@@ -623,7 +640,11 @@ class WindowsDesktop:
             )
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
-    def perform(self, step: Action | WhatsAppMessage | WhatsAppAction | ControlRequest | MediaRequest):
+    def perform(self, step: Action | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing):
+        if isinstance(step, Drawing):
+            return draw(self, step)
+        if isinstance(step, ControlSequence):
+            return control_sequence(self, step.controls)
         if isinstance(step, MediaRequest):
             return MediaPlayer(self).perform(step)
         if isinstance(step, WhatsAppMessage):

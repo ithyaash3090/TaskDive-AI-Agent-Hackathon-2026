@@ -101,13 +101,29 @@ retrying. App and operating system permissions remain in effect.
 
 | Example | Behavior |
 | --- | --- |
+| `Paint app draw a circle` | Chooses Paint's Oval tool, draws on clear white space and checks the outline. |
+| `Open YouTube website and search for jazz piano` | Checks the search URL for the requested site and query. |
+| `Open Calculator and click Open Navigation then click Close Navigation` | Uses the current state of the same window for both actions. |
 | `In this app, click Settings` | Uses the foreground window captured before opening TaskDive. |
 | `In Paint, select Brushes` | Looks for a unique, enabled control with that label. |
 | `Turn on Shuffle in Music` | Checks the current state before toggling. |
 | `In this app, fill Title with "Trip notes"` | Fills an empty non-password field. |
-| `Search for summer in Photos` | Uses the search field and a dedicated Search button if present. |
+| `Search for summer in Photos` | Uses a dedicated search button or presses Enter in the verified search field. |
 | `Open Spotify and play Yellow by Coldplay` | Searches the desktop client or the web player. Specify Spotify Web to force a browser. Quote a title that includes “by”. |
 | `Pause on Spotify`, `Next song on Spotify` | Uses the player's visible controls. |
+
+Chain up to eight named controls in one window with “then”. TaskDive looks up
+each control again as the interface changes. It checks for a visible change,
+selection or setting change after activation. These checks cannot guarantee
+that a remote service completed a request. In Hybrid mode, an unfamiliar
+follow-up can use local vision after the app opens. This path allows pointer
+actions and scrolling inside the requested window or page.
+
+For Paint, show the Shapes toolbar and leave a blank white area visible.
+Supported shapes are circles, ovals, rectangles, squares, triangles and lines.
+TaskDive uses the current Paint colors and leaves the result unsaved.
+Google, Bing, DuckDuckGo, GitHub and YouTube have direct web search support.
+Use the website name, such as “GitHub website”, to prefer a browser.
 
 Use the actual label in the application. Apps with custom graphics, inaccessible
 controls, or different language settings may expose no matching control. If an

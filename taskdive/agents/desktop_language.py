@@ -276,7 +276,9 @@ def normalize_request(safe: str, token: str | None, apps, menus, native_apps) ->
     # named native application's editor or apply follow-up actions to it.
     for phrase in phrases:
         for key in apps.keys() - native_apps.keys():
-            if re.search(rf"\b{re.escape(apps[key][0])}\b", phrase, re.I) and (
+            if phrase.lower().split(" and ", 1)[0] in {
+                prefix + apps[key][0] for prefix in ("open ", "switch to ", "close ")
+            } and (
                 len(phrases) != 1 or not phrase.lower().startswith("open ")
             ):
                 raise DesktopError(

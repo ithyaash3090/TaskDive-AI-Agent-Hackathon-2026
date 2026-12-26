@@ -7,18 +7,14 @@ import threading
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 
 from taskdive import AgentState, EventTopic, ExecutionEvent
-from taskdive.agents.app_controls import parse_control
 from taskdive.agents.desktop_language import RejectedCommand
 from taskdive.agents.desktop_plan import (
     NLP_CONFIG,
     DesktopError,
-    compile_command,
     start_language_server,
 )
-from taskdive.agents.whatsapp import parse_whatsapp
-from taskdive.agents.media_controls import parse_media
-from taskdive.agents.whatsapp_actions import parse_whatsapp_action
-from taskdive.agents.windows_desktop import WindowsDesktop
+from taskdive.agents.in_app import InAppTask, desktop_steps
+from taskdive.agents.windows_desktop import AppInput, WindowsDesktop
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import (
     LlamaServerClient,
@@ -116,15 +112,9 @@ class DesktopRunner(QObject):
             self._publish(run_id, AgentState.GROUNDING, "Interpreting request…")
             # Only the operator's literal request can authorize this action. It is
             # deliberately absent from the model's Action schema and tool list.
-            direct = (
-                parse_whatsapp(command)
-                or parse_whatsapp_action(command)
-                or parse_media(command)
-                or parse_control(
-                    command, foreground=getattr(self.window, "last_external_hwnd", None)
-                )
+            steps = desktop_steps(
+                command, enclave, foreground=getattr(self.window, "last_external_hwnd", None)
             )
-            steps = [direct] if direct else compile_command(command, None, enclave).steps
             if stop.is_set():
                 return
             with self.input_lock, auto.UIAutomationInitializerInThread():
@@ -138,6 +128,17 @@ class DesktopRunner(QObject):
                 desktop = WindowsDesktop(auto, stop, enclave)
                 for index, step in enumerate(steps, 1):
                     if stop.is_set():
+                        return
+                    if isinstance(step, InAppTask):
+                        if self.vision_fallback is None:
+                            raise DesktopError("Try naming a visible control or use Hybrid mode.")
+                        self._publish(run_id, AgentState.GROUNDING, "Finding the requested window…")
+                        app_input = AppInput(desktop, step.app)
+                        app_input.check()
+                        self._publish(run_id, AgentState.GROUNDING, "Checking controls inside the app…")
+                        self.vision_fallback.run_sync(
+                            run_id, step.task, target_hwnd=desktop.hwnd, app_input=app_input
+                        )
                         return
                     self._publish(
                         run_id,
@@ -166,7 +167,7 @@ class DesktopRunner(QObject):
             if isinstance(exc, DesktopError):
                 message = str(exc)
             elif isinstance(exc, (VLMTimeoutError, VLMUnavailableError)):
-                message = "Qwen 3B did not respond on port 8081. Run the TaskDive setup check."
+                message = "The local model did not respond. Run the TaskDive setup check."
             else:
                 message = (
                     "Qwen could not plan this request. Try one action and name the app."

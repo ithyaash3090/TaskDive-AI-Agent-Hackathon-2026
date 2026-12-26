@@ -336,7 +336,7 @@ def test_switch_cannot_launch_when_no_window_exists():
     auto.GetRootControl.return_value.GetChildren.return_value = []
     desktop.click = Mock()
     with pytest.raises(DesktopError, match="first"):
-        desktop.focus_existing("notepad", Mock())
+        desktop.open_app("notepad", switch=True)
     desktop.click.assert_not_called()
 
 

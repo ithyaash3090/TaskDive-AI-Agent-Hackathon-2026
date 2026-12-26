@@ -272,11 +272,10 @@ def _confirm_steps(plan: Plan, safe: str, token: str | None) -> None:
     ):
         requested.add("click")
     all_apps = _available_apps_map()
-    named = {
-        app
-        for app, names in all_apps.items()
-        if any(re.search(rf"\b{re.escape(name)}\b", safe, re.I) for name in names)
-    }
+    # Match the longest name once (Google Chrome and Google are separate targets).
+    aliases = {name: app for app, names in all_apps.items() for name in names}
+    pattern = r"\b(?:" + "|".join(map(re.escape, sorted(aliases, key=len, reverse=True))) + r")\b"
+    named = {aliases[name] for name in re.findall(pattern, safe.lower())}
     launch = re.search(
         r"\b(?:open|launch|start|run|bring up|fire up|show)\b", safe, re.I
     )

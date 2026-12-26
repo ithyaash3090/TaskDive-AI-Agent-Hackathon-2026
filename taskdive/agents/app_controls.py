@@ -6,7 +6,7 @@ import re
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from taskdive.agents.control_memory import ControlMemory
 
@@ -188,7 +188,7 @@ def _origin(url):
     return parsed.netloc.casefold() if parsed.scheme == "https" else None
 
 
-def _bind_web(desktop, plan, *, new_page=False):
+def _bind_web(desktop, plan, *, new_page=False, matches=None):
     origin = _origin(plan.url)
     if not origin:
         raise DesktopError("Invalid catalog site.")
@@ -205,7 +205,7 @@ def _bind_web(desktop, plan, *, new_page=False):
         ):
             return None
         document = _document(window, origin)
-        if document:
+        if document and (matches is None or matches(document.GetValuePattern().Value)):
             desktop.hwnd = window.NativeWindowHandle
             return document
         return None
@@ -217,11 +217,38 @@ def _bind_web(desktop, plan, *, new_page=False):
     desktop.check()
     execute_launch_resolution(plan)
     return desktop.wait(
-        active, "Couldn’t verify the app’s website in the foreground.", 15
+        active, "Couldn’t verify the requested page. Check the browser.", 15
     )
 
 
-def _bind(desktop, app, *, plan=None):
+_SEARCH_ROUTES = {
+    "www.youtube.com": ("/results", "search_query"),
+    "www.google.com": ("/search", "q"),
+    "www.bing.com": ("/search", "q"),
+    "duckduckgo.com": ("/", "q"),
+    "github.com": ("/search", "q"),
+}
+
+
+def _search_page(desktop, plan, query):
+    host = _origin(plan.url)
+    path, parameter = _SEARCH_ROUTES[host]
+    url = f"https://{host}{path}?" + urlencode({parameter: query})
+
+    def matches(current):
+        parsed = urlsplit(current)
+        return (
+            _origin(current) == host
+            and parsed.path == path
+            and parse_qs(parsed.query).get(parameter) == [query]
+        )
+
+    return _bind_web(
+        desktop, plan.model_copy(update={"args": [url]}), new_page=True, matches=matches
+    )
+
+
+def _bind(desktop, app, *, plan=None, search=None):
     desktop.check()
     current = desktop.auto.GetForegroundControl()
     if _window_matches(desktop, current, app):
@@ -239,6 +266,8 @@ def _bind(desktop, app, *, plan=None):
     # The general app launcher can suggest approximate matches. Never operate
     # a control in a fuzzy match or an unrelated browser tab.
     if plan.kind == "browser_url":
+        if search and _origin(plan.url) in _SEARCH_ROUTES:
+            return _search_page(desktop, plan, search)
         return _bind_web(desktop, plan)
     if _ident(plan.display_name) != _ident(app.removesuffix(".exe")):
         raise DesktopError("Use the exact installed desktop app name.")
@@ -302,6 +331,7 @@ def _matches(control, request):
             "search box",
             "search field",
             "search " + _name(request.app),
+            "search in " + _name(request.app),
         }
     if name == _name(request.label):
         return True
@@ -333,20 +363,56 @@ def _memory(desktop, origin):
     return ControlMemory(name)
 
 
-def control_action(desktop, request):
+def bind_controls(desktop, request):
     if request.hwnd:
         desktop.hwnd = request.hwnd
         desktop.check()
         root = desktop.auto.ControlFromHandle(request.hwnd)
     else:
-        root = _bind(desktop, request.app)
+        root = _bind(
+            desktop, request.app,
+            search=request.value if request.operation == "search" else None,
+        )
     origin = (
         _origin(root.GetValuePattern().Value)
         if root.ControlTypeName == "DocumentControl"
         else None
     )
+    return root, origin
+
+
+def control_action(desktop, request):
+    return control_sequence(desktop, (request,))
+
+
+def control_sequence(desktop, requests):
+    """Bind once, re-read the UI after each action and never relaunch between steps."""
+    first = requests[0]
+    root, origin = bind_controls(desktop, first)
+    for index, request in enumerate(requests):
+        if (request.app, request.hwnd) != (first.app, first.hwnd):
+            raise DesktopError("Keep the actions in one application.")
+        desktop.check()
+        if index and origin:
+            window = desktop.auto.ControlFromHandle(desktop.hwnd)
+            root = desktop.wait(
+                lambda: _document(window, origin), "The website changed. Stopped."
+            )
+        if not index and request.operation == "search" and origin in _SEARCH_ROUTES and not request.hwnd:
+            _check_root(desktop, root, origin)
+            result = "Opened the requested search page"
+        else:
+            result = _perform_control(desktop, request, root, origin)
+    return result
+
+
+def _perform_control(desktop, request, root, origin):
+    def locate():
+        _check_root(desktop, root, origin)
+        return _find(desktop, root, request)
+
     control = desktop.wait(
-        lambda: _find(desktop, root, request),
+        locate,
         "No unique matching control is visible.",
         3,
     )
@@ -375,17 +441,26 @@ def control_action(desktop, request):
             lambda: value.Value == request.value, "Check the field before retrying."
         )
         if op == "search":
-            # Some apps filter immediately. Only invoke a dedicated search button.
+            check()
             button = _find(
                 desktop, root, ControlRequest(request.app, "click", "Search")
             )
+            before = desktop.frame()
             if button and button.ControlTypeName == "ButtonControl":
                 pattern = button.GetPattern(auto.PatternId.InvokePattern)
-                if pattern and value.Value == request.value:
-                    check()
-                    pattern.Invoke()
-                    return "Search requested"
-            return "Search field filled"
+                if not pattern or value.Value != request.value:
+                    raise DesktopError("Couldn’t confirm the search button.")
+                check()
+                if pattern.Invoke() is False:
+                    raise DesktopError("The search button did not respond.")
+            else:
+                control.SetFocus()
+                check()
+                if not control.HasKeyboardFocus or value.Value != request.value:
+                    raise DesktopError("Search field lost focus.")
+                auto.SendKeys("{Enter}", waitTime=0.05)
+            desktop.wait_for_change(before, "Search submitted but results unconfirmed.")
+            return "Search submitted"
         return "Text entered"
     if op in _DIRECTIONS or op == "toggle":
         toggle = control.GetPattern(auto.PatternId.TogglePattern)
@@ -408,6 +483,10 @@ def control_action(desktop, request):
                 expand.Collapse()
             else:
                 expand.Expand()
+            expected = 0 if op == "collapse" else 1
+            desktop.wait(
+                lambda: expand.ExpandCollapseState == expected, "Menu state unconfirmed."
+            )
             return "Control collapsed" if op == "collapse" else "Control expanded"
         if op != "open the":
             raise DesktopError("That control can’t expand or collapse.")
@@ -422,9 +501,17 @@ def control_action(desktop, request):
         pattern_id, action, result = methods[method]
         pattern = control.GetPattern(pattern_id)
         if pattern:
+            before = desktop.frame() if method == "invoke" else None
+            previous = pattern.ToggleState if method == "toggle" else None
             check()
             if getattr(pattern, action)() is False:
                 raise DesktopError("Control action failed. Check the application.")
+            if method == "invoke":
+                desktop.wait_for_change(before, "Control invoked but no visible result.")
+            elif method == "select":
+                desktop.wait(lambda: pattern.IsSelected, "Selection unconfirmed.")
+            else:
+                desktop.wait(lambda: pattern.ToggleState != previous, "Switch unchanged.")
             memory.remember(key, method)
             return result
     raise DesktopError("This control does not expose an accessible action.")

@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 from rapidfuzz import fuzz
@@ -69,6 +70,17 @@ def _load_catalog() -> dict[str, Any]:
 def _normalize_label(text: str) -> str:
     cleaned = re.sub(r"[^a-z0-9]+", " ", text.lower())
     return " ".join(cleaned.split())
+
+
+@lru_cache(maxsize=1)
+def catalog_hosts() -> dict[str, str]:
+    """Map bare HTTPS hostnames back to the first matching catalog entry."""
+    hosts = {}
+    for name, entry in _load_catalog()["web_fallbacks"].items():
+        url = urlsplit(entry["url"])
+        if url.scheme == "https" and url.hostname:
+            hosts.setdefault(url.hostname.removeprefix("www."), name)
+    return hosts
 
 
 def is_safe_app_launch_target(app_name: str | None) -> bool:
@@ -399,13 +411,20 @@ class DesktopAppResolver:
                 target_part = in_match.group("app").strip()
                 preferred_browser = maybe_browser
 
-        norm_target = _normalize_label(target_part)
         web_fallbacks: dict[str, dict[str, Any]] = self._catalog.get("web_fallbacks", {})
+        # A site name or catalog hostname explicitly asks for the browser,
+        # even on machines with a similarly named desktop app installed.
+        site = re.sub(r" (?:website|site)$", "", target_part, flags=re.I)
+        norm_target = _normalize_label(site)
+        explicit_site = site != target_part
+        if site.casefold() in catalog_hosts():
+            norm_target = catalog_hosts()[site.casefold()]
+            explicit_site = True
         fallback = web_fallbacks.get(norm_target)
 
         if fallback is not None:
             native_names = list(fallback.get("native_names", []))
-            if not preferred_browser and not fallback.get("prefer_browser", False):
+            if not explicit_site and not preferred_browser and not fallback.get("prefer_browser", False):
                 native = self._find_native_app(target_part, extra_names=native_names)
                 if native is not None:
                     return native
