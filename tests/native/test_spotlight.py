@@ -4,9 +4,16 @@ import pytest
 from PyQt5.QtCore import Qt
 from PyQt5.QtTest import QTest
 
-from taskdive import AgentState, EventTopic, ExecutionEvent, PlannedStep
+from taskdive import (
+    AgentState,
+    EventTopic,
+    ExecutionEvent,
+    InMemoryEventBus,
+    PlannedStep,
+)
 from taskdive.hud.demo import DemoRun
-from taskdive.hud.spotlight import STATES
+from taskdive.hud.session import HudSession
+from taskdive.hud.spotlight import STATES, Spotlight
 
 
 def enter(hud, text="Inspect [INVOICE_ID_1]"):
@@ -176,3 +183,26 @@ def test_subscriber_failure_does_not_escape_qt(hud):
     enter(hud)
     assert hud.status.text() == "Failed"
     assert hud.command.isEnabled()
+
+
+def test_live_spotlight_stays_capturable_without_display_affinity(qt, monkeypatch):
+    if hasattr(ctypes_mod := __import__("ctypes"), "windll"):
+        calls = []
+        monkeypatch.setattr(
+            ctypes_mod.windll.user32,
+            "SetWindowDisplayAffinity",
+            lambda *args: calls.append(args) or 1,
+            raising=False,
+        )
+    else:
+        calls = []
+
+    live_hud = Spotlight(HudSession(InMemoryEventBus()), demo=False, live=True)
+    try:
+        assert bool(live_hud.windowFlags() & Qt.NoDropShadowWindowHint)
+        assert live_hud.graphicsEffect() is None
+        assert calls == []
+    finally:
+        live_hud.close()
+        live_hud.deleteLater()
+        qt.processEvents()
