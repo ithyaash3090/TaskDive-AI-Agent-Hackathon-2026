@@ -74,6 +74,7 @@ steps. Windows permissions, account sign-in and app restrictions still apply.
 | `In the background, select Library in Music` | Uses an accessible selection in one open app without moving the pointer. |
 | `In this app, change the theme to dark` | Hybrid mode looks for navigation controls and checks the selected theme. |
 | `Check WhatsApp status` | Opens the Status tab. |
+| `Open Gmail and send hi to alex@example.com` | Sends the literal message once from the default signed-in Gmail account. Enter authorizes the send. |
 | `Archive my chat with Alex M on WhatsApp` | Matches a contact and looks up the chat menu. |
 
 See [desktop control examples and limits](docs/native-hud.md#cross-app-commands).
