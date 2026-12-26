@@ -11,6 +11,9 @@ from taskdive import (
     InMemoryEventBus,
     PlannedStep,
 )
+from taskdive.schemas import ApprovalDecision
+
+from .approval import Review, edit_error
 
 FINISHED = {AgentState.FAILED, AgentState.INTERRUPTED, AgentState.COMPLETED}
 TOPIC_STATES = {
@@ -40,6 +43,9 @@ class HudSession(QObject):
         self.state = AgentState.IDLE
         self.steps: list[str] = []
         self.current = -1
+        self.pending: Review | None = None
+        self.awaiting_revision = False
+        self._reviewed: set[str] = set()
         self._incoming.connect(self._receive, Qt.QueuedConnection)
         self._unsubscribe = bus.subscribe("*", self._incoming.emit)
 
@@ -51,6 +57,8 @@ class HudSession(QObject):
         if self.active or not command.strip():
             return
         self.run_id = uuid4().hex
+        self._reviewed.clear()
+        self.awaiting_revision = False
         self.state = AgentState.CAPTURING
         self.steps = []
         self.current = -1
@@ -73,7 +81,11 @@ class HudSession(QObject):
 
     def interrupt(self):
         if self.active:
+            if self.pending:
+                self.resolve(self.pending.request_id, abort=True)
+                return
             self.state = AgentState.INTERRUPTED
+            self.awaiting_revision = False
             self.changed.emit()
             self._publish(EventTopic.AGENT_STATE_CHANGED, {"state": self.state.value})
 
@@ -81,11 +93,93 @@ class HudSession(QObject):
         self.interrupt()
         self._unsubscribe()
 
+    def resolve(self, request_id: str, *, abort=False, edited=None):
+        review = self.pending
+        if not review or review.request_id != request_id or not self.active:
+            return
+        if edited is not None and (abort or edit_error(review.payload, edited)):
+            return
+        self.pending = None
+        self.awaiting_revision = edited is not None
+        if abort:
+            self.state = AgentState.INTERRUPTED
+        elif not self.awaiting_revision:
+            self.state = AgentState.EXECUTING
+        decision = ApprovalDecision(
+            step_id=review.step.step_id,
+            approved=not abort and not self.awaiting_revision,
+            edited_payload=edited,
+            requires_reapproval=self.awaiting_revision,
+            reason="operator_abort" if abort else None,
+        )
+        self.changed.emit()
+        self._publish(
+            EventTopic.APPROVAL_DECIDED,
+            {
+                "request_id": request_id,
+                "target_id": review.step.target.element_id,
+                **decision.model_dump(),
+            },
+        )
+        if abort:
+            self._publish(EventTopic.AGENT_STATE_CHANGED, {"state": self.state.value})
+
+    def _request_review(self, event):
+        try:
+            review = Review.read(event)
+            if review.request_id in self._reviewed:
+                if (
+                    self.pending
+                    and review.request_id == self.pending.request_id
+                    and review != self.pending
+                ):
+                    raise ValueError("Request changed under the same ID")
+                return
+            if self.steps and review.step.step_id not in self.steps:
+                raise ValueError("Step is outside this plan")
+        except (ValueError, TypeError):
+            self.pending = None
+            self.awaiting_revision = False
+            self.state = AgentState.FAILED
+            self.changed.emit()
+            return
+        self._reviewed.add(review.request_id)
+        self.pending = review
+        self.awaiting_revision = False
+        self.state = AgentState.AWAITING_APPROVAL
+        if self.steps:
+            self.current = self.steps.index(review.step.step_id)
+        self.changed.emit()
+        self.runEvent.emit(event)
+
     @pyqtSlot(object)
     def _receive(self, event: ExecutionEvent):
         if event.run_id != self.run_id or not self.active:
             return
         data = event.payload
+        if event.topic == EventTopic.APPROVAL_REQUESTED:
+            self._request_review(event)
+            return
+        if self.pending or self.awaiting_revision:
+            if event.topic in {
+                EventTopic.PLAN_COMPILED,
+                EventTopic.EGRESS_ALERT,
+                EventTopic.TARGET_GROUNDED,
+            }:
+                self.pending = None
+                self.awaiting_revision = False
+                self.state = AgentState.FAILED
+                self.changed.emit()
+            elif event.topic == EventTopic.AGENT_STATE_CHANGED and data.get(
+                "state"
+            ) in (AgentState.INTERRUPTED, AgentState.FAILED):
+                self.pending = None
+                self.awaiting_revision = False
+                self.state = AgentState(data["state"])
+                self.changed.emit()
+            elif event.topic == EventTopic.APPROVAL_DECIDED:
+                self.runEvent.emit(event)
+            return
         if event.topic == EventTopic.AGENT_STATE_CHANGED:
             try:
                 state = AgentState(data.get("state"))

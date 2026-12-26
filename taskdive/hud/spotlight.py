@@ -19,6 +19,7 @@ from taskdive import AgentState
 from .frames import FramePreview
 from .hotkey import SpotlightHotkey
 from .overlay import TargetOverlay
+from .pill import ApprovalPill
 from .session import HudSession
 from .styles import QSS_TOKENS, render_qss
 
@@ -104,7 +105,8 @@ class Spotlight(QWidget):
         self.layout_card.setSpacing(14)
         header = QHBoxLayout()
         header.addWidget(Mark())
-        header.addWidget(QLabel("Spotlight", objectName="title"))
+        self.title = QLabel("Spotlight", objectName="title")
+        header.addWidget(self.title)
         header.addWidget(
             QLabel("Simulation" if demo else "TaskDive", objectName="mode")
         )
@@ -132,6 +134,8 @@ class Spotlight(QWidget):
         self.action.clicked.connect(self._action)
         row.addWidget(self.action)
         self.layout_card.addLayout(row)
+        self.pill = ApprovalPill(self)
+        self.layout_card.addWidget(self.pill)
         self.footer = QHBoxLayout()
         self.trail = QLabel(objectName="trail")
         self.hint = QLabel("Esc to clear", objectName="hint")
@@ -160,7 +164,10 @@ class Spotlight(QWidget):
         self.show()
         self.raise_()
         self.activateWindow()
-        (self.action if self.session.active else self.command).setFocus()
+        if self.session.pending:
+            self.pill.setFocus()
+        else:
+            (self.action if self.session.active else self.command).setFocus()
 
     def enable_hotkey(self):
         if QApplication.platformName() == "windows" and self.hotkey.register(self):
@@ -214,6 +221,18 @@ class Spotlight(QWidget):
     def refresh(self):
         active = self.session.active
         label, tone = STATES[self.session.state]
+        reviewing = self.session.pending is not None
+        if self.session.awaiting_revision:
+            label = "Waiting for revised action"
+        elif reviewing:
+            label = "◆  Approval required"
+        self.title.setText("Review action" if reviewing else "Spotlight")
+        if reviewing:
+            self.compare.setChecked(False)
+            self.overlay.clear()
+        for widget in (self.command, self.action, self.compare, self.hint):
+            widget.setVisible(not reviewing)
+        self.pill.sync()
         self.status.setText(label)
         self.status.setProperty("tone", tone)
         self.status.style().unpolish(self.status)
@@ -238,12 +257,23 @@ class Spotlight(QWidget):
                 else "Enter to start"
             )
         )
-        if active and was_editable:
+        if reviewing:
+            self.trail.setText(self.session.breadcrumbs() or "External action")
+            if not self.isVisible():
+                self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+                self.show()
+                self.setAttribute(Qt.WA_ShowWithoutActivating, False)
+        elif active and was_editable:
             self.action.setFocus()
         elif not active:
             self.command.setFocus()
+        self.layout_card.activate()
+        self.layout().activate()
+        self.adjustSize()
 
     def keyPressEvent(self, event):
+        if self.session.pending and self.pill.handle_key(event):
+            return
         if event.key() == Qt.Key_Escape:
             if self.session.active:
                 self.session.interrupt()

@@ -118,7 +118,7 @@ flowchart LR
 - [ ] Validate multi-step Planner + Policy Guard transitions across representative form-fill, ERP entry, and outbound commit scenarios.
 
 ### Pranav — UI/UX Lead & Frontend Designer
-- [ ] Design and implement the top-of-screen HITL Approval Pill HUD (`Enter` to approve, `Esc` to abort, `E` to edit payload inline).
+- [x] Design and implement the top-of-screen HITL Approval Pill HUD (`Enter` to approve, `Esc` to abort, `E` to edit payload inline). [Approval Pill](docs/native-hud.md#approval-pill)
 - [ ] Build the inline payload editing drawer inside the Approval Pill and link AR highlight focus directly to the queued `EXTERNAL_COMMIT` target.
 - [ ] Design and build the Workflow Studio (`/workflows`) frontend view showing command composer, live execution queue, and HITL checkpoint cards.
 
