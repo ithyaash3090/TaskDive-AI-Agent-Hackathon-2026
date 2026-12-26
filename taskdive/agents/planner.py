@@ -27,6 +27,7 @@ from taskdive.schemas import (
     BoundingBox,
     EventTopic,
     ExecutionEvent,
+    GroundSource,
     PlannedStep,
     RiskTier,
     UIElementNode,
@@ -39,6 +40,22 @@ _COMMIT_KEYWORDS = re.compile(
 _READ_KEYWORDS = re.compile(
     r"\b(?:read|inspect|extract|scroll|locate|verify|hover|check|scan|view)\b",
     re.IGNORECASE,
+)
+SAFE_LAUNCH_APPS = frozenset(
+    {
+        "notepad",
+        "notepad.exe",
+        "calc",
+        "calc.exe",
+        "calculator",
+        "mspaint",
+        "mspaint.exe",
+        "paint",
+        "explorer",
+        "explorer.exe",
+        "wordpad",
+        "write.exe",
+    }
 )
 
 
@@ -90,10 +107,20 @@ def classify_step_risk(
     intent: str,
     target_name: str = "",
     model_risk: str | None = None,
+    payload: str | None = None,
 ) -> RiskTier:
     """Enforce deterministic safety-floor risk tier classification."""
     combined = f"{action_type} {intent} {target_name}"
     if _COMMIT_KEYWORDS.search(combined):
+        return RiskTier.EXTERNAL_COMMIT
+
+    action_norm = action_type.strip().lower()
+    if action_norm in {"launch", "open", "open_app"}:
+        app_key = (payload or "").strip().lower()
+        if app_key in SAFE_LAUNCH_APPS and (
+            model_risk is None or model_risk.strip().upper() != RiskTier.EXTERNAL_COMMIT.value
+        ):
+            return RiskTier.REVERSIBLE_UI
         return RiskTier.EXTERNAL_COMMIT
 
     parsed_model: RiskTier | None = None
@@ -232,7 +259,44 @@ class PlannerAgent:
 
         for raw_step in raw_plan.steps:
             target = self._resolve_target(raw_step.target_element_id, safe_elements)
-            if (
+            action_norm = raw_step.action_type.strip().lower()
+            is_virtual_target = raw_step.target_element_id in {
+                "active_screen",
+                "focused_window",
+            } or action_norm in {"launch", "open", "open_app", "hotkey", "key"}
+            if target is None and is_virtual_target:
+                frame_bounds = (
+                    BoundingBox(
+                        x=0,
+                        y=0,
+                        width=int(masked_frame.shape[1]),
+                        height=int(masked_frame.shape[0]),
+                    )
+                    if masked_frame is not None
+                    else (
+                        safe_elements[0].bounds
+                        if safe_elements
+                        else BoundingBox(x=0, y=0, width=1920, height=1080)
+                    )
+                )
+                virtual_id = (
+                    raw_step.target_element_id
+                    if raw_step.target_element_id in {"active_screen", "focused_window"}
+                    else "focused_window"
+                )
+                target = UIElementNode(
+                    element_id=virtual_id,
+                    name=(
+                        "Focused Window"
+                        if virtual_id == "focused_window"
+                        else "Active Screen"
+                    ),
+                    control_type="Window",
+                    bounds=frame_bounds,
+                    source=GroundSource.UIA_FAST_PATH,
+                    window_title=safe_window,
+                )
+            elif (
                 target is None
                 and hybrid_router is not None
                 and masked_frame is not None
@@ -273,6 +337,7 @@ class PlannerAgent:
                 intent=safe_intent,
                 target_name=target.name if target else "",
                 model_risk=raw_step.risk_tier,
+                payload=safe_payload,
             )
 
             raw_compiled = PlannedStep(

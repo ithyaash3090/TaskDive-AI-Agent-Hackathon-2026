@@ -1,37 +1,123 @@
-"""Launch the standalone TaskDive HUD simulation with python -m taskdive.hud."""
+"""Launch TaskDive HUD in live local-VLM mode or --demo UI simulation."""
+
+from __future__ import annotations
 
 import argparse
 import sys
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QApplication
-
-from taskdive import InMemoryEventBus
-
-from .demo import DemoRun
-from .receipt import SampleReceipt
-from .session import HudSession
-from .spotlight import Spotlight
+from taskdive.config import VLMConfig
+from taskdive.enclave.enclave import RapidOCRAdapter
+from taskdive.graph import LlamaServerRunner
+from taskdive.hud.live import local_models_available, probe_local_vlm, resolve_hud_vlm_config
 
 
-def main():
+def resolve_hud_mode(
+    *,
+    force_live: bool = False,
+    force_demo: bool = False,
+    config: VLMConfig | None = None,
+) -> str:
+    """Decide 'live' vs 'demo' mode based on flags, server health, and model files."""
+    if force_demo:
+        return "demo"
+    if force_live:
+        return "live"
+    if probe_local_vlm(config) or local_models_available(config):
+        return "live"
+    return "demo"
+
+
+def _prewarm_ocr_before_qt() -> RapidOCRAdapter | None:
+    """Load RapidOCR/ONNXRuntime before PyQt5 to avoid Windows CRT DLL conflicts."""
+    try:
+        adapter = RapidOCRAdapter()
+        adapter._get_engine()
+        return adapter
+    except Exception:
+        return None
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument(
+        "--live",
+        action="store_true",
+        help="Run real desktop agent via local llama-server (auto-starts if needed)",
+    )
+    mode_group.add_argument(
+        "--demo",
+        action="store_true",
+        help="Run offline Phase 1/2 simulated invoice HUD without desktop actions",
+    )
     parser.add_argument(
         "--no-hotkey", action="store_true", help="Leave Ctrl+Space free"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+
+    cfg = resolve_hud_vlm_config()
+    mode = resolve_hud_mode(
+        force_live=args.live, force_demo=args.demo, config=cfg
+    )
+
+    prewarmed_ocr = _prewarm_ocr_before_qt() if mode == "live" else None
+
+    owned_runner: LlamaServerRunner | None = None
+    if mode == "live" and not probe_local_vlm(cfg):
+        if not local_models_available(cfg):
+            print(
+                "Error: --live requires llama-server and local Qwen3-VL-4B weights.\n"
+                "Run: python scripts/setup_laptop.py --all --dev",
+                file=sys.stderr,
+            )
+            return 1
+        print("Starting local llama-server in the background...")
+        owned_runner = LlamaServerRunner(cfg)
+        owned_runner.start(wait_ready=True, timeout_seconds=45.0)
+        print(f"Local llama-server ready at {cfg.base_url}")
+
+    # Import PyQt5 strictly after ONNXRuntime pre-warming.
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QApplication
+
+    from taskdive import InMemoryEventBus
+    from taskdive.hud.demo import DemoRun
+    from taskdive.hud.live import LiveHudRunner
+    from taskdive.hud.receipt import SampleReceipt
+    from taskdive.hud.session import HudSession
+    from taskdive.hud.spotlight import Spotlight
+
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling)
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     app = QApplication([sys.argv[0]])
     session = HudSession(InMemoryEventBus())
-    window = Spotlight(session, demo=True)
-    DemoRun(session, SampleReceipt(window))  # Owned by the session.
+
+    if mode == "demo":
+        print("Launching Spotlight in --demo simulation mode (no desktop actions).")
+        window = Spotlight(session, demo=True)
+        DemoRun(session, SampleReceipt(window))
+        live_runner = None
+    else:
+        print(f"Launching Spotlight in LIVE desktop mode ({cfg.base_url}).")
+        window = Spotlight(session, demo=False)
+        live_runner = LiveHudRunner(
+            session, window, config=cfg, ocr_fn=prewarmed_ocr
+        )
+
     window.present()
     if not args.no_hotkey:
         window.enable_hotkey()
-    app.aboutToQuit.connect(window.hotkey.release)
+
+    def _cleanup() -> None:
+        window.hotkey.release()
+        if live_runner is not None:
+            live_runner.close()
+        if owned_runner is not None:
+            owned_runner.stop()
+
+    app.aboutToQuit.connect(_cleanup)
     return app.exec_()
 
 

@@ -9,18 +9,18 @@
 
 ## Native HUD and approval demo
 
-Run `python -m taskdive.hud` after installing the [HUD dependencies](docs/native-hud.md). Use **Ctrl+Space** on Windows to toggle Spotlight. Type a sample command and press Enter to see the simulated event sequence and target outline. Press **Ctrl+I** to compare fictional invoices with the privacy enclave’s token-masked output.
+Run `python -m taskdive.hud` after installing dependencies (`python scripts/setup_laptop.py --all --dev`). When local `llama-server` (`127.0.0.1:8080`) or `Qwen3-VL-4B-Instruct` weights are present under `.taskdive/`, Spotlight launches in **Live Desktop Mode** (`--live` forces live mode and auto-starts `llama-server`). Use **Ctrl+Space** on Windows to toggle Spotlight, type real desktop commands (e.g. `open notepad and type hello world`), press **Enter** to approve `EXTERNAL_COMMIT` checkpoints, **E** to edit inline, or **Esc** to interrupt.
 
-Try **Send reminder** to pause at the [Approval Pill](docs/native-hud.md#approval-pill). Review the masked message and use **Enter** to approve, **E** to edit or **Esc** to abort. This simulation never sends email.
+Pass `python -m taskdive.hud --demo` to run the offline simulation where **Send reminder** opens the sample `$1,240.00` [Approval Pill](docs/native-hud.md#approval-pill) without desktop actions.
 
-The [Studio comparison](http://127.0.0.1:8765/privacy) uses the same fictional invoices with synchronized playback. Start the Studio preview below to try it.
+The [Studio comparison](http://127.0.0.1:8765/privacy) uses the same fictional invoices with synchronized playback. Start Studio below to inspect live runs and recorded bundles.
 
-## Phase 1 design previews
+## Studio & Judge Sandbox UI
 
-Start the [Studio preview](docs/studio.md) from the repository root.
+Start the live Studio connected to your local `.taskdive/taskdive.sqlite3` and trace directory:
 
 ```powershell
-python -m uvicorn web.app:app --host 127.0.0.1 --port 8765
+python -m web
 ```
 
 Or run the static preview showcase independently:

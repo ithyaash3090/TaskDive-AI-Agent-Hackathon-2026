@@ -1,5 +1,9 @@
 """Frameless Spotlight command bar with a run-scoped status strip."""
 
+import ctypes
+import sys
+from contextlib import suppress
+
 from PyQt5.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt
 from PyQt5.QtGui import QColor, QCursor, QPainter, QPolygon
 from PyQt5.QtWidgets import (
@@ -103,6 +107,7 @@ class Spotlight(QWidget):
         self.session = session
         self.demo = demo
         self.compact = False
+        self.last_external_hwnd: int | None = None
         self.setWindowTitle("TaskDive Spotlight")
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setStyleSheet(STYLE)
@@ -174,8 +179,24 @@ class Spotlight(QWidget):
         self.compare.toggled.connect(self.toggle_preview)
         session.changed.connect(self.refresh)
         self.refresh()
+        if not demo and sys.platform == "win32" and QApplication.platformName() == "windows":
+            # WDA_EXCLUDEFROMCAPTURE keeps live mss capture blind to Spotlight.
+            with suppress(Exception):
+                ctypes.windll.user32.SetWindowDisplayAffinity(int(self.winId()), 0x11)
+
+    def capture_foreground_target(self) -> None:
+        """Remember the active non-Spotlight desktop HWND before focusing HUD."""
+        if sys.platform != "win32":
+            return
+        try:
+            fg = int(ctypes.windll.user32.GetForegroundWindow())
+            if fg and fg != int(self.winId()):
+                self.last_external_hwnd = fg
+        except Exception:
+            pass
 
     def present(self):
+        self.capture_foreground_target()
         screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         area = screen.availableGeometry()
         self.setFixedWidth(min(area.width(), 736))

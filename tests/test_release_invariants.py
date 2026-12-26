@@ -31,3 +31,21 @@ def test_default_studio_app_serves_canonical_sandbox_bundles() -> None:
         "spreadsheet_reconciliation",
         "window_tiling_summary_draft",
     } <= ids
+
+
+def test_studio_loads_extra_trace_dirs(tmp_path) -> None:
+    from taskdive.sandbox import TraceExporter, record_canonical_trace
+    from web.app import PROTOTYPES_DIR, create_studio_app
+
+    bundle, _ = record_canonical_trace("window_tiling_summary_draft")
+    custom = bundle.model_copy(update={"bundle_id": "custom-live-run"})
+    TraceExporter().export_json(custom, tmp_path / "custom-live-run.json")
+
+    app = create_studio_app(
+        traces_dir=PROTOTYPES_DIR / "traces",
+        extra_traces_dirs=(tmp_path,),
+    )
+    client = TestClient(app)
+    ids = {item["bundle_id"] for item in client.get("/api/sandbox/traces").json()["traces"]}
+    assert "custom-live-run" in ids
+    assert "invoice_pdf_to_erp" in ids

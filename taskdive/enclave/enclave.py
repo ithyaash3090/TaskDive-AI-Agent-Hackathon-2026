@@ -50,17 +50,30 @@ class RapidOCRAdapter:
 
     def __call__(self, image_bgr: np.ndarray) -> list[OCRWord]:
         engine = self._get_engine()
-        result, _ = engine(image_bgr)
+        img_h, img_w = int(image_bgr.shape[0]), int(image_bgr.shape[1])
+        scale = 1.0
+        ocr_input = image_bgr
+        longest = max(img_w, img_h)
+        if longest > 1280:
+            scale = 1280.0 / float(longest)
+            ocr_input = cv2.resize(
+                image_bgr,
+                (max(1, int(round(img_w * scale))), max(1, int(round(img_h * scale)))),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        result, _ = engine(ocr_input)
         if not result:
             return []
 
+        inv = 1.0 / scale
         words: list[OCRWord] = []
         for item in result:
             quad, text, score = item[0], str(item[1]), float(item[2])
-            xs = [int(round(pt[0])) for pt in quad]
-            ys = [int(round(pt[1])) for pt in quad]
-            x1, x2 = max(0, min(xs)), max(xs)
-            y1, y2 = max(0, min(ys)), max(ys)
+            xs = [int(round(pt[0] * inv)) for pt in quad]
+            ys = [int(round(pt[1] * inv)) for pt in quad]
+            x1, x2 = max(0, min(xs)), min(img_w, max(xs))
+            y1, y2 = max(0, min(ys)), min(img_h, max(ys))
             if x2 <= x1 or y2 <= y1 or not text.strip():
                 continue
             words.append(

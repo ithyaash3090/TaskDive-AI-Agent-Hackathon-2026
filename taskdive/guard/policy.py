@@ -43,6 +43,7 @@ class ActionRiskClassifier:
             intent=step.intent,
             target_name=target_name,
             model_risk=model_risk,
+            payload=step.sanitized_payload,
         )
 
 
