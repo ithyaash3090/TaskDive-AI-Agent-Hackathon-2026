@@ -1,5 +1,11 @@
 """Hybrid UIA-first + cropped local VLM grounding graph."""
 
+from taskdive.graph.hybrid_router import (
+    GroundingResult,
+    HybridGroundingRouter,
+    LlamaVLMGrounder,
+    VLMGrounderFn,
+)
 from taskdive.graph.prompts import (
     PromptBundle,
     build_grounding_prompt,
@@ -42,9 +48,12 @@ from taskdive.graph.vlm_client import (
 
 __all__ = [
     "CroppedVisionGrounder",
+    "GroundingResult",
     "HealthStatus",
+    "HybridGroundingRouter",
     "LlamaServerClient",
     "LlamaServerRunner",
+    "LlamaVLMGrounder",
     "PromptBundle",
     "ROICropSpec",
     "UIATreeBuilder",
@@ -52,6 +61,7 @@ __all__ = [
     "VLMClientError",
     "VLMCompletionResult",
     "VLMGroundResponse",
+    "VLMGrounderFn",
     "VLMOutputParseError",
     "VLMTimeoutError",
     "VLMUnavailableError",
