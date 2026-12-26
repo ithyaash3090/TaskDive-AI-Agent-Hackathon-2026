@@ -27,7 +27,18 @@ DISALLOWED_MODEL_EXTENSIONS = {
     ".tflite",
 }
 
-SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules"}
+SKIP_DIRS = {
+    ".git",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".taskdive",
+    "models",
+    "tools",
+    "node_modules",
+}
 
 
 def run_git(args: list[str]) -> tuple[int, str]:
@@ -164,7 +175,10 @@ def check_slo_budget_file(root: Path) -> list[str]:
 
 
 def iter_all_repo_files(root: Path) -> list[Path]:
-    """Return all tracked/working non-ignored files in the repo."""
+    """Return all tracked files when inside Git, else non-ignored files."""
+    code, tracked = run_git(["ls-files"])
+    if code == 0 and tracked:
+        return [root / line for line in tracked.splitlines() if line.strip()]
     return [
         p
         for p in sorted(root.rglob("*"))
