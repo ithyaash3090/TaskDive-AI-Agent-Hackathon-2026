@@ -1,18 +1,20 @@
-"""Frameless Spotlight command bar with a run-scoped status strip."""
+"""Frameless TaskDive command bar with a run-scoped status strip."""
 
 import ctypes
 import sys
 
 from contextlib import suppress
+from ctypes import wintypes
 
-from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt, QTimer
+from PyQt5.QtCore import QEvent, QRectF, Qt, QTimer
 from PyQt5.QtGui import (
     QColor,
     QCursor,
     QIcon,
+    QLinearGradient,
     QPainter,
     QPainterPath,
-    QPolygon,
+    QPalette,
     QRegion,
 )
 from PyQt5.QtWidgets import (
@@ -35,8 +37,11 @@ from .hotkey import VK_ESCAPE, SpotlightHotkey
 from .overlay import TargetOverlay
 from .pill import ApprovalPill
 from .session import HudSession
-from .styles import QSS_TOKENS, map_agent_state_to_hud_state, render_qss
+from .styles import map_agent_state_to_hud_state, render_qss
+from .styles.appearance import system_colors
 
+WM_SETTINGCHANGE = 0x001A
+WM_THEMECHANGED = 0x031A
 IDLE_TIMEOUT_MS = 30_000
 INPUT_EVENTS = {
     QEvent.KeyPress,
@@ -63,14 +68,21 @@ STATES = {
     AgentState.COMPLETED: ("Completed", "done"),
 }
 
-STYLE = render_qss("""
-QWidget { font: 14px "Segoe UI"; color: {{ink}}; }
+STYLE = """
+QWidget { font: 14px "Segoe UI"; }
+QLabel, QPushButton, QPlainTextEdit { color: {{ink}}; }
+QMenu, QToolTip { background: {{hud-fill}}; color: {{ink}}; border: 1px solid {{line}};
+                  padding: 5px; }
+QMenu::item { padding: 7px 22px 7px 12px; border-radius: 5px; }
+QMenu::item:selected { color: {{accent}}; background: {{tint}}; }
+QMenu::item:disabled { color: {{muted}}; }
+QMenu::separator { height: 1px; margin: 4px; background: {{line}}; }
 QFrame#card { background: {{hud-fill}}; border: 2px solid {{line}}; border-radius: 20px; }
 QFrame#card[hudState="listening"],
 QFrame#card[hudState="executing"] { border-color: {{accent}}; }
 QFrame#card[hudState="grounding"] { border-color: {{change}}; }
 QFrame#card[hudState="interrupted"] { border-color: {{commit}}; }
-QLabel#title { font-size: 17px; font-weight: 700; }
+QLabel#title { font-size: 18px; font-weight: 700; }
 QLabel#hint, QLabel#trail, QLabel#mode { color: {{muted}}; font-size: 13px; }
 QLabel#recovery { color: {{ink}}; background: {{canvas}}; border: 1px solid {{line}};
                   border-left: 3px solid {{accent}}; border-radius: {{r-control}};
@@ -85,7 +97,8 @@ QLabel[tone="work"] { color: {{accent}}; background: {{tint}}; }
 QLabel[tone="wait"] { color: {{commit}}; background: {{commit-bg}}; }
 QLabel[tone="done"] { color: {{read}}; background: {{read-bg}}; }
 QLabel[tone="error"] { color: {{danger}}; background: {{danger-bg}}; }
-QLineEdit { font-size: 16px; color: {{ink}}; border: 2px solid {{control}};
+QLineEdit, QPlainTextEdit { selection-background-color: {{primary}}; selection-color: white; }
+QLineEdit { font-size: 16px; border: 2px solid {{control}};
             border-radius: 10px; background: {{surface}}; padding: 9px 12px; }
 QLineEdit:focus { border-color: {{accent}}; }
 QLineEdit:disabled { background: {{canvas}}; border-color: {{line}}; }
@@ -94,14 +107,14 @@ QPushButton { border: 2px solid transparent; border-radius: 9px;
 QPushButton:hover { background: {{line}}; }
 QPushButton:pressed { background: {{tint}}; border-color: {{accent}}; }
 QPushButton:disabled { background: {{inset}}; color: {{muted}}; }
-QPushButton#primary { background: {{accent}}; color: white; }
-QPushButton#primary:hover { background: {{accent-hover}}; }
-QPushButton#primary:pressed { background: {{accent-hover}}; border-color: {{ink}}; }
+QPushButton#primary { background: {{primary}}; color: white; }
+QPushButton#primary:hover { background: {{primary-hover}}; }
+QPushButton#primary:pressed { background: {{primary-hover}}; border-color: {{ink}}; }
 QPushButton#primary:disabled { background: {{inset}}; color: {{muted}}; }
 QPushButton:focus, QPushButton#primary:focus { border-color: {{ink}}; }
 QPushButton#exit { background: transparent; padding: 2px; font-size: 19px; }
 QPushButton#exit:hover { background: {{danger-bg}}; color: {{danger}}; }
-""")
+"""
 
 
 class Mark(QWidget):
@@ -113,14 +126,29 @@ class Mark(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(QSS_TOKENS["accent"]))
-        p.drawRoundedRect(self.rect(), 10, 10)
-        p.setBrush(Qt.white)
-        for points in [
-            [(5, 8), (27, 8), (23, 13), (9, 13)],
-            [(10, 15), (22, 15), (16, 25)],
-        ]:
-            p.drawPolygon(QPolygon([QPoint(x, y) for x, y in points]))
+        # The tray build runs independently of web/static/workspace/mark.svg.
+        p.scale(self.width() / 36, self.height() / 36)
+        fill = QLinearGradient(0, 4, 29, 33)
+        fill.setColorAt(0, QColor("#836bff"))
+        fill.setColorAt(1, QColor("#5133dc"))
+        path = QPainterPath()
+        path.moveTo(2, 4)
+        path.lineTo(34, 4)
+        path.quadTo(36.5, 4, 35.2, 6.4)
+        path.lineTo(29.5, 13.9)
+        path.quadTo(28.5, 15.3, 26.7, 15.3)
+        path.lineTo(9.3, 15.3)
+        path.quadTo(7.5, 15.3, 6.5, 13.9)
+        path.lineTo(0.8, 6.4)
+        path.quadTo(-0.5, 4, 2, 4)
+        path.moveTo(10.2, 18)
+        path.lineTo(25.8, 18)
+        path.quadTo(28.5, 18, 27.1, 20.5)
+        path.lineTo(19.5, 31.7)
+        path.quadTo(18, 34, 16.5, 31.7)
+        path.lineTo(8.9, 20.5)
+        path.quadTo(7.5, 18, 10.2, 18)
+        p.fillPath(path, fill)
 
 
 class Spotlight(QWidget):
@@ -139,8 +167,12 @@ class Spotlight(QWidget):
         self.live = live
         self.compact = False
         self.last_external_hwnd: int | None = None
-        self.setWindowTitle("TaskDive Spotlight")
-        self.setStyleSheet(STYLE)
+        self.setWindowTitle("TaskDive")
+        self.command = QLineEdit()
+        self._panels = [(self, STYLE)]
+        self.colors = None
+        self.sync_appearance()
+        QApplication.instance().paletteChanged.connect(self.sync_appearance)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.card = QFrame(objectName="card")
@@ -151,22 +183,21 @@ class Spotlight(QWidget):
         header = QHBoxLayout()
         self.mark = Mark()
         header.addWidget(self.mark)
-        self.title = QLabel("Spotlight", objectName="title")
+        self.title = QLabel("TaskDive", objectName="title")
         header.addWidget(self.title)
-        self.mode = QLabel("Simulation" if demo else "TaskDive", objectName="mode")
+        self.mode = QLabel("Simulation" if demo else "Desktop", objectName="mode")
         header.addWidget(self.mode)
         header.addStretch()
         self.status = QLabel(objectName="state")
         header.addWidget(self.status)
         self.close_button = QPushButton("×", objectName="exit")
         self.close_button.setFixedSize(32, 32)
-        self.close_button.setAccessibleName("Quit Spotlight")
-        self.close_button.setToolTip("Quit Spotlight")
+        self.close_button.setAccessibleName("Quit TaskDive")
+        self.close_button.setToolTip("Quit TaskDive")
         self.close_button.clicked.connect(self.close)
         header.addWidget(self.close_button)
         self.layout_card.addLayout(header)
         row = QHBoxLayout()
-        self.command = QLineEdit()
         self.command.setAccessibleName("Task command")
         self.command.setMaxLength(800 if live else 512)
         self.command.setClearButtonEnabled(True)
@@ -222,6 +253,26 @@ class Spotlight(QWidget):
                     int(self.winId()), 33, ctypes.byref(pref), ctypes.sizeof(pref)
                 )
 
+    def style_panel(self, panel, template):
+        self._panels.append((panel, template))
+        panel.setStyleSheet(render_qss(template, self.colors))
+
+    def sync_appearance(self):
+        colors = system_colors()
+        if colors is self.colors:
+            return
+        self.colors = colors
+        # Restyle in place. Rebuilding the bar would discard an in-progress edit.
+        for panel, template in self._panels:
+            panel.setStyleSheet(render_qss(template, colors))
+        # A QSS text color forces Qt 5 to paint placeholder text at half opacity.
+        palette = QApplication.palette()
+        palette.setColor(QPalette.Window, QColor(colors["hud-fill"]))
+        palette.setColor(QPalette.Text, QColor(colors["ink"]))
+        palette.setColor(QPalette.PlaceholderText, QColor(colors["muted"]))
+        self.setPalette(palette)
+        self.command.setPalette(palette)
+
     def eventFilter(self, obj, event):
         if event.type() in INPUT_EVENTS and self.idle_timer.isActive():
             self.idle_timer.start(IDLE_TIMEOUT_MS)
@@ -243,7 +294,7 @@ class Spotlight(QWidget):
             self.close()
 
     def capture_foreground_target(self) -> None:
-        """Remember the active non-Spotlight desktop HWND before focusing HUD."""
+        """Remember the active external desktop HWND before focusing the bar."""
         if sys.platform != "win32":
             return
         try:
@@ -299,12 +350,13 @@ class Spotlight(QWidget):
 
     def enable_tray(self):
         """Keep the shortcut registered while the command bar is dismissed."""
-        self.close_button.setAccessibleName("Hide Spotlight")
-        self.close_button.setToolTip("Hide Spotlight · Ctrl+Space to reopen")
+        self.close_button.setAccessibleName("Hide TaskDive")
+        self.close_button.setToolTip("Hide TaskDive · Ctrl+Space to reopen")
         self.tray = QSystemTrayIcon(QIcon(self.mark.grab()), self)
-        self.tray.setToolTip("TaskDive Spotlight · Ctrl+Space")
+        self.tray.setToolTip("TaskDive · Ctrl+Space")
         menu = QMenu(self)
-        menu.addAction("Show Spotlight", self.present)
+        menu.aboutToShow.connect(self.sync_appearance)
+        menu.addAction("Show TaskDive", self.present)
         if hasattr(self, "workflows"):
             self.site_action = menu.addAction("Open Workflows", self.workflows.click)
         menu.addSeparator()
@@ -360,9 +412,9 @@ class Spotlight(QWidget):
         self.update_title(self.session.pending is not None)
 
     def update_title(self, reviewing):
-        title = "Review action" if reviewing else "Spotlight"
+        title = "Review action" if reviewing else "TaskDive"
         if self.demo and self.compact:
-            title = "Demo review" if reviewing else "Spotlight demo"
+            title = "Demo review" if reviewing else "TaskDive demo"
         self.title.setText(title)
 
     def changeEvent(self, event):
@@ -376,6 +428,10 @@ class Spotlight(QWidget):
         super().changeEvent(event)
 
     def nativeEvent(self, event_type, message):
+        if event_type == b"windows_generic_MSG" and hasattr(self, "colors"):
+            msg = wintypes.MSG.from_address(int(message))
+            if msg.message in (WM_SETTINGCHANGE, WM_THEMECHANGED):
+                QTimer.singleShot(0, self.sync_appearance)
         if hasattr(self, "stop_key") and self.stop_key.matches(message):
             self.session.interrupt()
             self.present()
@@ -530,6 +586,7 @@ class Spotlight(QWidget):
         super().keyPressEvent(event)
 
     def showEvent(self, event):
+        self.sync_appearance()
         super().showEvent(event)
         self._sync_idle_timer()
 

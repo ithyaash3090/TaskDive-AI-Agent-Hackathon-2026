@@ -7,7 +7,7 @@ from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayou
 from taskdive.schemas import BoundingBox, MaskedFrame
 
 from .examples import SAMPLES
-from .styles import QSS_TOKENS, render_qss
+from .styles import QSS_TOKENS
 
 
 def from_bgr(image_bgr) -> QImage:
@@ -90,13 +90,14 @@ class FramePreview(QFrame):
         self.session = hud.session
         self.demo = hud.demo
         self.index = 0
-        self.setStyleSheet(
-            render_qss("""
+        hud.style_panel(
+            self,
+            """
             QLabel[panel="true"] { background: {{canvas}}; border-radius: 9px;
                 border: 1px solid {{line}}; color: {{muted}}; }
             QLabel#meta { color: {{muted}}; font-size: 13px; }
             QPushButton { padding: 5px 10px; font-size: 13px; }
-        """)
+        """,
         )
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)

@@ -1,4 +1,4 @@
-"""A keyboard-accessible approval surface inside the topmost Spotlight window."""
+"""A keyboard-accessible approval surface inside the topmost TaskDive window."""
 
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .approval import MAX_PAYLOAD, edit_error
-from .styles import RISK_BADGE_STYLES, render_qss
+from .styles import RISK_BADGE_STYLES
 
 
 class ApprovalPill(QFrame):
@@ -25,8 +25,9 @@ class ApprovalPill(QFrame):
         self.editing = False
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName("Review external action")
-        self.setStyleSheet(
-            render_qss("""
+        hud.style_panel(
+            self,
+            """
             QLabel#operation { font-size: 18px; font-weight: 600; color: {{ink}}; }
             QLabel#riskBadge {
                 border-radius: 6px; padding: 3px 9px;
@@ -67,10 +68,10 @@ class ApprovalPill(QFrame):
             QPushButton { min-height: 24px; }
             QPushButton#abort { color: {{danger}}; background: {{danger-bg}}; }
             QPushButton#abort:hover { background: {{line}}; }
-            QPushButton#primary[external="true"]:enabled { background: {{commit}}; color: white; }
+            QPushButton#primary[external="true"]:enabled { background: {{commit}}; color: {{on-commit}}; }
             QPushButton#primary[external="true"]:hover:enabled { background: {{ink}}; }
             QPushButton#primary:disabled { background: {{inset}}; color: {{muted}}; }
-        """)
+        """,
         )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)

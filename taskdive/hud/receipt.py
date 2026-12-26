@@ -6,8 +6,6 @@ from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
 from taskdive import BoundingBox, GroundSource, UIElementNode
 
-from .styles import QSS_TOKENS, render_qss
-
 
 class SampleReceipt(QFrame):
     def __init__(self, hud):
@@ -16,15 +14,16 @@ class SampleReceipt(QFrame):
         )
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setStyleSheet(
-            render_qss("""
+        hud.style_panel(
+            self,
+            """
             QLabel#app { color: {{muted}}; font-size: 13px; font-weight: 600; }
             QLabel#invoice { color: {{ink}}; font-size: 19px; font-weight: 600; }
-            QFrame#amount { background: white; border-radius: 6px; border: 1px solid {{line}}; }
+            QFrame#amount { background: {{surface}}; border-radius: 6px; border: 1px solid {{line}}; }
             QFrame#amount QLabel { font-weight: 600; }
-            QLabel#send { background: {{accent}}; color: white; font-weight: 600;
+            QLabel#send { background: {{primary}}; color: white; font-weight: 600;
                 padding: 10px; border-radius: 6px; }
-        """)
+        """,
         )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 24)
@@ -64,8 +63,8 @@ class SampleReceipt(QFrame):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setBrush(QColor(QSS_TOKENS["canvas"]))
-        painter.setPen(QColor(QSS_TOKENS["control"]))
+        painter.setBrush(QColor(self.parentWidget().colors["canvas"]))
+        painter.setPen(QColor(self.parentWidget().colors["control"]))
         painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 14, 14)
 
     def target(self, *, sending=False):

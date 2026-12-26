@@ -1,4 +1,4 @@
-"""Launch Spotlight with the Windows controller, vision agent or offline demo."""
+"""Launch TaskDive with the Windows controller, vision agent or offline demo."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
     mode_group.add_argument(
         "--background",
         action="store_true",
-        help="Keep Spotlight in the system tray until Ctrl+Space",
+        help="Keep TaskDive in the system tray until Ctrl+Space",
     )
     mode_group.add_argument(
         "--live",
@@ -125,6 +125,8 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     app = QApplication([sys.argv[0]])
+    app.setApplicationName("TaskDive")
+    app.setApplicationDisplayName("TaskDive")
     if args.background:
         # Keep the lock alive for the event loop. A second sign-in launch
         # should not open another bar or compete for the global shortcut.
@@ -134,7 +136,7 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
         if not lock.tryLock(0):
             if lock.error() == QLockFile.LockFailedError:
                 return 0
-            print("Unable to lock the Spotlight instance.", file=sys.stderr)
+            print("Unable to lock the TaskDive instance.", file=sys.stderr)
             return 1
     session = HudSession(InMemoryEventBus())
 
@@ -144,7 +146,7 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
 
         window = Spotlight(session, live=True)
         if hybrid:
-            print("Launching Spotlight in HYBRID mode (Local NLP + Qwen3-VL-4B Vision).")
+            print("Launching TaskDive in HYBRID mode (Local NLP + Qwen3-VL-4B Vision).")
             live_runner = LiveHudRunner(
                 session,
                 window,
@@ -155,15 +157,15 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
             )
             window.controller = DesktopRunner(window, vision_fallback=live_runner)
         else:
-            print("Launching Spotlight with the local library NLP controller.")
+            print("Launching TaskDive with the local library NLP controller.")
             window.controller = DesktopRunner(window)
         app.aboutToQuit.connect(window.controller.cancel)
     elif mode == "demo":
-        print("Launching Spotlight in --demo simulation mode (no desktop actions).")
+        print("Launching TaskDive in --demo simulation mode (no desktop actions).")
         window = Spotlight(session, demo=True)
         DemoRun(session, SampleReceipt(window))
     else:
-        print(f"Launching Spotlight in LIVE desktop mode ({cfg.base_url}).")
+        print(f"Launching TaskDive in LIVE desktop mode ({cfg.base_url}).")
         window = Spotlight(session, demo=False)
         live_runner = LiveHudRunner(
             session, window, config=cfg, ocr_fn=prewarmed_ocr

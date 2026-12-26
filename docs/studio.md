@@ -17,17 +17,17 @@ The **sun**, **monitor** and **moon** buttons in the header select Light, System
 | Arrange windows | An open app and a position, such as Calculator on the right |
 | New task | A [supported command](native-hud.md#live-desktop-control) in your own words |
 
-1. Choose **Open in Spotlight**. The command appears in the desktop bar. Read it and change it if necessary. A busy agent or an existing draft blocks a new draft.
-2. Press **Enter** in the bar to start. Keep the target visible. Use **Esc** to interrupt. Completed actions stay in effect. Handle approvals in Spotlight.
+1. Choose **Open in TaskDive**. The command appears in the desktop bar. Read it and change it if necessary. A busy agent or an existing draft blocks a new draft.
+2. Press **Enter** in the bar to start. Keep the target visible. Use **Esc** to interrupt. Completed actions stay in effect. Handle approvals in TaskDive.
 3. Return to **Recent tasks** to see progress and outcomes. The list updates while the page is visible. Select a task to see its recorded steps and timing when available.
 
 To reuse a command, expand **Save on this device** and choose **Save task**. The browser stores the full command in local storage for that site. Avoid saving sensitive details. Select a saved task to edit, remove or reopen it. Removing a saved task leaves run history intact.
 
 ## Find and inspect runs
 
-Search the current list by task text. Use the filter beside the search field to narrow the 100 most recent runs by status. Recent tasks come from the local SQLite ledger and the running Spotlight session. The desktop controller records fixed task labels. Vision tasks use the existing ledger and its available step details.
+Search the current list by task text. Use the filter beside the search field to narrow the 100 most recent runs by status. Recent tasks come from the local SQLite ledger and the running TaskDive session. The desktop controller records fixed task labels. Vision tasks use the existing ledger and its available step details.
 
-If the header says **Spotlight offline**, start the Windows controller from the same project folder using `.\.venv\Scripts\python.exe -m taskdive.hud --background`. After an update, restart older web servers and let the hidden, idle tray apply the passing build. The tray updater only replaces the desktop runtime. Update the checkout to install website changes. The offline demo does not accept drafts.
+If the header says **TaskDive offline**, start the Windows controller from the same project folder using `.\.venv\Scripts\python.exe -m taskdive.hud --background`. After an update, restart older web servers and let the hidden, idle tray apply the passing build. The tray updater only replaces the desktop runtime. Update the checkout to install website changes. The offline demo does not accept drafts.
 
 ## Developer checks
 

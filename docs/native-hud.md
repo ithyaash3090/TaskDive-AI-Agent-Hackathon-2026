@@ -1,8 +1,10 @@
-# Native Spotlight
+# TaskDive desktop bar
 
-## Open Spotlight from any app
+## Open TaskDive from any app
 
 [Windows setup](../SETUP.md) enables the hybrid tray and Ctrl+Space at sign-in by default. The [updater](../SETUP.md#automatic-updates) checks for passing builds of `main` every five minutes and only switches when the command bar is hidden and idle. Run `.\scripts\spotlight.ps1` to start it again after quitting.
+
+The bar follows the Windows light or dark app mode automatically, including while you type or review a task. The website’s theme switch only affects the website.
 
 Hold **Ctrl** and press **Space** once. Keeping the keys down opens the bar
 once. Release them to type, then press **Enter** to run a command. Press
@@ -10,9 +12,9 @@ once. Release them to type, then press **Enter** to run a command. Press
 In tray mode, **×** or **Alt+F4** interrupts the run, clears the input and
 hides the bar. Click the tray icon to reopen it or right-click and choose
 **Quit TaskDive** to release the shortcut. If another app owns Ctrl+Space,
-Spotlight opens a regular window with a shortcut warning instead.
+TaskDive opens a regular window with a shortcut warning instead.
 
-Spotlight hides after 30 seconds without typing, clicking, moving the pointer
+TaskDive hides after 30 seconds without typing, clicking, moving the pointer
 or scrolling inside the bar. Press **Ctrl+Space** to resume an unfinished
 command. The timer pauses during runs and approval requests. If neither a
 shortcut nor a tray icon is available, the standalone window closes on timeout.
@@ -23,7 +25,7 @@ the new location.
 
 ## Live desktop control
 
-For a new PC, follow the [Windows setup checklist](../SETUP.md#spotlight-on-another-windows-laptop).
+For a new PC, follow the [Windows setup checklist](../SETUP.md#taskdive-on-another-windows-laptop).
 Try `Can you pull up Notepad and jot down "Remember the meeting"?`,
 `make this window bigger` or `what's eight plus twelve?`.
 If the app asks for clarification, name the application and request one action.
@@ -42,7 +44,7 @@ execution starts. Without 3B, the default launcher checks for the vision agent
 and falls back to the offline demo. Tray mode requires the 3B setup.
 
 Press **Ctrl+Space** to show the command bar. Type one request and press **Enter**.
-Spotlight releases focus before using the mouse or keyboard. Leave the target
+TaskDive releases focus before using the mouse or keyboard. Leave the target
 visible and let the controller finish. **Esc** or **Ctrl+Space** during a run
 stops subsequent actions. Completed actions remain in effect. **Esc** when idle
 clears the field, then hides the window. Outside tray mode, **×** or Alt+F4 quits the window.
@@ -92,7 +94,7 @@ If verification fails, check the affected window before retrying.
 ## Vision agent
 
 Run `python -m taskdive.hud --live` to use Qwen3-VL-4B-Instruct even when the
-3B model is installed. Spotlight uses the local server on `127.0.0.1:8080`
+3B model is installed. TaskDive uses the local server on `127.0.0.1:8080`
 or starts it if the binary and weights are available. At an external action
 checkpoint, press **Enter** to approve, **E** to edit or **Esc** to interrupt.
 
@@ -102,7 +104,7 @@ Run `python -m taskdive.hud --demo` to use the original preview without
 capturing the desktop or taking OS actions. **Send reminder** starts the approval
 example. Other nonblank inputs start an inspection.
 
-- On Windows, **Ctrl+Space** brings Spotlight to the active screen or hides it
+- On Windows, **Ctrl+Space** brings TaskDive to the active screen or hides it
   if focused. Hiding preserves the current run. Use `--no-hotkey` to leave the
   shortcut free. If registration fails, the window stays available.
 - **Enter** starts one run. Follow the status and numbered steps. **Esc** or
@@ -156,7 +158,7 @@ and keeps pending approvals separate from recovery feedback.
 
 Enter **Send reminder** and wait for the review. Check the target, recipient
 and message. **Enter** approves the displayed action once. **Esc**, **Abort**
-or closing Spotlight rejects it. **E** edits the masked text. Enter inside the
+or closing TaskDive rejects it. **E** edits the masked text. Enter inside the
 editor adds a line break. **Request review** submits an edit for another review.
 No timer can approve a request. The demo continues only after approval.
 
@@ -186,7 +188,7 @@ aborts the whole action. Pattern checks cannot identify all personal data.
 During review, the amber outline uses the queued step's own target, including
 while the drawer is open. In the simulation this is the Send control in a sample
 draft. The outline stays until a decision, invalidation or replacement request.
-Hiding Spotlight hides the outline. Reopening restores the current review.
+Hiding TaskDive hides the outline. Reopening restores the current review.
 Off-screen targets have no outline. If the target moves, invalidate the old
 request and supply a fresh one. A new grounding event during review stops the run.
 
@@ -211,10 +213,10 @@ The shared BoundingBox contract currently requires nonnegative coordinates.
 The overlay maps the visible portion to the screen with the largest intersection.
 It displays the source (UIA, Vision or Recovery) and confidence, never the control text.
 
-The window ignores pointer input and does not take focus. Spotlight moves out of
+The window ignores pointer input and does not take focus. TaskDive moves out of
 the way when the opposite edge is clear. Outside review the outline expires after five seconds
 without a fresh target and clears on invalid data, step changes, verification,
-recovery, interruption or hiding Spotlight. Re-publish updated geometry after
+recovery, interruption or hiding TaskDive. Re-publish updated geometry after
 moving a target. This view never clicks the control or grants approval.
 
 ## Frame comparison

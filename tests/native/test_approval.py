@@ -4,7 +4,9 @@ from PyQt5.QtGui import QKeyEvent
 from PyQt5.QtTest import QTest
 
 from taskdive import AgentState, EventTopic, ExecutionEvent, RiskTier
+from taskdive.hud import spotlight
 from taskdive.hud.demo import DemoRun
+from taskdive.hud.styles.appearance import DARK, LIGHT
 from taskdive.schemas import ApprovalDecision
 
 
@@ -36,6 +38,23 @@ def publish(hud, qt, topic=EventTopic.APPROVAL_REQUESTED, **payload):
 
 def decisions(hud):
     return [e.payload for e in hud.session.bus.history(EventTopic.APPROVAL_DECIDED)]
+
+
+def test_appearance_change_keeps_unsubmitted_review(hud, qt, monkeypatch):
+    hud.session.start("Send")
+    publish(hud, qt, step=step())
+    pending = hud.session.pending
+    hud.pill.toggle_edit()
+    text = "Please send [INVOICE_ID_1] to [EMAIL_1]"
+    hud.pill.body.setPlainText(text)
+    colors = DARK if hud.colors is LIGHT else LIGHT
+    monkeypatch.setattr(spotlight, "system_colors", lambda: colors)
+    hud.sync_appearance()
+    qt.processEvents()
+    assert colors["commit"] in hud.pill.styleSheet()
+    assert hud.session.pending is pending and not decisions(hud)
+    assert hud.pill.editing and hud.pill.body.toPlainText() == text
+    assert hud.pill.accept.isEnabled()
 
 
 def test_idle_timer_pauses_for_run_and_review(hud, qt):

@@ -1,4 +1,4 @@
-"""The public website contains only real tasks and an explicit Spotlight handoff."""
+"""The public website contains only real tasks and an explicit TaskDive handoff."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -149,10 +149,12 @@ def test_shortcuts_and_local_assets(page, site, width, theme):
     page.on("request", lambda request: requests.append(request.url))
     page.goto(root)
     expect(page.get_by_text("No tasks yet")).to_be_visible()
+    expect(page.locator("#connection")).to_have_text("Open TaskDive")
     expect(page.locator("html")).to_have_css("color-scheme", theme)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.evaluate("[...document.images].every(img => img.naturalWidth)")
     page.locator(".tile.note").click()
+    expect(page.locator("#editor .primary")).to_have_text("Open in TaskDive")
     page.get_by_label("Note text").fill("Buy milk")
     page.keyboard.press("Enter")
     expect(page.locator("dialog")).not_to_be_visible()
@@ -184,7 +186,7 @@ def test_saved_work_is_explicit_and_reusable_when_offline(page, site):
     root, _, drafts, state = site
     state["connected"] = False
     page.goto(root)
-    expect(page.get_by_role("button", name="Spotlight offline")).to_be_visible()
+    expect(page.get_by_role("button", name="TaskDive offline")).to_be_visible()
     page.locator("#new").click()
     page.locator("#command").fill("Launch Paint")
     page.locator("#editor .primary").click()
@@ -200,7 +202,7 @@ def test_saved_work_is_explicit_and_reusable_when_offline(page, site):
     page.locator("summary").click()
     page.locator("#save").click()
     page.get_by_text("Open Paint").click()
-    state.update(connected=True, error="Spotlight is busy.")
+    state.update(connected=True, error="TaskDive is busy.")
     page.locator("#editor .primary").click()
     expect(page.locator("#error")).to_contain_text("busy")
     state.pop("error")

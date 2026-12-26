@@ -58,7 +58,7 @@ def open_workflows():
 
 
 def task_title(command: str) -> str:
-    """Only use fixed labels. Literal text, expressions and targets stay in Spotlight."""
+    """Only use fixed labels. Literal text, expressions and targets stay in TaskDive."""
     text = command.casefold()
     if re.search(r"\b(type|write|jot down)\b", text) and "notepad" in text:
         return "Write in Notepad"
@@ -148,13 +148,13 @@ class WorkflowLink(QObject):
         if not isinstance(command, str) or not command.isprintable():
             raise ValueError("Invalid draft")
         if len(command.encode("utf-16-le")) // 2 > result["limit"]:
-            result["error"] = "This task is too long for Spotlight."
+            result["error"] = "This task is too long for TaskDive."
         elif result["busy"] and not window.session.pending:
             result["error"] = (
-                "Spotlight is working. Wait for it to finish or press Esc to stop."
+                "TaskDive is working. Wait for it to finish or press Esc to stop."
             )
         elif command and (result["busy"] or result["draft"]):
-            result["error"] = "Finish or clear the current task in Spotlight first."
+            result["error"] = "Finish or clear the current task in TaskDive first."
         else:
             if command:
                 window.command.setText(command)

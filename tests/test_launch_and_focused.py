@@ -338,6 +338,16 @@ def test_whatsapp_send_plan_launches_reversibly_then_gates_send_hitl() -> None:
     assert approved.executed is True
 
 
+def test_close_desktop_app_skips_both_taskdive_window_titles() -> None:
+    windows = [(101, "TaskDive", "pythonw"), (102, "TaskDive Spotlight", "pythonw")]
+    with pytest.raises(AppLaunchError, match="not open"):
+        close_desktop_app(
+            "TaskDive",
+            windows_provider=lambda: windows,
+            close_hwnd_fn=lambda hwnd: pytest.fail("Must not close the command bar"),
+        )
+
+
 def test_close_desktop_app_targets_only_matching_app_and_never_antigravity() -> None:
     windows = [
         (101, "TaskDive-AI-Agent-Hackathon-2026 - Antigravity IDE", "antigravity"),

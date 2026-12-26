@@ -7,7 +7,7 @@
 
 ---
 
-## Set up Spotlight on a Windows laptop
+## Set up the TaskDive desktop bar on a Windows laptop
 
 **Use Windows x64 and 64-bit Python 3.12.** Allow internet access for the first setup. Each laptop downloads its own dependencies, CPU build of `llama-server`, Qwen2.5-Instruct 3B, Qwen3-VL 4B and the vision projector (about 5.1–5.4 GB of model files). Command recognition runs on that laptop. You can use the 3B controller without a dedicated GPU or a cloud API key.
 
@@ -21,10 +21,10 @@
    ```
 
 2. Double-click [**Setup-Spotlight.cmd**](Setup-Spotlight.cmd) in the project folder or run `.\Setup-Spotlight.cmd` in PowerShell. If an older copy is running, first right-click its tray icon and choose **Quit TaskDive**.
-3. Leave the console open until you see **four PASS lines** and **Spotlight is ready**. Setup creates `.venv`, checks the model download, trains the small English intent classifier and tests command recognition without touching your apps. It starts **Hybrid AI** in the system tray and adds **Ctrl+Space** at Windows sign-in for this user. Pass `--no-startup` to skip both.
+3. Leave the console open until you see **four PASS lines** and **TaskDive is ready**. Setup creates `.venv`, checks the model download, trains the small English intent classifier and tests command recognition without touching your apps. It starts **Hybrid AI** in the system tray and adds **Ctrl+Space** at Windows sign-in for this user. Pass `--no-startup` to skip both.
 4. Press **Ctrl+Space**, release the keys, type `Could you pull up Notepad for me?` and press **Enter**. Notepad should open or come to the front. Try `Open Calculator and calculate 6 times 7` to check that the controller can click the buttons and verify **42**.
 
-Spotlight performs real actions. Leave the target visible while it works. **Esc** interrupts subsequent actions. In tray mode, **×** hides the bar and **Ctrl+Space** brings it back. See [supported requests and limits](docs/native-hud.md#live-desktop-control).
+The TaskDive bar follows Windows light or dark app mode. It performs real actions. Leave the target visible while it works. **Esc** interrupts subsequent actions. In tray mode, **×** hides the bar and **Ctrl+Space** brings it back. See [supported requests and limits](docs/native-hud.md#live-desktop-control).
 
 ### Run it again
 
@@ -49,9 +49,9 @@ Quit the tray app and run the local checks from the project folder.
 
 - **Missing files or interrupted download** — Rerun `Setup-Spotlight.cmd`. Git excludes the virtual environment, server binaries and model files.
 - **All checks pass but the shortcut fails** — Start the window with `--desktop --no-hotkey` if another app uses Ctrl+Space.
-- **The app opens but an action fails** — Try one action at a time. Check that the target is installed, visible and running at the same Windows privilege level as Spotlight. Menu labels currently use English.
+- **The app opens but an action fails** — Try one action at a time. Check that the target is installed, visible and running at the same Windows privilege level as TaskDive. Menu labels currently use English.
 
-For more diagnostics, see the [laptop checklist](SETUP.md#spotlight-on-another-windows-laptop). The launcher updates its own runtime cache and leaves your Git checkout alone.
+For more diagnostics, see the [laptop checklist](SETUP.md#taskdive-on-another-windows-laptop). The launcher updates its own runtime cache and leaves your Git checkout alone.
 
 ## Approval demo
 
@@ -59,9 +59,9 @@ Use `python -m taskdive.hud --demo` for the simulated event sequence and target 
 
 ## Workflows
 
-Choose **Workflows** in Spotlight or **Open Workflows** in its tray menu. To open the same site from the project folder, run `.\.venv\Scripts\python.exe -m web --open`.
+Choose **Workflows** in TaskDive or **Open Workflows** in its tray menu. To open the same site from the project folder, run `.\.venv\Scripts\python.exe -m web --open`.
 
-The [Workflows page](http://127.0.0.1:8765/workflows) shows your local tasks. Choose **Quick note**, **Calculate**, **Arrange windows** or **New task**. Select **Open in Spotlight**, review the command on your PC and press **Enter** to run it. Use **Esc** to interrupt. See the [workflow guide](docs/studio.md) for saved tasks and troubleshooting.
+The [Workflows page](http://127.0.0.1:8765/workflows) shows your local tasks. Choose **Quick note**, **Calculate**, **Arrange windows** or **New task**. Select **Open in TaskDive**, review the command on your PC and press **Enter** to run it. Use **Esc** to interrupt. See the [workflow guide](docs/studio.md) for saved tasks and troubleshooting.
 
 ## The Problem
 
@@ -98,7 +98,7 @@ TaskDive separates perception, privacy enforcement, hybrid grounding, policy saf
 
 ```mermaid
 flowchart LR
-    U["User Input<br/>Ctrl+Space Spotlight / Voice Interrupt"] --> P["1. Privacy Enclave Agent<br/>Offline OCR + NER + Visual Masking<br/>Ephemeral Token Vault (0 KB Egress)"]
+    U["User Input<br/>Ctrl+Space TaskDive / Voice Interrupt"] --> P["1. Privacy Enclave Agent<br/>Offline OCR + NER + Visual Masking<br/>Ephemeral Token Vault (0 KB Egress)"]
     P --> G["2. Hybrid Grounding & Planner Agent<br/>Tier 1: Native UIA Graph (~15ms)<br/>Tier 2: Cropped ROI -> Local llama-server VLM"]
     G --> S["3. Policy Guard & HITL Agent<br/>Risk Classifier (Read / Reversible / Commit)<br/>AR Target Overlay + Approval Pill HUD"]
     S -->|Approved| E["OS Kinematics Executor<br/>Token Re-hydration at Keystroke Time"]
@@ -140,15 +140,15 @@ The optional inspection tools include a recorded replay viewer. The Workflows we
 - Drag an interactive **Before / After PII Redaction Diff Slider** (*Raw Frame ↔ Token-Masked Frame*).
 - Inspect live **Tier-1 UIA vs. Tier-2 VLM Crop** overlays, HITL Approval Pill checkpoints, recovery branches, `execution_time_ms`, and **ROI metrics** (cloud cost avoided + human hours saved) directly in any browser.
 
-### 6. Interruptible Spotlight & Optional Local Voice Steering
-- **`Ctrl+Space` Spotlight HUD:** Lightweight top-of-screen command bar with live step breadcrumbs, AR target highlights, and instant **`Esc` interrupt / mid-flight plan steering**.
+### 6. Interruptible TaskDive & Optional Local Voice Steering
+- **`Ctrl+Space` TaskDive HUD:** Lightweight top-of-screen command bar with live step breadcrumbs, AR target highlights, and instant **`Esc` interrupt / mid-flight plan steering**.
 - **Optional Local Voice Mode (`Ctrl+Shift+Space`):** Extensible hook for offline speech-to-intent and conversational follow-ups without sending audio or screen captures outside localhost.
 
 ---
 
 ## Example Workflows
 
-| Command in `Ctrl+Space` Spotlight | How TaskDive Executes It |
+| Command in `Ctrl+Space` TaskDive | How TaskDive Executes It |
 | :--- | :--- |
 | *"Extract invoice totals from `invoice_104.pdf` and enter them into the ERP Billing window."* | PII Enclave tokenizes vendor/bank IDs → UIA reads PDF & locates ERP window → Cropped VLM grounds legacy ERP grid cells → ROI-SSIM verifies entry → HITL Pill pauses before `Submit`. |
 | *"Reconcile pending rows in `expenses.xlsx` against the local portal and flag mismatches."* | Hybrid Graph reads spreadsheet cells via Tier-1 UIA/parser → cross-checks portal table via Tier-2 ROI VLM → logs discrepancies + latency/ROI metrics to SQLite. |
@@ -174,7 +174,7 @@ TaskDive-AI-Agent-Hackathon-2026/
     │   ├── agents/         # Planner, Executor, Verifier & Episodic Recovery orchestration
     │   ├── guard/          # Action risk classifier, 0 KB egress monitor & HITL policy gate
     │   ├── memory/         # SQLite telemetry ledger & episodic blocker recovery store
-    │   ├── hud/            # Ctrl+Space Spotlight bar, AR target overlay & Approval Pill
+    │   ├── hud/            # Ctrl+Space TaskDive bar, AR target overlay & Approval Pill
     │   └── sandbox/        # Trace exporter (scrubbed frames + state graph for Judge Mode)
     ├── web/                # FastAPI Studio (/workflows, /audit, /sandbox Judge Replay UI)
     └── tests/              # Deterministic UIA, PII token vault & ROI-SSIM unit tests
@@ -189,7 +189,7 @@ TaskDive-AI-Agent-Hackathon-2026/
 | **Local VLM Inference** | `Qwen3-VL-4B-Instruct` via `llama-server` | Local vision grounding on cropped ROI tiles (`127.0.0.1`, 0 KB cloud egress) |
 | **Native UI Graph** | `uiautomation` + Windows DWM / Win32 APIs | Fast-path ~15 ms semantic control lookup & window layout verification |
 | **Capture & Vision** | `mss` + `OpenCV` + `scikit-image` (SSIM) | High-speed DPI-aware capture, ROI cropping, PII masking & state delta verification |
-| **Input & AR HUD** | `PyAutoGUI` / `SendInput` + `PyQt5` / `CustomTkinter` | Smooth pointer kinematics, Spotlight bar, AR bounding-box & HITL Approval Pill |
+| **Input & AR HUD** | `PyAutoGUI` / `SendInput` + `PyQt5` / `CustomTkinter` | Smooth pointer kinematics, TaskDive bar, AR bounding-box & HITL Approval Pill |
 | **Storage & Replay Web** | `SQLite` + `FastAPI` + Jinja2 / Vanilla JS | Execution audit ledger, episodic recovery memory & Hosted Judge Sandbox Replay |
 
 ---
@@ -199,7 +199,7 @@ TaskDive-AI-Agent-Hackathon-2026/
 See [roadmap.md](roadmap.md) for detailed team role assignments, per-phase deliverables, and PR/merge CI gate policies.
 
 - [x] **Phase 1 · Core Architecture, Design System & Privacy Enclave:** Repo contracts, local `llama-server` VLM wrapper, `mss` + OpenCV capture, offline PII token vault, and complete UI/UX design system & wireframes.
-- [x] **Phase 2 · Hybrid Grounding Graph & Core HUD:** Tier-1 Windows UIA resolver, Tier-2 cropped `Qwen3-VL-4B-Instruct` VLM grounder, Cross-Modal Anchor Fusion, `Ctrl+Space` Spotlight HUD, and AR bounding-box overlay.
+- [x] **Phase 2 · Hybrid Grounding Graph & Core HUD:** Tier-1 Windows UIA resolver, Tier-2 cropped `Qwen3-VL-4B-Instruct` VLM grounder, Cross-Modal Anchor Fusion, `Ctrl+Space` TaskDive HUD, and AR bounding-box overlay.
 - [x] **Phase 3 · Policy Safety Guard, HITL Approval Pill & OS Executor:** `SAFE_READ` / `REVERSIBLE_UI` / `EXTERNAL_COMMIT` risk gating, `0 KB Cloud Egress` monitor, keystroke-time token re-hydration, Approval Pill HUD (`Enter` / `Esc` / `E`), and Workflow Studio (`/workflows`).
 - [x] **Phase 4 · ROI-SSIM State Verifier, Episodic Recovery & Audit Studio:** ROI-scoped SSIM + UIA delta verification, SQLite episodic recovery memory, and FastAPI Audit Inspector (`/audit`).
 - [x] **Phase 5 · Hosted Judge Sandbox Replay, Benchmarks & Release:** Scrubbed trace exporter, interactive Judge Sandbox Replay (`/sandbox`) with Raw vs. Redacted diff slider, VLM tuning, canonical end-to-end validation, and release on `main`.

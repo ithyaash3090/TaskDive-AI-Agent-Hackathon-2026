@@ -580,7 +580,7 @@ def close_desktop_app(
     matched: list[tuple[int, str]] = []
     for hwnd, title, stem in windows:
         title_norm = _normalize_label(title)
-        if "taskdive spotlight" in title_norm:
+        if title_norm == "taskdive" or "taskdive spotlight" in title_norm:
             continue
         if not allow_protected and (
             stem in _PROTECTED_PROCESS_STEMS or "antigravity" in title_norm

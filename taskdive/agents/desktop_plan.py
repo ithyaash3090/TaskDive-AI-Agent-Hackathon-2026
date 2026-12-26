@@ -132,7 +132,7 @@ def start_language_server() -> None:
                 binary = LlamaServerRunner(NLP_CONFIG).resolve_binary()
             except FileNotFoundError as exc:
                 raise DesktopError(
-                    "Missing llama-server. Run the Spotlight setup."
+                    "Missing llama-server. Run the TaskDive setup."
                 ) from exc
             process = subprocess.Popen(
                 [

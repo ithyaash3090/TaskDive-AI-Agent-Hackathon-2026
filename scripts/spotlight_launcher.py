@@ -59,7 +59,7 @@ def install_shortcut(remove=False):
     shortcut.WorkingDirectory = str(ROOT)
     shortcut.Arguments = LAUNCH_ARGS
     shortcut.Description = (
-        "TaskDive Hybrid Spotlight - Ctrl+Space - updates from GitHub main"
+        "TaskDive Hybrid - Ctrl+Space - updates from GitHub main"
     )
     shortcut.Save()
 

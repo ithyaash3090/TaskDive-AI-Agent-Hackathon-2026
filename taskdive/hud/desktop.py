@@ -1,4 +1,4 @@
-"""Bridge the native Spotlight session to local inference and Windows input."""
+"""Bridge the native TaskDive session to local inference and Windows input."""
 
 from __future__ import annotations
 
@@ -120,7 +120,7 @@ class DesktopRunner(QObject):
                 ready = threading.Event()
                 self.release_focus.emit(run_id, ready)
                 if not ready.wait(4) or stop.is_set():
-                    raise DesktopError("Spotlight couldn’t release focus.")
+                    raise DesktopError("TaskDive couldn’t release focus.")
                 desktop = WindowsDesktop(auto, stop, enclave)
                 for index, step in enumerate(plan.steps, 1):
                     if stop.is_set():
@@ -152,7 +152,7 @@ class DesktopRunner(QObject):
             if isinstance(exc, DesktopError):
                 message = str(exc)
             elif isinstance(exc, (VLMTimeoutError, VLMUnavailableError)):
-                message = "Qwen 3B did not respond on port 8081. Run the Spotlight setup check."
+                message = "Qwen 3B did not respond on port 8081. Run the TaskDive setup check."
             else:
                 message = (
                     "Qwen could not plan this request. Try one action and name the app."

@@ -154,8 +154,8 @@ async function refresh() {
   }
   $("#spotlight").classList.toggle("online", !!spotlight.connected);
   $(".keys").hidden = !spotlight.shortcut;
-  $("#connection").textContent = spotlight.connected ? "Spotlight" : "Spotlight offline";
-  $("#spotlight").title = spotlight.connected ? "Open Spotlight" : "How to connect Spotlight";
+  $("#connection").textContent = spotlight.connected ? "Open TaskDive" : "TaskDive offline";
+  $("#spotlight").title = spotlight.connected ? "Open TaskDive" : "How to connect TaskDive";
 }
 
 function show(title, type, form = false) {
@@ -182,8 +182,8 @@ function compose(type = "task", task = null) {
   $("#prompt").textContent = label || "";
   prompt.placeholder = example || "";
   prompt.value = task?.name || "";
-  $("#hint").textContent = windows ? "Choose an app that’s already open. Review the command in Spotlight."
-    : "Review the command in Spotlight and press Enter to start.";
+  $("#hint").textContent = windows ? "Choose an app that’s already open. Review the command in TaskDive."
+    : "Review the command in TaskDive and press Enter to start.";
   show(task ? "Saved task" : title, type, true);
   (windows ? $("#application") : prompt).focus();
 }
@@ -191,7 +191,7 @@ function command() {
   const text = prompt.value.trim();
   let value = text;
   if (kind !== "windows" && !text) throw new Error("Enter a task first.");
-  if (/[\r\n\t]/.test(text)) throw new Error("Use a single line of text for Spotlight.");
+  if (/[\r\n\t]/.test(text)) throw new Error("Use a single line of text for TaskDive.");
   if (kind === "note") {
     if (text.length > 512 || text.includes('"')) throw new Error("Use up to 512 characters without double quotes.");
     value = 'Open Notepad and type "' + text + '"';
@@ -206,7 +206,7 @@ function command() {
     value = ["left", "right"].includes(mode) ? "Move " + app + " to the " + mode
       : (mode === "restore" ? "Restore " : "Maximize ") + app;
   }
-  if (value.length > (spotlight.limit || 800)) throw new Error("Shorten the task to fit in Spotlight.");
+  if (value.length > (spotlight.limit || 800)) throw new Error("Shorten the task to fit in TaskDive.");
   return value;
 }
 
@@ -221,12 +221,12 @@ async function present(value = "") {
     });
     if (response.status === 503) {
       if (!value) {
-        show("Connect Spotlight", "task");
-        $("#details").append(node("p", "Start TaskDive from the Windows tray. For first-time setup, run Setup-Spotlight.cmd in the TaskDive folder."),
+        show("Connect TaskDive", "task");
+        $("#details").append(node("p", "Open TaskDive from the Windows tray. On a new PC, run the Windows setup script in the project folder first."),
           button("Reconnect", () => present()));
         return;
       }
-      throw new Error("Spotlight is offline. Start it on this PC, then try again or save your task for later.");
+      throw new Error("TaskDive is offline. Start it on this PC, then try again or save your task for later.");
     }
     if (!response.ok) {
       const { detail } = await response.json();
@@ -235,7 +235,7 @@ async function present(value = "") {
     dialog.close();
     if (value) {
       switchView("recent");
-      toast("Review the task in Spotlight and press Enter to start.");
+      toast("Review the task in TaskDive and press Enter to start.");
     }
   } catch (error) {
     const text = error.name === "Error" ? error.message : "Can’t reach TaskDive. Check the local app and try again.";
@@ -258,7 +258,7 @@ async function inspect(task) {
   const name = node("p", task.name);
   panel.append(meta, name);
   if (task.live) {
-    panel.append(button("Open Spotlight", () => present()));
+    panel.append(button("Open TaskDive", () => present()));
     return;
   }
   const info = node("div");

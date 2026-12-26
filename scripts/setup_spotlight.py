@@ -1,4 +1,4 @@
-"""Set up and diagnose the Windows Spotlight controller on a new PC."""
+"""Set up and diagnose the Windows TaskDive controller on a new PC."""
 
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def run(check_only: bool) -> None:
     print(f"Loaded {len(load_intents().labels)} intent classes.")
     check_planner()
     check_desktop()
-    print("Spotlight is ready. No desktop actions were executed during the checks.")
+    print("TaskDive is ready. No desktop actions were executed during the checks.")
 
 
 def main() -> int:
@@ -159,5 +159,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except Exception as exc:
-        print(f"Spotlight setup failed ({type(exc).__name__}): {exc}", file=sys.stderr)
+        print(f"TaskDive setup failed ({type(exc).__name__}): {exc}", file=sys.stderr)
         sys.exit(1)

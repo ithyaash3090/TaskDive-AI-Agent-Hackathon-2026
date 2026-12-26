@@ -1,4 +1,4 @@
-"""Workflow-only pages and local Spotlight draft handoff."""
+"""Workflow-only pages and local TaskDive draft handoff."""
 
 from __future__ import annotations
 
@@ -71,10 +71,10 @@ def workspace_routes(store: TaskDiveMemoryStore, spotlight: Callable) -> APIRout
         ):
             raise HTTPException(403, "Open Workflows on this PC.")
         if draft.command and not draft.command.isprintable():
-            raise HTTPException(422, "Use one line of text for Spotlight.")
+            raise HTTPException(422, "Use one line of text for TaskDive.")
         result = spotlight(draft.command.strip())
         if not result["connected"]:
-            raise HTTPException(503, "Start Spotlight on this PC and try again.")
+            raise HTTPException(503, "Start TaskDive on this PC and try again.")
         if "error" in result:
             raise HTTPException(409, result["error"])
         return {"presented": True}
