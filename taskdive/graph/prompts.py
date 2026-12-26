@@ -74,7 +74,8 @@ def build_planning_prompt(
         "raw values. Classify every step's risk_tier strictly as one of: "
         f"{tiers}. Tag irreversible actions (Send, Pay, Delete, Submit, Approve) "
         f"as {RiskTier.EXTERNAL_COMMIT.value}. Each step object must contain keys: "
-        "intent, action_type, target_element_id, sanitized_payload, risk_tier, "
+        "intent, action_type, target_element_id (str or null), "
+        "sanitized_payload (str or null; null when clicking), risk_tier, "
         "rationale. Respond strictly with valid JSON."
     )
     controls = [
@@ -110,8 +111,8 @@ def build_recovery_prompt(
     compact: bool = True,
 ) -> PromptBundle:
     """Build low-token Recovery Agent prompt with single-shot ROI coordinates."""
-    blockers = "|".join(b.value for b in BlockerClass)
-    tiers = "|".join(t.value for t in RiskTier)
+    blocker_csv = ", ".join(b.value for b in BlockerClass)
+    tier_csv = ", ".join(t.value for t in RiskTier)
     expected_keys = (
         "blocker_class",
         "recovery_action",
@@ -129,11 +130,11 @@ def build_recovery_prompt(
             else ""
         )
         system_prompt = (
-            f"TaskDive Recovery.{grid_tag} Return JSON only: "
-            f'{{"blocker_class":"{blockers}",'
-            '"recovery_action":"key|click|wait|reground",'
-            '"target_description":"str","bbox_1000":[x1,y1,x2,y2]|null,'
-            f'"wait_ms":int,"risk_tier":"{tiers}","rationale":"short"}}.'
+            f"TaskDive Recovery.{grid_tag} Pick one blocker_class in [{blocker_csv}], "
+            "one recovery_action in [key, click, wait, reground], "
+            f"one risk_tier in [{tier_csv}]. Return compact single-line JSON keys: "
+            "blocker_class, recovery_action, target_description, bbox_1000 "
+            "([x1,y1,x2,y2] ints or null), wait_ms (int), risk_tier, rationale."
         )
         parts = [
             f"Win:{active_window or 'unknown'}",
@@ -157,9 +158,9 @@ def build_recovery_prompt(
         system_prompt = (
             "You are TaskDive's Episodic Recovery Agent. Inspect the UI state and "
             "classify the blocker strictly into one of: "
-            f"{blockers.replace('|', ', ')}. {grid_note}"
+            f"{blocker_csv}. {grid_note}"
             "Propose a single deterministic recovery step with risk_tier in "
-            f"[{tiers.replace('|', ', ')}]. Include bbox_1000 ([x1,y1,x2,y2] or null) "
+            f"[{tier_csv}]. Include bbox_1000 ([x1,y1,x2,y2] or null) "
             "and wait_ms (integer milliseconds) to avoid extra grounding round-trips. "
             "Respond strictly with valid JSON containing keys: blocker_class, "
             "recovery_action, target_description, bbox_1000, wait_ms, risk_tier, rationale."

@@ -209,7 +209,7 @@ def test_recovery_agent_uses_cropped_roi_max_tokens_and_single_shot_bbox() -> No
     assert outcome.healed is True
     assert outcome.blocker == BlockerClass.MODAL_POPUP
     assert len(captured_payloads) == 1
-    assert captured_payloads[0]["max_tokens"] == 160
+    assert captured_payloads[0]["max_tokens"] == 240
 
     img_part = captured_payloads[0]["messages"][1]["content"][0]["image_url"]["url"]
     b64_data = img_part.split(",", 1)[1]

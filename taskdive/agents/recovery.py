@@ -9,7 +9,7 @@ from typing import Any, Protocol
 from uuid import uuid4
 
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from taskdive.agents.executor import OSKinematicsExecutor
 from taskdive.bus import InMemoryEventBus
@@ -100,6 +100,28 @@ class _RawVLMRecovery(BaseModel):
     wait_ms: int = 0
     risk_tier: str = RiskTier.REVERSIBLE_UI.value
     rationale: str = ""
+
+    @field_validator("bbox_1000", mode="before")
+    @classmethod
+    def _coerce_bbox_1000(cls, value: Any) -> list[float] | None:
+        if not isinstance(value, (list, tuple)) or len(value) != 4:
+            return None
+        coords: list[float] = []
+        for item in value:
+            if isinstance(item, bool) or not isinstance(item, (int, float)):
+                return None
+            coords.append(float(item))
+        return coords
+
+    @field_validator("wait_ms", mode="before")
+    @classmethod
+    def _coerce_wait_ms(cls, value: Any) -> int:
+        if value is None or isinstance(value, bool):
+            return 0
+        try:
+            return max(0, int(value))
+        except (TypeError, ValueError):
+            return 0
 
 
 def _resolve_vlm_box(
@@ -228,7 +250,7 @@ class BlockerClassifier:
         masked_image_png: bytes | None = None,
         crop_spec: ROICropSpec | None = None,
         recent_blockers: Sequence[str] = (),
-        max_tokens: int = 160,
+        max_tokens: int = 240,
     ) -> tuple[BlockerClass, _RawVLMRecovery | None]:
         """Classify blocker deterministically first, escalating to VLM if unknown."""
         explicit_blocker = (

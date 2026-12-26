@@ -101,3 +101,36 @@ def test_tuned_runner_command_and_sampling_payload(tmp_path: Path) -> None:
     assert captured[0]["top_p"] == pytest.approx(0.9)
     assert captured[0]["repeat_penalty"] == pytest.approx(1.08)
     assert captured[0]["presence_penalty"] == pytest.approx(0.15)
+
+
+def test_live_4b_json_coercions_handle_empty_dicts_and_null_bbox() -> None:
+    from taskdive.agents.planner import _RawPlanResponse
+    from taskdive.agents.recovery import _RawVLMRecovery
+
+    plan = _RawPlanResponse.model_validate(
+        {
+            "steps": [
+                {
+                    "intent": "Click Next",
+                    "action_type": "click",
+                    "target_element_id": {},
+                    "sanitized_payload": {},
+                    "risk_tier": "REVERSIBLE_UI",
+                }
+            ]
+        }
+    )
+    assert plan.steps[0].target_element_id is None
+    assert plan.steps[0].sanitized_payload is None
+
+    rec = _RawVLMRecovery.model_validate(
+        {
+            "blocker_class": "MODAL_POPUP",
+            "recovery_action": "click",
+            "target_description": "Dismiss",
+            "bbox_1000": [None, None, None, None],
+            "wait_ms": None,
+        }
+    )
+    assert rec.bbox_1000 is None
+    assert rec.wait_ms == 0
