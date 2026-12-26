@@ -60,7 +60,7 @@ flowchart LR
 
 ### Ithyaash — Team Lead & AI / Model Architect
 - [x] Scaffold core package layout (`taskdive/`, `web/`, `tests/`), typed event-bus message contracts, and shared configuration schemas.
-- [ ] Integrate local `llama-server` runtime wrapper for `Qwen3-VL-4B-Instruct` on `127.0.0.1` with health-check, timeout, and structured JSON output parsing.
+- [x] Integrate local `llama-server` runtime wrapper for `Qwen3-VL-4B-Instruct` on `127.0.0.1` with health-check, timeout, and structured JSON output parsing.
 - [ ] Author VLM prompt templates and ROI coordinate-grid encoding specs for cropped UI grounding; lead Phase 1 PR reviews.
 
 ### Pranav — UI/UX Lead & Frontend Designer
