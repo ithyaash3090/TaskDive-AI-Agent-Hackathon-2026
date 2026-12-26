@@ -1,5 +1,12 @@
 """Hybrid UIA-first + cropped local VLM grounding graph."""
 
+from taskdive.graph.anchor_fusion import (
+    AnchorFusionEngine,
+    AnchorRegistry,
+    CrossModalAnchor,
+    bounding_box_iou,
+    box_contains_center,
+)
 from taskdive.graph.hybrid_router import (
     GroundingResult,
     HybridGroundingRouter,
@@ -47,6 +54,9 @@ from taskdive.graph.vlm_client import (
 )
 
 __all__ = [
+    "AnchorFusionEngine",
+    "AnchorRegistry",
+    "CrossModalAnchor",
     "CroppedVisionGrounder",
     "GroundingResult",
     "HealthStatus",
@@ -67,6 +77,8 @@ __all__ = [
     "VLMUnavailableError",
     "VisionGroundingOutcome",
     "WindowGeometry",
+    "bounding_box_iou",
+    "box_contains_center",
     "build_grounding_prompt",
     "build_planning_prompt",
     "build_recovery_prompt",
