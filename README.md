@@ -3,11 +3,20 @@
 > **TaskDive | AI Agent Hackathon 2026 (Phase-Based Build)**  
 > **100% Local · Privacy-First · Hybrid UIA + Vision Grounding · Human-in-the-Loop Safe Execution**
 
-> **Repository Status:** Initialized with architectural specification ([README.md](README.md)), 5-phase team execution plan ([roadmap.md](roadmap.md)), and CI quality/budget workflows (`.github/workflows/`).
+> **Repository status** · Phase 1 is in progress. See the [team roadmap](roadmap.md) for completed items. The architecture and performance targets below describe the planned agent.
 
 ---
 
 ## Phase 1 design previews
+
+Start the [Studio preview](docs/studio.md) from the repository root.
+
+```powershell
+python -m pip install fastapi uvicorn jinja2
+python -m uvicorn web.preview:app --host 127.0.0.1 --port 8765
+```
+
+Open [Workflows](http://127.0.0.1:8765/workflows), [Audit inspector](http://127.0.0.1:8765/audit) or [Judge replay](http://127.0.0.1:8765/sandbox). These read-only layouts use synthetic traces and need no model or desktop access.
 
 Open [the design system](web/prototypes/design.html) in a local browser after cloning the repository. The [design guide](docs/design-system.md) maps visual roles and interaction rules to the desktop HUD and Studio.
 

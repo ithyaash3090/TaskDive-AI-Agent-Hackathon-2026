@@ -32,7 +32,7 @@ review. The simulation must remain separate from the execution path.
 
 ## Browser regression tests
 
-Install `python -m pip install -r requirements-ui-tests.txt` and run `python -m pytest tests`.
+Install `python -m pip install -r requirements-ui-tests.txt` and run `python -m pytest tests/test_design.py tests/test_hud.py`.
 Tests use installed Edge on Windows, Google Chrome on Ubuntu runners or a Playwright
 Chromium installation (`python -m playwright install chromium` on Linux and macOS).
 Set `TASKDIVE_CHROMIUM` to a Chromium executable path to override discovery.

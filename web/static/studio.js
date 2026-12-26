@@ -1,0 +1,111 @@
+"use strict";
+
+const filter = document.querySelector("#filter");
+if (filter) {
+  const rows = Array.from(document.querySelectorAll("[data-status]"));
+  const selected = rows.find(row => row.hasAttribute("aria-current"));
+  const url = new URL(location.href);
+
+  function filterQueue() {
+    const visible = rows.filter(row => !filter.value || row.dataset.status === filter.value);
+    if (!visible.includes(selected)) {
+      // Refresh the server-rendered inspector and all of its links together.
+      const target = new URL(visible[0].href);
+      target.searchParams.set("filtered", "1");
+      location.assign(target);
+      return;
+    }
+    for (const row of rows) {
+      row.hidden = !visible.includes(row);
+      const link = new URL(row.href);
+      if (filter.value) link.searchParams.set("filtered", "1");
+      else link.searchParams.delete("filtered");
+      row.href = link;
+    }
+    if (filter.value) url.searchParams.set("filtered", "1");
+    else url.searchParams.delete("filtered");
+    history.replaceState(null, "", url);
+    document.querySelector(".queue .badge").textContent = visible.length;
+  }
+
+  filter.value = url.searchParams.has("filtered") ? selected.dataset.status : "";
+  filterQueue();
+  filter.addEventListener("change", filterQueue);
+  document.addEventListener("keydown", event => {
+    if (event.ctrlKey && event.code === "Space" && !event.repeat) {
+      event.preventDefault();
+      document.querySelector(".composer form").requestSubmit();
+    }
+  });
+}
+
+const seek = document.querySelector("#seek");
+if (seek) {
+  const frames = document.querySelector("#frames");
+  const captions = document.querySelector(".explanation");
+  const rows = document.querySelectorAll("[data-step]");
+  const play = document.querySelector("#play");
+  const prev = document.querySelector("#prev");
+  const next = document.querySelector("#next");
+  const mask = document.querySelector("#mask");
+  const last = Number(seek.max);
+  let timer;
+
+  function stop() {
+    clearInterval(timer);
+    timer = undefined;
+    play.textContent = "Play";
+  }
+
+  function display(step) {
+    seek.value = step;
+    document.querySelector("output").textContent = step + " / " + last;
+    prev.disabled = step === 1;
+    next.disabled = step === last;
+    if (step === last) stop();
+
+    rows.forEach((row, index) => {
+      const active = index + 1 === step;
+      frames.children[index].hidden = !active;
+      captions.children[index].hidden = !active;
+      if (active) row.setAttribute("aria-current", "step");
+      else row.removeAttribute("aria-current");
+    });
+
+    // Keep the frame addressable when switching between audit and replay.
+    const url = new URL(location.href);
+    url.searchParams.set("step", step);
+    history.replaceState(null, "", url);
+    for (const link of document.querySelectorAll("[data-view]")) {
+      const target = new URL(link.href);
+      target.searchParams.set("step", step);
+      link.href = target.href;
+    }
+  }
+
+  function jump(step) {
+    stop();
+    display(step);
+  }
+
+  mask.addEventListener("click", () => {
+    const reveal = frames.classList.toggle("reveal");
+    mask.setAttribute("aria-pressed", String(!reveal));
+  });
+  for (const row of rows) {
+    row.addEventListener("click", () => jump(Number(row.dataset.step)));
+  }
+  seek.addEventListener("input", () => jump(Number(seek.value)));
+  prev.addEventListener("click", () => jump(Number(seek.value) - 1));
+  next.addEventListener("click", () => jump(Number(seek.value) + 1));
+  play.addEventListener("click", () => {
+    if (timer) return stop();
+    if (Number(seek.value) === last) display(1);
+    play.textContent = "Pause";
+    timer = setInterval(() => display(Number(seek.value) + 1), 1800);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stop();
+  });
+  display(Number(seek.value));
+}
