@@ -11,6 +11,7 @@ import numpy as np
 from pydantic import BaseModel, Field, field_validator
 from rapidfuzz import fuzz
 
+from taskdive.agents.app_launcher import is_safe_app_launch_target
 from taskdive.agents.risk_summary import (
     StepAnnotation,
     annotate_step,
@@ -117,7 +118,8 @@ def classify_step_risk(
     action_norm = action_type.strip().lower()
     if action_norm in {"launch", "open", "open_app"}:
         app_key = (payload or "").strip().lower()
-        if app_key in SAFE_LAUNCH_APPS and (
+        is_allowed_app = app_key in SAFE_LAUNCH_APPS or is_safe_app_launch_target(payload)
+        if is_allowed_app and (
             model_risk is None or model_risk.strip().upper() != RiskTier.EXTERNAL_COMMIT.value
         ):
             return RiskTier.REVERSIBLE_UI

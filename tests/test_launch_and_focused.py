@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 
+from pathlib import Path
+
 import httpx
 import numpy as np
+import pytest
 
 from taskdive import (
     BoundingBox,
@@ -16,14 +19,17 @@ from taskdive import (
     VLMConfig,
 )
 from taskdive.agents import (
+    AppLaunchError,
+    DesktopAppResolver,
     OSKinematicsExecutor,
     PlannerAgent,
     classify_step_risk,
+    is_safe_app_launch_target,
 )
 from taskdive.enclave import PIIEnclave
 from taskdive.graph import LlamaServerClient
 from taskdive.guard import PolicyGate
-from taskdive.schemas import GroundSource
+from taskdive.schemas import ApprovalDecision, GroundSource
 
 
 class _LaunchSpyBackend:
@@ -150,3 +156,182 @@ def test_planner_resolves_virtual_screen_and_executor_skips_click_on_focused() -
     assert ("launch_app", "notepad") in backend.calls
     assert ("write_text", "hello world") in backend.calls
     assert not any(op == "click" for op, _ in backend.calls)
+
+
+def test_app_launch_safety_validation_allows_multiword_apps_and_blocks_shells() -> None:
+    assert is_safe_app_launch_target("Google Chrome") is True
+    assert is_safe_app_launch_target("Visual Studio Code") is True
+    assert is_safe_app_launch_target("WhatsApp") is True
+    assert is_safe_app_launch_target("whatsapp in brave") is True
+
+    assert is_safe_app_launch_target("powershell -Command ls") is False
+    assert is_safe_app_launch_target("cmd /c dir") is False
+    assert is_safe_app_launch_target("notepad && calc") is False
+    assert is_safe_app_launch_target("https://web.whatsapp.com") is False
+
+    assert (
+        classify_step_risk(
+            "launch", "Open Google Chrome", model_risk="REVERSIBLE_UI", payload="Google Chrome"
+        )
+        == RiskTier.REVERSIBLE_UI
+    )
+    assert (
+        classify_step_risk(
+            "launch", "Open WhatsApp", model_risk="REVERSIBLE_UI", payload="whatsapp"
+        )
+        == RiskTier.REVERSIBLE_UI
+    )
+
+
+def test_resolver_prefers_native_whatsapp_lnk_or_aumid_when_installed(tmp_path: Path) -> None:
+    menu_dir = tmp_path / "StartMenu"
+    menu_dir.mkdir()
+    (menu_dir / "Uninstall WhatsApp.lnk").write_text("", encoding="utf-8")
+    lnk_file = menu_dir / "WhatsApp.lnk"
+    lnk_file.write_text("", encoding="utf-8")
+
+    resolver_lnk = DesktopAppResolver(
+        start_menu_dirs=[menu_dir],
+        program_dirs=[tmp_path / "Prog"],
+        which_fn=lambda _: None,
+        registry_app_path_fn=lambda _: None,
+        start_apps_provider=lambda: {},
+    )
+    res_lnk = resolver_lnk.resolve_launch_plan("whatsapp")
+    assert res_lnk.found_native is True
+    assert res_lnk.kind == "lnk"
+    assert res_lnk.executable == str(lnk_file)
+
+    resolver_uwp = DesktopAppResolver(
+        start_menu_dirs=[],
+        program_dirs=[],
+        which_fn=lambda _: None,
+        registry_app_path_fn=lambda _: None,
+        start_apps_provider=lambda: {
+            "WhatsApp": "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+            "Excel": "Microsoft.Office.EXCEL.EXE.15",
+        },
+    )
+    res_uwp = resolver_uwp.resolve_launch_plan("WhatsApp")
+    assert res_uwp.found_native is True
+    assert res_uwp.kind == "aumid"
+    assert res_uwp.executable.startswith("5319275A.WhatsAppDesktop")
+
+    res_excel = resolver_uwp.resolve_launch_plan("excel")
+    assert res_excel.found_native is True
+    assert res_excel.kind == "aumid"
+
+
+def test_resolver_falls_back_to_installed_browser_when_whatsapp_missing(
+    tmp_path: Path,
+) -> None:
+    prog_dir = tmp_path / "ProgramFiles"
+    brave_exe = prog_dir / "BraveSoftware" / "Brave-Browser" / "Application" / "brave.exe"
+    brave_exe.parent.mkdir(parents=True)
+    brave_exe.write_text("", encoding="utf-8")
+
+    resolver_brave_only = DesktopAppResolver(
+        start_menu_dirs=[],
+        program_dirs=[prog_dir],
+        which_fn=lambda _: None,
+        registry_app_path_fn=lambda _: None,
+        start_apps_provider=lambda: {},
+    )
+    res = resolver_brave_only.resolve_launch_plan("whatsapp")
+    assert res.found_native is False
+    assert res.kind == "browser_url"
+    assert res.browser_name == "Brave Browser"
+    assert res.executable == str(brave_exe)
+    assert res.args == ["https://web.whatsapp.com"]
+
+    edge_exe = prog_dir / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+    edge_exe.parent.mkdir(parents=True)
+    edge_exe.write_text("", encoding="utf-8")
+
+    resolver_edge_and_brave = DesktopAppResolver(
+        start_menu_dirs=[],
+        program_dirs=[prog_dir],
+        which_fn=lambda _: None,
+        registry_app_path_fn=lambda _: None,
+        start_apps_provider=lambda: {},
+    )
+    # Default priority picks Edge over Brave, while explicit "whatsapp in brave" picks Brave.
+    default_res = resolver_edge_and_brave.resolve_launch_plan("whatsapp")
+    assert default_res.browser_name == "Microsoft Edge"
+    explicit_res = resolver_edge_and_brave.resolve_launch_plan("whatsapp in brave")
+    assert explicit_res.browser_name == "Brave Browser"
+
+    empty_resolver = DesktopAppResolver(
+        start_menu_dirs=[],
+        program_dirs=[],
+        which_fn=lambda _: None,
+        registry_app_path_fn=lambda _: None,
+        start_apps_provider=lambda: {},
+    )
+    with pytest.raises(AppLaunchError):
+        empty_resolver.resolve_launch_plan("whatsapp")
+    with pytest.raises(AppLaunchError):
+        empty_resolver.resolve_launch_plan("nonexistent_app_xyz")
+
+
+def test_whatsapp_send_plan_launches_reversibly_then_gates_send_hitl() -> None:
+    steps = [
+        {
+            "intent": "Open WhatsApp",
+            "action_type": "launch",
+            "target_element_id": "active_screen",
+            "sanitized_payload": "whatsapp",
+            "risk_tier": "REVERSIBLE_UI",
+            "rationale": "Launch WhatsApp desktop or web fallback",
+        },
+        {
+            "intent": "Type greeting message",
+            "action_type": "type",
+            "target_element_id": "focused_window",
+            "sanitized_payload": "hello team",
+            "risk_tier": "REVERSIBLE_UI",
+            "rationale": "Draft WhatsApp message",
+        },
+        {
+            "intent": "Send WhatsApp message",
+            "action_type": "key",
+            "target_element_id": "focused_window",
+            "sanitized_payload": "enter",
+            "risk_tier": "EXTERNAL_COMMIT",
+            "rationale": "Send message to recipient",
+        },
+    ]
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": json.dumps({"steps": steps})}}]}
+        )
+
+    client = LlamaServerClient(VLMConfig(), transport=httpx.MockTransport(handler))
+    enclave = PIIEnclave(ocr_fn=lambda _: [])
+    frame = np.full((300, 400, 3), 240, dtype=np.uint8)
+
+    with client, PlannerAgent(client=client, enclave=enclave) as planner:
+        plan = planner.compile_plan(
+            command="send a whatsapp message saying hello team",
+            elements=[],
+            window_title="Desktop",
+            masked_frame=frame,
+        )
+
+    assert plan.steps[0].risk_tier == RiskTier.REVERSIBLE_UI
+    assert plan.steps[1].risk_tier == RiskTier.REVERSIBLE_UI
+    assert plan.steps[2].risk_tier == RiskTier.EXTERNAL_COMMIT
+
+    backend = _LaunchSpyBackend()
+    executor = OSKinematicsExecutor(
+        vault=enclave.vault, policy_gate=PolicyGate(), backend=backend, bus=InMemoryEventBus()
+    )
+    assert executor.execute_step(plan.steps[0]).executed is True
+    assert ("launch_app", "whatsapp") in backend.calls
+    assert executor.execute_step(plan.steps[2]).executed is False
+    approved = executor.execute_step(
+        plan.steps[2],
+        approval_decision=ApprovalDecision(step_id=plan.steps[2].step_id, approved=True),
+    )
+    assert approved.executed is True
