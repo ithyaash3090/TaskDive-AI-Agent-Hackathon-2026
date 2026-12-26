@@ -1,0 +1,658 @@
+"""Local Windows app discovery, visual grounding and verified desktop operations."""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import re
+import threading
+import time
+from collections.abc import Callable
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from taskdive.agents.desktop_plan import APPS, MENUS, Action, DesktopError
+from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend
+from taskdive.enclave import PIIEnclave, ScreenCapturer
+from taskdive.graph.uia_tree import UIATreeBuilder, get_window_geometry
+from taskdive.schemas import (
+    BoundingBox,
+    GroundSource,
+    PlannedStep,
+    RiskTier,
+    UIElementNode,
+)
+
+# Only the controller chooses the executable, key sequence and screen position.
+PROGRAMS = {
+    "notepad": ("notepad.exe",),
+    "calculator": ("calculatorapp.exe", "calculator.exe", "calc.exe"),
+    "paint": ("mspaint.exe",),
+    "explorer": ("explorer.exe",),
+    "edge": ("msedge.exe",),
+    "chrome": ("chrome.exe",),
+    "brave": ("brave.exe",),
+    "firefox": ("firefox.exe",),
+    "code": ("code.exe",),
+    "word": ("winword.exe",),
+    "excel": ("excel.exe",),
+}
+SHORTCUTS = {
+    "select_all": "ctrl+a",
+    "copy": "ctrl+c",
+    "undo": "ctrl+z",
+    "redo": "ctrl+y",
+    "new_tab": "ctrl+t",
+    "next_tab": "ctrl+tab",
+    "previous_tab": "ctrl+shift+tab",
+}
+BROWSERS = {"chrome", "firefox", "edge", "brave"}
+WINDOW_ACTIONS = {"minimize": 6, "maximize": 3, "restore": 9}
+
+
+def installed_program(app: str) -> Path:
+    import winreg
+
+    windows = Path(os.environ["SYSTEMROOT"])
+    system = windows / "System32"
+    fixed = {
+        "notepad": system / "notepad.exe",
+        "calculator": system / "calc.exe",
+        "explorer": windows / "explorer.exe",
+        "paint": system / "mspaint.exe",
+    }
+    if app in fixed and fixed[app].is_file():
+        return fixed[app]
+    if app == "paint":
+        alias = Path(os.environ["LOCALAPPDATA"]) / "Microsoft/WindowsApps/mspaint.exe"
+        if alias.is_file():
+            return alias
+    if app == "code":
+        for base in (
+            Path(os.environ["LOCALAPPDATA"]) / "Programs",
+            Path(os.environ["PROGRAMFILES"]),
+        ):
+            code = base / "Microsoft VS Code/Code.exe"
+            if code.is_file():
+                return code
+    exe = PROGRAMS[app][0]
+    key = rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}"
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, key) as entry:
+                path = Path(
+                    os.path.expandvars(winreg.QueryValueEx(entry, "")[0].strip('"'))
+                )
+            if (
+                path.is_absolute()
+                and not path.drive.startswith("\\")
+                and path.is_file()
+                and path.name.lower() == exe
+            ):
+                return path
+        except OSError:
+            continue
+    raise DesktopError(f"Couldn’t locate {app.title()} on this PC.")
+
+
+def visible_shape(bgr: np.ndarray) -> bool:
+    """Reject blank or hidden controls before any pointer dispatch."""
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    edges = cv2.Canny(gray, 28, 85)
+    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    return any(max(cv2.boundingRect(contour)[2:]) >= 4 for contour in contours)
+
+
+def changed(before: np.ndarray, after: np.ndarray) -> bool:
+    if before.shape != after.shape:
+        return True
+    delta = cv2.absdiff(before, after)
+    gray = cv2.cvtColor(delta, cv2.COLOR_BGR2GRAY)
+    return np.count_nonzero(gray > 24) > 12
+
+
+def menu_target(nodes: list[UIElementNode], label: str) -> UIElementNode:
+    """WinUI may expose both a menu item and its button at identical bounds."""
+    matches = [
+        node
+        for node in nodes
+        if node.name.lower() == label.lower()
+        and node.control_type in {"MenuItemControl", "ButtonControl", "TabItemControl"}
+        and node.properties.get("is_enabled", True)
+    ]
+    if not matches or any(node.bounds != matches[0].bounds for node in matches):
+        raise DesktopError("Couldn’t find one matching menu.")
+    return matches[0]
+
+
+def locate_control(reference: np.ndarray, region: np.ndarray) -> tuple[int, int] | None:
+    """Locate the control's visual center again in a wider live crop."""
+    height, width = reference.shape[:2]
+    if (
+        height > region.shape[0]
+        or width > region.shape[1]
+        or not visible_shape(reference)
+    ):
+        return None
+    scores = cv2.matchTemplate(
+        cv2.cvtColor(region, cv2.COLOR_BGR2GRAY),
+        cv2.cvtColor(reference, cv2.COLOR_BGR2GRAY),
+        cv2.TM_CCOEFF_NORMED,
+    )
+    _, score, _, (x, y) = cv2.minMaxLoc(scores)
+    if score < 0.84:
+        return None
+    return x + width // 2, y + height // 2
+
+
+def matches_result(expression: str, display: str) -> bool:
+    """Cross-check the visible result of a validated arithmetic expression."""
+    parts = re.split(r"([+*/-])", expression)
+    terms = [Decimal(parts[0])]
+    for op, digits in zip(parts[1::2], parts[2::2], strict=True):
+        value = Decimal(digits)
+        if op in "+-":
+            terms.append(value if op == "+" else -value)
+        elif op == "*":
+            terms[-1] *= value
+        else:
+            terms[-1] /= value
+    expected = sum(terms)
+    try:
+        shown = Decimal(display.replace("−", "-").replace(",", ""))
+    except InvalidOperation:
+        return False
+    return shown.is_finite() and abs(shown - expected) <= abs(expected) * Decimal(
+        "1e-12"
+    )
+
+
+class GuardedInput(PyAutoGUIBackend):
+    """Recheck the foreground and cancellation at the actual input boundary."""
+
+    def __init__(self, check: Callable[[], None]):
+        super().__init__()
+        self.check = check
+        self.verify_point = None
+
+    def move_to(self, x, y, duration=0.12):
+        self.check()
+        super().move_to(x, y, duration)
+
+    def click(self, x, y, button="left", clicks=1):
+        self.check()
+        if self.verify_point:
+            self.verify_point(x, y)
+        self.check()
+        super().click(x, y, button, clicks)
+
+    def hotkey(self, *keys):
+        self.check()
+        super().hotkey(*keys)
+
+    def scroll(self, clicks, x=None, y=None):
+        self.check()
+        super().scroll(clicks, x, y)
+
+
+class WindowsDesktop:
+    def __init__(self, auto, cancel: threading.Event, enclave: PIIEnclave):
+        self.auto = auto
+        self.cancel = cancel
+        self.enclave = enclave
+        self.capture = ScreenCapturer()
+        self.tree = UIATreeBuilder(max_depth=13, max_nodes=300)
+        self.hwnd = 0
+        self.app = ""
+        self.fresh_document = False
+        self.input = GuardedInput(self.check)
+        self.executor = OSKinematicsExecutor(
+            vault=enclave.vault, backend=self.input, move_duration_s=0.05
+        )
+
+    def check(self):
+        if self.cancel.is_set():
+            raise DesktopError("Stopped.")
+        if self.hwnd and self.auto.GetForegroundWindow() != self.hwnd:
+            raise DesktopError(
+                "Focus changed. Switch back to the intended app and retry."
+            )
+
+    def wait(self, condition, message, timeout=4):
+        deadline = time.monotonic() + timeout
+        while not self.cancel.is_set():
+            result = condition()
+            if result:
+                return result
+            if time.monotonic() >= deadline:
+                raise DesktopError(message)
+            self.cancel.wait(0.1)
+        raise DesktopError("Stopped.")
+
+    def identify(self, window):
+        if window is None:
+            return ""
+        pid = window.ProcessId
+        name = next(
+            (p.exeName.lower() for p in self.auto.GetProcesses(False) if p.pid == pid),
+            "",
+        )
+        if name == "explorer.exe" and window.ClassName not in {
+            "CabinetWClass",
+            "ExploreWClass",
+        }:
+            return ""
+        if name == "applicationframehost.exe" and window.Name == "Calculator":
+            return "calculator"
+        return next((app for app, names in PROGRAMS.items() if name in names), "")
+
+    def frame(self):
+        self.check()
+        geometry = get_window_geometry(self.hwnd)
+        if not geometry:
+            raise DesktopError("The target window disappeared.")
+        return self.capture.capture_region(geometry.bounds).image_bgr
+
+    def dispatch(self, action: str, target: UIElementNode, payload=None):
+        self.check()
+        step = PlannedStep(
+            intent=action,
+            action_type=action,
+            target=target,
+            sanitized_payload=payload,
+            risk_tier=RiskTier.REVERSIBLE_UI,
+        )
+        outcome = self.executor.execute_step(step)
+        if not outcome.executed:
+            raise DesktopError("The action was blocked by the desktop policy.")
+
+    def window_target(self):
+        geometry = get_window_geometry(self.hwnd)
+        if not geometry:
+            raise DesktopError("Window unavailable.")
+        return UIElementNode(
+            element_id=str(self.hwnd),
+            name=self.app,
+            bounds=geometry.bounds,
+            source=GroundSource.UIA_FAST_PATH,
+        )
+
+    def click(self, target: UIElementNode):
+        """Use a fresh crop, reject covered buttons, then click via the executor."""
+        self.check()
+        box = target.bounds
+        image = self.capture.capture_region(box).image_bgr
+        search = BoundingBox(
+            x=max(0, box.x - 14),
+            y=max(0, box.y - 14),
+            width=box.width + 28,
+            height=box.height + 28,
+        )
+        center = locate_control(image, self.capture.capture_region(search).image_bgr)
+        if center is None:
+            raise DesktopError("Couldn’t see the requested control.")
+        x, y = search.x + center[0], search.y + center[1]
+
+        def verify_point(x, y):
+            found = self.auto.ControlFromPoint(x, y)
+            if not found or not found.IsEnabled:
+                raise DesktopError("The target is unavailable.")
+            automation_id = target.properties.get("automation_id")
+            if found.Name.strip() != target.name or (
+                automation_id and found.AutomationId != automation_id
+            ):
+                raise DesktopError("The target moved or is covered.")
+            top = found.GetTopLevelControl()
+            if not top or (self.hwnd and top.NativeWindowHandle != self.hwnd):
+                raise DesktopError("Another window covers the target.")
+            if not self.hwnd and top.ClassName != "Shell_TrayWnd":
+                raise DesktopError("Couldn’t verify the taskbar icon.")
+
+        verify_point(x, y)
+        point = target.model_copy(
+            update={"bounds": BoundingBox(x=x, y=y, width=1, height=1)}
+        )
+        self.input.verify_point = verify_point
+        try:
+            self.dispatch("click", point)
+        finally:
+            self.input.verify_point = None
+
+    def taskbar_button(self, app):
+        shell = ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None)
+        if not shell:
+            return None
+        snapshot = self.tree.build_snapshot(shell)
+        for node in snapshot.nodes:
+            label = re.split(r" - |,", node.name.lower(), maxsplit=1)[0].strip()
+            if node.control_type != "ButtonControl" or label not in APPS[app]:
+                continue
+            if not node.properties.get("is_enabled", True):
+                continue
+            if node.bounds.width > 300 or node.bounds.height > 150:
+                continue
+            if visible_shape(self.capture.capture_region(node.bounds).image_bgr):
+                return node
+        return None
+
+    def open_app(self, app, *, switch=False):
+        self.hwnd = 0
+        self.check()
+        current = self.auto.GetForegroundControl()
+        if self.identify(current) == app:
+            self.hwnd = current.NativeWindowHandle
+        else:
+            button = self.taskbar_button(app)
+            self.check()
+            if switch:
+                self.focus_existing(app, button)
+            elif button:
+                self.click(button)
+            else:
+                path = installed_program(app)
+                self.check()
+                os.startfile(str(path))
+
+            def activated():
+                window = self.auto.GetForegroundControl()
+                if self.identify(window) == app:
+                    return window.NativeWindowHandle
+                return None
+
+            self.hwnd = self.wait(
+                activated, f"Couldn’t verify {app.title()} in front.", 10
+            )
+        self.app = app
+        self.fresh_document = app == "notepad" and not switch
+        self.wait(
+            lambda: visible_shape(self.frame()),
+            "The app opened but its window is blank.",
+        )
+        return f"{app.title()} is open"
+
+    def focus_existing(self, app, button):
+        names = PROGRAMS[app]
+        pids = {
+            p.pid for p in self.auto.GetProcesses(False) if p.exeName.lower() in names
+        }
+        for control in self.auto.GetRootControl().GetChildren():
+            candidate = control.ProcessId in pids or (
+                app == "calculator" and control.Name == "Calculator"
+            )
+            if candidate and self.identify(control) == app:
+                hwnd = control.NativeWindowHandle
+                self.check()
+                if self.auto.GetForegroundWindow() == hwnd:
+                    return
+                if button:
+                    self.click(button)
+                    return
+                if self.auto.IsIconic(hwnd):
+                    self.auto.ShowWindow(hwnd, 9)
+                self.auto.SetForegroundWindow(hwnd)
+                return
+        raise DesktopError(f"Open {app.title()} first.")
+
+    def notepad_editor(self):
+        self.check()
+        if self.app != "notepad":
+            raise DesktopError("Open Notepad before editing text.")
+        editor = self.auto.GetFocusedControl()
+        # WinUI sometimes restores focus to the last menu or tab on activation.
+        # Only refocus a unique, visible document in this exact Notepad window.
+        if editor and editor.ControlTypeName not in {"DocumentControl", "EditControl"}:
+            root = self.auto.ControlFromHandle(self.hwnd)
+            if root.ClassName != "Notepad":
+                raise DesktopError("Close the Notepad dialog before editing.")
+            documents = [
+                control
+                for control, _ in self.auto.WalkControl(
+                    root, includeTop=False, maxDepth=3
+                )
+                if control.ControlTypeName == "DocumentControl"
+                and control.ClassName.lower() in {"richeditd2dpt", "richedit50w"}
+                and control.IsEnabled
+                and not control.IsOffscreen
+                and control.GetTopLevelControl().NativeWindowHandle == self.hwnd
+            ]
+            if len(documents) == 1:
+                self.check()
+                documents[0].SetFocus()
+                self.wait(
+                    lambda: documents[0].HasKeyboardFocus,
+                    "Couldn’t focus the Notepad document.",
+                    1,
+                )
+                self.check()
+                editor = self.auto.GetFocusedControl()
+        if not editor or editor.ControlTypeName not in {
+            "DocumentControl",
+            "EditControl",
+        }:
+            raise DesktopError("Place the cursor in the Notepad document first.")
+        if editor.ClassName.lower() not in {"richeditd2dpt", "edit", "richedit50w"}:
+            raise DesktopError("Couldn’t verify the Notepad editor.")
+        if editor.GetTopLevelControl().NativeWindowHandle != self.hwnd:
+            raise DesktopError("The document lost focus.")
+        return editor
+
+    def type_text(self, value):
+        editor = self.notepad_editor()
+        pattern = editor.GetTextPattern()
+        if self.fresh_document and pattern.DocumentRange.GetText(10).strip("\r\n"):
+            self.dispatch("hotkey", self.window_target(), "ctrl+n")
+
+            def empty_editor():
+                current = self.notepad_editor()
+                if not current.GetTextPattern().DocumentRange.GetText(10).strip("\r\n"):
+                    return current
+                return None
+
+            editor = self.wait(
+                empty_editor, "Couldn’t verify a blank Notepad document."
+            )
+            pattern = editor.GetTextPattern()
+        self.fresh_document = False
+        if any(r.GetText(1) for r in pattern.GetSelection()):
+            raise DesktopError("Clear the selection before inserting text.")
+        before = pattern.DocumentRange.GetText(65536)
+        if len(before) >= 65536:
+            raise DesktopError("Choose a smaller document so edits can be verified.")
+        text = self.enclave.vault.detokenize(value)
+        if any(ord(ch) < 32 for ch in text):
+            raise DesktopError("Only plain text can be inserted.")
+        self.check()
+        if not editor.HasKeyboardFocus:
+            raise DesktopError("The document lost focus.")
+        # Send Unicode directly to the verified editor without changing the clipboard.
+        target = editor.NativeWindowHandle
+        if not target:
+            raise DesktopError("Couldn’t address the Notepad editor.")
+        raw = text.encode("utf-16-le")
+        for offset in range(0, len(raw), 2):
+            self.check()
+            if offset % 16 == 0 and not editor.HasKeyboardFocus:
+                raise DesktopError("Typing stopped because the document lost focus.")
+            unit = int.from_bytes(raw[offset : offset + 2], "little")
+            if not ctypes.windll.user32.SendMessageTimeoutW(
+                target, 0x0102, unit, 1, 2, 500, None
+            ):
+                raise DesktopError(
+                    "Typing stopped. Check the document before retrying."
+                )
+
+        def inserted():
+            after = pattern.DocumentRange.GetText(65536)
+            return text in after and len(after) == len(before) + len(text)
+
+        self.wait(inserted, "Couldn’t verify the text. Check Notepad before retrying.")
+        return "Text inserted in Notepad"
+
+    def calculate(self, expression):
+        if self.app != "calculator":
+            self.open_app("calculator")
+        keys = {
+            "+": "plusButton",
+            "-": "minusButton",
+            "*": "multiplyButton",
+            "/": "divideButton",
+            ".": "decimalSeparatorButton",
+        }
+        ids = [keys.get(char, f"num{char}Button") for char in expression]
+        ids.append("equalButton")
+
+        def keypad():
+            controls = self.tree.build_snapshot(self.hwnd).nodes
+            lookup = {node.element_id: node for node in controls}
+            if all(key in lookup for key in ids) and "CalculatorResults" in lookup:
+                return lookup
+            return None
+
+        controls = self.wait(keypad, "Switch Calculator to Standard mode and retry.")
+        clear = controls.get("clearButton") or controls.get("clearEntryButton")
+        if not clear:
+            raise DesktopError("Couldn’t find Calculator’s clear button.")
+        self.click(clear)
+        for key in ids:
+            self.click(controls[key])
+        self.check()
+
+        def read_result():
+            self.check()
+            controls = keypad()
+            if controls and "CalculatorExpression" in controls:
+                formula = controls["CalculatorExpression"].name
+                if formula.rstrip().endswith("="):
+                    display = (
+                        controls["CalculatorResults"]
+                        .name.removeprefix("Display is ")
+                        .strip()
+                    )
+                    if matches_result(expression, display):
+                        return display
+            return None
+
+        result = self.wait(read_result, "Couldn’t verify the Calculator display.")
+        if not result or len(result) > 60:
+            raise DesktopError("Check the result in Calculator.")
+        return f"Calculator · {result}"
+
+    def arrange(self, action):
+        user = ctypes.windll.user32
+        self.check()
+        if action in WINDOW_ACTIONS:
+            self.auto.ShowWindow(self.hwnd, WINDOW_ACTIONS[action])
+            verify = {
+                "minimize": lambda: user.IsIconic(self.hwnd),
+                "maximize": lambda: user.IsZoomed(self.hwnd),
+                "restore": lambda: (
+                    not (user.IsIconic(self.hwnd) or user.IsZoomed(self.hwnd))
+                ),
+            }
+            self.wait(verify[action], "Couldn’t verify the new window state.")
+        else:
+            from ctypes.wintypes import RECT
+
+            area = RECT()
+            if not user.SystemParametersInfoW(48, 0, ctypes.byref(area), 0):
+                raise DesktopError("Couldn’t find the work area.")
+            width = (area.right - area.left) // 2
+            x = area.left if action == "snap_left" else area.right - width
+            self.auto.ShowWindow(self.hwnd, 9)
+            self.check()
+            if not user.MoveWindow(
+                self.hwnd, x, area.top, width, area.bottom - area.top, True
+            ):
+                raise DesktopError("Couldn’t move that window.")
+            self.wait(
+                lambda: abs(self.auto.GetWindowRect(self.hwnd).left - x) < 12,
+                "Couldn’t verify window position.",
+            )
+        return f"{self.app.title()} · {action.replace('_', ' ')}"
+
+    def perform(self, step: Action):
+        action = step.action
+        if action in {"open", "switch"}:
+            return self.open_app(step.value, switch=action == "switch")
+        if action == "calculate":
+            return self.calculate(step.value)
+        if not self.hwnd:
+            control = self.auto.GetForegroundControl()
+            self.app = self.identify(control)
+            if not self.app:
+                raise DesktopError("Name an app first, for example ‘Open Notepad’.")
+            self.hwnd = control.NativeWindowHandle
+        self.check()
+        if action == "type":
+            return self.type_text(step.value)
+        if action in WINDOW_ACTIONS or action in {"snap_left", "snap_right"}:
+            return self.arrange(action)
+        before = self.frame()
+        target = self.window_target()
+        if action == "click":
+            if step.value.lower() not in MENUS or self.app not in {
+                "notepad",
+                "paint",
+                "word",
+                "excel",
+            }:
+                raise DesktopError(
+                    "Choose a supported app menu, such as File, Edit or View."
+                )
+            nodes = self.tree.build_snapshot(self.hwnd).nodes
+            self.click(menu_target(nodes, step.value))
+        elif action in {"scroll_up", "scroll_down"}:
+            front = self.auto.ControlFromPoint(*target.bounds.center)
+            if not front or front.GetTopLevelControl().NativeWindowHandle != self.hwnd:
+                raise DesktopError("The window is covered.")
+            self.dispatch("scroll", target, "5" if action == "scroll_up" else "-5")
+        elif action in SHORTCUTS:
+            if action in {"select_all", "copy", "undo", "redo"}:
+                editor = self.notepad_editor()
+                pattern = editor.GetTextPattern()
+                if action == "select_all":
+                    document = pattern.DocumentRange.GetText(65536).rstrip("\r\n")
+                    if not document:
+                        raise DesktopError("The document is empty.")
+                    self.dispatch("hotkey", target, SHORTCUTS[action])
+
+                    def selected_all():
+                        self.check()
+                        selection = pattern.GetSelection()
+                        return (
+                            len(selection) == 1
+                            and selection[0].GetText(65536).rstrip("\r\n") == document
+                        )
+
+                    self.wait(selected_all, "Couldn’t verify the selection.")
+                    return "All text selected in Notepad"
+                if action == "copy":
+                    if not any(r.GetText(1) for r in pattern.GetSelection()):
+                        raise DesktopError("Select text before copying.")
+                    sequence = ctypes.windll.user32.GetClipboardSequenceNumber()
+                    self.dispatch("hotkey", target, "ctrl+c")
+                    self.wait(
+                        lambda: (
+                            ctypes.windll.user32.GetClipboardSequenceNumber()
+                            != sequence
+                        ),
+                        "Couldn’t verify the copy.",
+                    )
+                    return "Selection copied"
+            elif self.app not in BROWSERS | {"notepad", "explorer"}:
+                raise DesktopError(
+                    "Tab controls aren’t available for that application."
+                )
+            key = (
+                "ctrl+n"
+                if self.app == "notepad" and action == "new_tab"
+                else SHORTCUTS[action]
+            )
+            self.dispatch("hotkey", target, key)
+        else:
+            raise DesktopError("Unsupported operation.")
+        self.wait(lambda: changed(before, self.frame()), "No visible change detected.")
+        return f"{self.app.title()} · {action.replace('_', ' ')}"

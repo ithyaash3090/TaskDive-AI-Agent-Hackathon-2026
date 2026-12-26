@@ -168,6 +168,19 @@ class LlamaServerClient:
         """Close the underlying HTTP client pool."""
         self._client.close()
 
+    def serves_configured_model(self) -> bool:
+        """Check the loaded GGUF before sending a command to a reused server."""
+        try:
+            response = self._client.get("/v1/models", timeout=5.0)
+            response.raise_for_status()
+            models = response.json()["data"]
+            return any(
+                Path(entry["id"]).name.lower() == self.config.model_path.name.lower()
+                for entry in models
+            )
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            return False
+
     def health_check(self) -> HealthStatus:
         """Query llama-server /health without throwing on unreachable or loading."""
         try:
@@ -231,6 +244,7 @@ class LlamaServerClient:
         image_mime: str = "image/png",
         timeout_seconds: float | None = None,
         max_tokens: int | None = None,
+        response_schema: dict[str, Any] | None = None,
     ) -> VLMCompletionResult:
         """Run local /v1/chat/completions inference and return parsed JSON output."""
         user_content: str | list[dict[str, Any]]
@@ -258,6 +272,8 @@ class LlamaServerClient:
             ),
             "response_format": {"type": "json_object"},
         }
+        if response_schema is not None:
+            payload["response_format"]["schema"] = response_schema
         if self.config.top_p is not None:
             payload["top_p"] = self.config.top_p
         if self.config.repeat_penalty is not None:

@@ -7,12 +7,17 @@
 
 ---
 
-## Native HUD and approval demo
+## Control Windows with Spotlight
 
-Run `python -m taskdive.hud` after installing dependencies (`python scripts/setup_laptop.py --all --dev`). When local `llama-server` (`127.0.0.1:8080`) or `Qwen3-VL-4B-Instruct` weights are present under `.taskdive/`, Spotlight launches in **Live Desktop Mode** (`--live` forces live mode and auto-starts `llama-server`). Use **Ctrl+Space** on Windows to toggle Spotlight, type real desktop commands (e.g. `open notepad and type hello world`), press **Enter** to approve `EXTERNAL_COMMIT` checkpoints, **E** to edit inline, or **Esc** to interrupt.
+After [local setup](SETUP.md), run `python -m taskdive.hud` on Windows. Press **Ctrl+Space**, type `Open Notepad and type Hello`, then press **Enter**. This acts on your desktop. Try `Open Calculator and calculate 6 times 7` or `Maximize Notepad`. **Esc** interrupts a run. See [supported commands and limits](docs/native-hud.md).
 
-Pass `python -m taskdive.hud --demo` to run the offline simulation where **Send reminder** opens the sample `$1,240.00` [Approval Pill](docs/native-hud.md#approval-pill) without desktop actions.
+Qwen2.5-Instruct 3B translates text into a short plan on localhost. Windows UI Automation identifies candidate controls. OpenCV checks the visible target before the controller clicks it. Spotlight verifies the result and stops if the target changes or a check fails.
 
+Windows selects this controller when the 3B model is installed. Use `--desktop` to select it explicitly or `--live` for the Qwen3-VL-4B vision agent on port 8080. Without the 3B model, Spotlight selects the vision agent if its server or local model files are available and otherwise opens the demo.
+
+## Approval demo
+
+Use `python -m taskdive.hud --demo` for the simulated event sequence and target outline. Try **Send reminder** to open the sample $1,240.00 [Approval Pill](docs/native-hud.md#approval-pill) without sending email. Press **Enter** to approve, **E** to edit or **Esc** to abort. Press **Ctrl+I** to compare fictional invoices with the privacy enclave’s token-masked output.
 The [Studio comparison](http://127.0.0.1:8765/privacy) uses the same fictional invoices with synchronized playback. Start Studio below to inspect live runs and recorded bundles.
 
 ## Studio & Judge Sandbox UI

@@ -1,0 +1,108 @@
+"""Exercise the live command bar with a simulated target and no global hotkeys."""
+
+import sys
+import threading
+import time
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock
+
+import pytest
+from PyQt5.QtCore import Qt
+from PyQt5.QtTest import QTest
+
+from taskdive import AgentState, InMemoryEventBus
+from taskdive.hud import __main__ as hud_main
+from taskdive.hud import desktop
+from taskdive.hud.session import HudSession
+from taskdive.hud.spotlight import Spotlight
+
+
+def test_desktop_selection_respects_explicit_modes():
+    assert hud_main.resolve_hud_mode(desktop_available=True) == "desktop"
+    assert hud_main.resolve_hud_mode(desktop_available=True, force_live=True) == "live"
+    assert hud_main.resolve_hud_mode(desktop_available=True, force_demo=True) == "demo"
+
+
+@pytest.fixture
+def live_window(qt, monkeypatch):
+    fake_auto = SimpleNamespace(UIAutomationInitializerInThread=nullcontext)
+    monkeypatch.setitem(sys.modules, "uiautomation", fake_auto)
+    client = MagicMock()
+    client.__enter__.return_value.infer_vision_json.return_value.parsed = {
+        "steps": [
+            {"action": "open", "value": "notepad"},
+            {"action": "type", "value": "[TEXT_1]"},
+        ]
+    }
+    monkeypatch.setattr(desktop, "start_language_server", Mock())
+    monkeypatch.setattr(desktop, "LlamaServerClient", Mock(return_value=client))
+    controller = Mock()
+    controller.perform.side_effect = ["Notepad is open", "Text inserted in Notepad"]
+    monkeypatch.setattr(desktop, "WindowsDesktop", Mock(return_value=controller))
+    window = Spotlight(HudSession(InMemoryEventBus()), live=True)
+    window.stop_key = Mock()
+    window.stop_key.matches.return_value = False
+    window.stop_key.register.return_value = True
+    window.controller = desktop.DesktopRunner(window)
+    window.present()
+    qt.processEvents()
+    yield window, controller
+    window.close()
+    window.deleteLater()
+    qt.processEvents()
+
+
+def wait_for(predicate):
+    deadline = time.monotonic() + 4
+    while not predicate():
+        assert time.monotonic() < deadline
+        QTest.qWait(10)
+
+
+def submit(window):
+    window.command.setText("Open Notepad and type secret example")
+    QTest.keyClick(window.command, Qt.Key_Return)
+
+
+def test_live_enter_dispatches_and_hides_literal_from_bus(live_window):
+    window, controller = live_window
+    assert window.compare.isHidden()
+    submit(window)
+    wait_for(lambda: not window.session.active)
+    assert window.session.state == AgentState.COMPLETED
+    assert [call.args[0].action for call in controller.perform.call_args_list] == [
+        "open",
+        "type",
+    ]
+    assert "secret example" not in repr(window.session.bus.history())
+    assert window.trail.text() == "Text inserted in Notepad"
+    window.stop_key.release.assert_called()
+
+
+def test_failed_escape_registration_prevents_all_actions(live_window):
+    window, controller = live_window
+    window.stop_key.register.return_value = False
+    submit(window)
+    wait_for(lambda: not window.session.active)
+    assert window.session.state == AgentState.FAILED
+    assert window.isVisible()
+    controller.perform.assert_not_called()
+
+
+def test_cancel_between_steps_suppresses_later_input(live_window):
+    window, controller = live_window
+    stopped = threading.Event()
+
+    def first_step(step):
+        assert window.controller.stop.wait(3)
+        stopped.set()
+        return "First step"
+
+    controller.perform.side_effect = first_step
+    submit(window)
+    wait_for(lambda: controller.perform.called)
+    window.session.interrupt()
+    wait_for(stopped.is_set)
+    assert window.session.state == AgentState.INTERRUPTED
+    assert controller.perform.call_count == 1

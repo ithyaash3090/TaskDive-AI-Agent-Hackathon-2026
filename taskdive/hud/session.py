@@ -39,6 +39,7 @@ class HudSession(QObject):
         super().__init__()
         self.bus = bus
         self.run_id = ""
+        self.detail = ""
         self.state = AgentState.IDLE
         self.steps: list[str] = []
         self.current = -1
@@ -57,6 +58,7 @@ class HudSession(QObject):
         if self.active or not command.strip():
             return
         self.run_id = uuid4().hex
+        self.detail = ""
         self._reviewed.clear()
         self.awaiting_revision = False
         self.recovery = None
@@ -86,6 +88,7 @@ class HudSession(QObject):
                 self.resolve(self.pending.request_id, abort=True)
                 return
             self.state = AgentState.INTERRUPTED
+            self.detail = "Stopped"
             self.awaiting_revision = False
             self.recovery = None
             self.changed.emit()
@@ -205,6 +208,8 @@ class HudSession(QObject):
             if state == AgentState.IDLE:
                 return
             self.state = state
+            if event.source_agent == "desktop":
+                self.detail = data.get("detail", "")
         elif event.topic in TOPIC_STATES:
             self.state = TOPIC_STATES[event.topic]
         if event.topic == EventTopic.PLAN_COMPILED:

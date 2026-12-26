@@ -1,8 +1,9 @@
-"""Cross-laptop environment, llama-server, and Qwen3-VL-4B-Instruct setup utility."""
+"""Install the local TaskDive environment, llama-server, and Qwen models."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -22,6 +23,8 @@ MODELS_DIR = LOCAL_STATE_DIR / "models"
 
 HF_MODEL_REPO = "Qwen/Qwen3-VL-4B-Instruct-GGUF"
 MODEL_FILENAME = "Qwen3VL-4B-Instruct-Q4_K_M.gguf"
+NLP_FILENAME = "qwen2.5-3b-instruct-q4_k_m.gguf"
+NLP_SHA256 = "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d"
 MMPROJ_FILENAMES = {
     "q8": "mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf",
     "f16": "mmproj-Qwen3VL-4B-Instruct-F16.gguf",
@@ -237,6 +240,26 @@ def download_qwen_vl_models(mmproj_tier: str) -> tuple[Path, Path]:
     return llm_path, mmproj_path
 
 
+def download_nlp_model() -> Path:
+    """Fetch the quantized text planner and check the published GGUF digest."""
+    from huggingface_hub import hf_hub_download
+
+    print(f"Downloading Spotlight planner {NLP_FILENAME}...")
+    path = Path(
+        hf_hub_download(
+            repo_id="Qwen/Qwen2.5-3B-Instruct-GGUF",
+            filename=NLP_FILENAME,
+            local_dir=str(MODELS_DIR),
+        )
+    )
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != NLP_SHA256:
+            raise RuntimeError(
+                f"Unexpected SHA-256 for {path.name}. Check the download."
+            )
+    return path
+
+
 def run_environment_check(profile: HostProfile) -> int:
     """Verify installed Python packages, llama-server binary, and model weights."""
     modules = list(REQUIRED_IMPORTS)
@@ -264,11 +287,14 @@ def run_environment_check(profile: HostProfile) -> int:
         f"Recommended mmproj: {profile.recommended_mmproj}"
     )
     print(
-        "Python libs: "
-        + ("OK" if not missing else f"MISSING ({', '.join(missing)})")
+        "Python libs: " + ("OK" if not missing else f"MISSING ({', '.join(missing)})")
     )
     print(f"llama-server: {llama_bin if llama_bin else 'MISSING'}")
     print(f"VLM weights:  {llm_path if llm_path.is_file() else 'MISSING'}")
+    planner = MODELS_DIR / NLP_FILENAME
+    print(
+        f"Spotlight:    {planner if planner.is_file() else 'Run --download-nlp for Qwen 3B'}"
+    )
     mmproj_label = any_mmproj if any_mmproj else f"MISSING ({mmproj_path.name})"
     print(f"mmproj file:  {mmproj_label}")
 
@@ -296,6 +322,11 @@ def main() -> int:
     parser.add_argument("--all", action="store_true", help="Run full local setup")
     parser.add_argument("--install-deps", action="store_true", help="Install pip deps")
     parser.add_argument("--dev", action="store_true", help="Include dev/CI deps")
+    parser.add_argument(
+        "--download-nlp",
+        action="store_true",
+        help="Download the Spotlight Qwen 3B planner",
+    )
     parser.add_argument(
         "--install-llama", action="store_true", help="Download llama-server binary"
     )
@@ -330,6 +361,7 @@ def main() -> int:
             args.install_deps,
             args.install_llama,
             args.download_model,
+            args.download_nlp,
             args.check,
         ]
     )
@@ -343,6 +375,8 @@ def main() -> int:
         install_llama_server(profile.backend)
     if args.all or args.download_model:
         download_qwen_vl_models(profile.recommended_mmproj)
+    if args.all or args.download_nlp:
+        download_nlp_model()
     if args.all or args.check:
         return run_environment_check(profile)
     return 0

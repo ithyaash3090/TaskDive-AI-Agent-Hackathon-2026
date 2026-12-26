@@ -1,10 +1,13 @@
-"""Launch TaskDive HUD in live local-VLM mode or --demo UI simulation."""
+"""Launch Spotlight with the Windows controller, vision agent or offline demo."""
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+from pathlib import Path
 
+from taskdive.agents.desktop_plan import MODEL
 from taskdive.config import VLMConfig
 from taskdive.enclave.enclave import RapidOCRAdapter
 from taskdive.graph import LlamaServerRunner
@@ -15,13 +18,16 @@ def resolve_hud_mode(
     *,
     force_live: bool = False,
     force_demo: bool = False,
+    desktop_available: bool = False,
     config: VLMConfig | None = None,
 ) -> str:
-    """Decide 'live' vs 'demo' mode based on flags, server health, and model files."""
+    """Prefer explicit modes, then the Windows controller, vision agent and demo."""
     if force_demo:
         return "demo"
     if force_live:
         return "live"
+    if desktop_available:
+        return "desktop"
     if probe_local_vlm(config) or local_models_available(config):
         return "live"
     return "demo"
@@ -41,6 +47,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode_group = parser.add_mutually_exclusive_group()
     mode_group.add_argument(
+        "--desktop", action="store_true", help="Use the Qwen 3B Windows controller"
+    )
+    mode_group.add_argument(
         "--live",
         action="store_true",
         help="Run real desktop agent via local llama-server (auto-starts if needed)",
@@ -54,10 +63,15 @@ def main(argv: list[str] | None = None) -> int:
         "--no-hotkey", action="store_true", help="Leave Ctrl+Space free"
     )
     args = parser.parse_args(argv)
+    if args.desktop and sys.platform != "win32":
+        parser.error("--desktop requires Windows. Use --demo for the simulation.")
 
     cfg = resolve_hud_vlm_config()
     mode = resolve_hud_mode(
-        force_live=args.live, force_demo=args.demo, config=cfg
+        force_live=args.live,
+        force_demo=args.demo,
+        desktop_available=args.desktop or (sys.platform == "win32" and MODEL.is_file()),
+        config=cfg,
     )
 
     prewarmed_ocr = _prewarm_ocr_before_qt() if mode == "live" else None
@@ -77,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Local llama-server ready at {cfg.base_url}")
 
     # Import PyQt5 strictly after ONNXRuntime pre-warming.
+    import PyQt5
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import QApplication
 
@@ -87,6 +102,9 @@ def main(argv: list[str] | None = None) -> int:
     from taskdive.hud.session import HudSession
     from taskdive.hud.spotlight import Spotlight
 
+    plugins = Path(PyQt5.__file__).parent / "Qt5" / "plugins" / "platforms"
+    if plugins.is_dir():
+        os.environ["QT_QPA_PLATFORM_PLUGIN_PATH"] = str(plugins)
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling)
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
@@ -94,11 +112,18 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication([sys.argv[0]])
     session = HudSession(InMemoryEventBus())
 
-    if mode == "demo":
+    live_runner = None
+    if mode == "desktop":
+        from taskdive.hud.desktop import DesktopRunner
+
+        print("Launching Spotlight with the Qwen 3B Windows controller.")
+        window = Spotlight(session, live=True)
+        window.controller = DesktopRunner(window)
+        app.aboutToQuit.connect(window.controller.cancel)
+    elif mode == "demo":
         print("Launching Spotlight in --demo simulation mode (no desktop actions).")
         window = Spotlight(session, demo=True)
         DemoRun(session, SampleReceipt(window))
-        live_runner = None
     else:
         print(f"Launching Spotlight in LIVE desktop mode ({cfg.base_url}).")
         window = Spotlight(session, demo=False)

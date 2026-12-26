@@ -1,13 +1,66 @@
 # Native Spotlight
 
-From the repository root, run the following with Python 3.11 or newer.
+## Live desktop control
+
+From the repository root on Windows, activate a Python 3.11+ environment. For a new installation, run the following commands. The [full setup](../SETUP.md) also includes the separate vision model.
 
 ```powershell
-python -m pip install "PyQt5>=5.15.10" "pydantic>=2.8" numpy mss opencv-python
+python scripts/setup_laptop.py --install-deps --install-llama --download-nlp
 python -m taskdive.hud
 ```
 
-When local `llama-server` (`127.0.0.1:8080`) or `Qwen3-VL-4B-Instruct` weights exist under `.taskdive/`, `python -m taskdive.hud` launches in **Live Desktop Mode** (`--live` forces live mode and auto-starts `llama-server` if stopped). Pass `--demo` to run the offline UI simulation where **Send reminder** opens the sample `$1,240.00` approval flow without performing OS actions.
+On Windows, Spotlight selects this controller when the Qwen 3B model is installed.
+Use `--desktop` to select it explicitly. Without that model, Spotlight checks for
+the vision agent described below and falls back to the offline demo.
+
+Press **Ctrl+Space** to show the command bar. Type one request and press **Enter**.
+Spotlight releases focus before using the mouse or keyboard. Leave the target
+visible and let the controller finish. **Esc** or **Ctrl+Space** during a run
+stops subsequent actions. Completed actions remain in effect. **Esc** when idle
+clears the field, then hides the window. **×** or Alt+F4 quits the window.
+Use `--no-hotkey` to leave Ctrl+Space free.
+
+| Try typing | Expected behavior |
+| --- | --- |
+| `Open Notepad` | Brings Notepad to the foreground or launches it. |
+| `Open Notepad and type "Hello, TaskDive!"` | Inserts literal text in a blank document. An existing nonempty document stays open. |
+| `Switch to Notepad and select all` | Selects text in the current document. You can also request copy, undo or redo. |
+| `Open Calculator and calculate 23 + 19` | Clicks the Windows Calculator buttons and checks the displayed answer. |
+| `Restore Calculator` | Returns the window to its normal size. Also supports maximize, minimize and moving a window to the left or right half of the primary work area. |
+| `Switch to Notepad and click File` | Opens a supported, visible menu. |
+| `Open a new tab` | Uses the active supported browser, Notepad or File Explorer. Next and previous tab also work on versions with tabs. |
+| `Scroll down` | Scrolls the center of the foreground window and checks for a visible change. |
+
+Supported apps are Notepad, Calculator, Paint, File Explorer, Edge, Chrome,
+Brave, Firefox, Visual Studio Code, Word and Excel, when installed. Use
+English menu labels. Text insertion is limited to a verified Notepad editor
+and 512 characters per request. Quote literal text that resembles commands.
+Copy changes the system clipboard. The controller does not run shell commands,
+send messages, delete files, submit forms or accept arbitrary coordinates.
+
+The local planner uses Qwen2.5-Instruct 3B on `127.0.0.1:8081`. It converts the
+command into at most eight validated actions. Literal text is held in a
+temporary vault until insertion. Screenshots are processed in memory.
+Windows UI Automation provides control identities and bounds. OpenCV checks
+edges and matches each target against a fresh, wider crop. The controller
+checks the control under the pointer again before clicking. When an app has
+no visible taskbar button it can launch from its installed path. The controller
+checks the foreground process and visible window before continuing. Some
+actions, including scrolling, can only be verified by a visible change.
+If verification fails, check the affected window before retrying.
+
+## Vision agent
+
+Run `python -m taskdive.hud --live` to use Qwen3-VL-4B-Instruct even when the
+3B model is installed. Spotlight uses the local server on `127.0.0.1:8080`
+or starts it if the binary and weights are available. At an external action
+checkpoint, press **Enter** to approve, **E** to edit or **Esc** to interrupt.
+
+## Simulation
+
+Run `python -m taskdive.hud --demo` to use the original preview without
+capturing the desktop or taking OS actions. **Send reminder** starts the approval
+example. Other nonblank inputs start an inspection.
 
 - On Windows, **Ctrl+Space** brings Spotlight to the active screen or hides it
   if focused. Hiding preserves the current run. Use `--no-hotkey` to leave the
@@ -24,7 +77,8 @@ After creating a QApplication on the GUI thread, construct a `HudSession(bus)`
 from `taskdive.hud.session` and a `Spotlight(session)` from `taskdive.hud.spotlight`.
 Keep both alive. Connect `session.commandRequested` to the local intake handler
 before calling `window.present()` and `window.enable_hotkey()`. Queue expensive work
-off the UI thread. The standalone launcher adds a separate `DemoRun` for testing.
+off the UI thread. The standalone launcher uses `DesktopRunner` for `--desktop`,
+`LiveHudRunner` for `--live` and `DemoRun` for `--demo`.
 
 Only the local signal carries the run ID and typed command. The corresponding
 `COMMAND_SUBMITTED` event carries the run ID without the input text because the
@@ -47,7 +101,7 @@ Close the window when done to remove the subscription. Test with
 
 ## Recovery feedback
 
-Enter **Recover ledger** in the standalone HUD to replay focus loss, a failed
+Enter **Recover ledger** in the simulation to replay focus loss, a failed
 cached attempt and a verified fallback. Repeat the command to see the same
 sequence. **Stop** or Esc interrupts the replay.
 
@@ -125,7 +179,7 @@ moving a target. This view never clicks the control or grants approval.
 
 ## Frame comparison
 
-Press **Ctrl+I** or choose **Compare frames**. The standalone HUD renders three
+In simulation, press **Ctrl+I** or choose **Compare frames**. The HUD renders three
 fictional invoices and passes each through `PIIEnclave.process_frame` with known
 word boxes. This exercises detection, tokenization and OpenCV masking without
 starting OCR or taking screenshots. Each example has its own temporary vault.

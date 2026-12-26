@@ -1,0 +1,300 @@
+"""Test Spotlight's planner and visual/input boundaries without touching a desktop."""
+
+import threading
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import cv2
+import httpx
+import numpy as np
+import pytest
+
+from taskdive.agents.desktop_plan import (
+    MODEL,
+    NLP_CONFIG,
+    Action,
+    DesktopError,
+    compile_command,
+)
+from taskdive.agents.windows_desktop import (
+    GuardedInput,
+    WindowsDesktop,
+    changed,
+    locate_control,
+    matches_result,
+    menu_target,
+)
+from taskdive.enclave import PIIEnclave
+from taskdive.graph.vlm_client import LlamaServerClient
+from taskdive.schemas import BoundingBox, GroundSource, UIElementNode
+
+
+def planner(*steps):
+    client = Mock()
+    client.infer_vision_json.return_value.parsed = {
+        "steps": [{"action": action, "value": value} for action, value in steps]
+    }
+    return client
+
+
+def test_type_literal_keeps_contents_out_of_model_and_preserves_exact_case():
+    enclave = PIIEnclave()
+    client = planner(("open", "Notepad.exe"), ("type", "[TEXT_1]"))
+    literal = "Open Calculator and send mail to person@example.com"
+    result = compile_command(f'open Notepad and write "{literal}"', client, enclave)
+    args = client.infer_vision_json.call_args
+    assert args.args[1] == 'open Notepad and write "[TEXT_1]"'
+    assert args.kwargs["response_schema"]["properties"]["steps"]["maxItems"] == 8
+    assert result.steps[0] == Action(action="open", value="notepad")
+    assert enclave.vault.detokenize(result.steps[1].value) == literal
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "do not open calculator",
+        "don't open Calculator",
+        "how do I open Calculator?",
+        "delete files then open calculator",
+        "send an email",
+        "open calculator\nopen paint",
+    ],
+)
+def test_reject_before_inference(command):
+    client = planner(("open", "calculator"))
+    with pytest.raises(DesktopError):
+        compile_command(command, client, PIIEnclave())
+    client.infer_vision_json.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("command", "steps"),
+    [
+        ("open Notepad", [("open", "cmd.exe")]),
+        ("open Notepad", [("open", "paint")]),
+        ("open Notepad", [("open", "notepad"), ("undo", "")]),
+        ("open Notepad", [("open", "notepad"), ("click", "file")]),
+        ("open Notepad", [("open", "notepad"), ("type", "Notepad")]),
+        ("open Notepad and type hello", [("open", "notepad")]),
+        ("open Notepad and type hello", [("open", "notepad"), ("type", "hi")]),
+        ("type open calculator", [("type", "[TEXT_1]"), ("open", "calculator")]),
+        ("copy the selection", [("select_all", ""), ("copy", "")]),
+        ("open calculator", [("open", "calculator"), ("unsupported", "")]),
+        ("calculate 35 - 9", [("calculate", "35+9")]),
+        ("calculate 35 - 9", [("calculate", "35-8")]),
+        ("calculate 35 / 0", [("calculate", "35/0")]),
+        ("calculate 35 + 9", [("calculate", "35+9;exit")]),
+        ("open Notepad", [("hotkey", "ctrl+alt+delete")]),
+        ("open Notepad", []),
+        ("undo", [("undo", "")] * 9),
+    ],
+)
+def test_entire_plan_is_validated_before_dispatch(command, steps):
+    with pytest.raises(DesktopError):
+        compile_command(command, planner(*steps), PIIEnclave())
+
+
+def test_restoring_a_single_named_window_requires_the_actual_window_verb():
+    plan = compile_command(
+        "restore Calculator", planner(("switch", "calculator")), PIIEnclave()
+    )
+    assert [step.action for step in plan.steps] == ["switch", "restore"]
+
+
+def test_named_window_is_selected_before_maximize():
+    plan = compile_command(
+        "maximize Notepad", planner(("maximize", "notepad")), PIIEnclave()
+    )
+    assert plan.steps == [
+        Action(action="switch", value="notepad"),
+        Action(action="maximize", value=""),
+    ]
+
+
+def test_two_window_plan_keeps_targets_in_order():
+    steps = [
+        ("switch", "notepad"),
+        ("snap_left", ""),
+        ("switch", "calculator"),
+        ("snap_right", ""),
+    ]
+    plan = compile_command(
+        "move Notepad to the left and Calculator to the right",
+        planner(*steps),
+        PIIEnclave(),
+    )
+    assert [(step.action, step.value) for step in plan.steps] == steps
+
+
+def test_natural_arithmetic_is_checked_before_and_after():
+    plan = compile_command(
+        "calculate 6 times 7", planner(("calculate", "6 * 7")), PIIEnclave()
+    )
+    assert plan.steps[0].value == "6*7"
+    assert matches_result("6*7", "42")
+    assert matches_result("3-6", "−3")
+    assert matches_result("4+5*3", "19")
+    assert matches_result("1000/3", "333.333333333333")
+    assert not matches_result("6*7", "41")
+    assert not matches_result("6*7", "Error")
+
+
+def test_local_server_identity_and_schema():
+    def request(req):
+        import json
+
+        assert req.url.host == "127.0.0.1" and req.url.port == 8081
+        if req.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": str(MODEL)}]})
+        payload = json.loads(req.content)
+        assert payload["response_format"]["schema"]["additionalProperties"] is False
+        assert payload["messages"][1]["content"] == "open Notepad"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"steps":[{"action":"open","value":"notepad"}]}'
+                        }
+                    }
+                ]
+            },
+        )
+
+    with LlamaServerClient(NLP_CONFIG, httpx.MockTransport(request)) as client:
+        assert client.serves_configured_model()
+        assert (
+            compile_command("open Notepad", client, PIIEnclave()).steps[0].value
+            == "notepad"
+        )
+
+
+def test_wrong_local_model_is_detected():
+    transport = httpx.MockTransport(
+        lambda req: httpx.Response(200, json={"data": [{"id": "other.gguf"}]})
+    )
+    with LlamaServerClient(NLP_CONFIG, transport) as client:
+        assert not client.serves_configured_model()
+
+
+def icon():
+    image = np.zeros((24, 24, 3), dtype=np.uint8)
+    cv2.rectangle(image, (3, 3), (20, 20), (255, 255, 255), 2)
+    cv2.line(image, (5, 14), (13, 16), (200, 200, 200), 2)
+    return image
+
+
+def test_opencv_refinds_offset_icon_and_rejects_blank_frames():
+    target = icon()
+    region = np.zeros((60, 64, 3), dtype=np.uint8)
+    assert not locate_control(target, region)
+    region[10:34, 15:39] = target
+    assert locate_control(target, region) == (27, 22)
+    assert not locate_control(np.zeros_like(target), region)
+    assert not locate_control(region, target)
+    assert changed(target, np.zeros_like(target))
+    assert not changed(target, target.copy())
+
+
+def test_reject_covered_icon_before_click():
+    auto = Mock()
+    desktop = WindowsDesktop(auto, threading.Event(), PIIEnclave())
+    desktop.capture = Mock()
+    desktop.capture.capture_region.return_value.image_bgr = icon()
+    desktop.executor = Mock()
+    auto.ControlFromPoint.return_value = SimpleNamespace(
+        IsEnabled=True, Name="Unexpected"
+    )
+    node = UIElementNode(
+        element_id="notepad",
+        name="Notepad",
+        bounds=BoundingBox(x=120, y=30, width=24, height=24),
+        source=GroundSource.UIA_FAST_PATH,
+    )
+    with pytest.raises(DesktopError, match="covered"):
+        desktop.click(node)
+    desktop.executor.execute_step.assert_not_called()
+
+
+def test_menu_and_inner_button_share_one_target_but_distinct_positions_are_ambiguous():
+    menu = UIElementNode(
+        element_id="File",
+        name="File",
+        control_type="MenuItemControl",
+        bounds=BoundingBox(x=120, y=30, width=24, height=24),
+        source=GroundSource.UIA_FAST_PATH,
+    )
+    inner = menu.model_copy(
+        update={"control_type": "ButtonControl", "element_id": "ContentButton"}
+    )
+    assert menu_target([menu, inner], "file") == menu
+    inner.bounds = inner.bounds.model_copy(update={"x": 300})
+    with pytest.raises(DesktopError):
+        menu_target([menu, inner], "file")
+
+
+def test_lost_focus_and_cancellation_block_dispatch():
+    stop = threading.Event()
+    auto = Mock()
+    desktop = WindowsDesktop(auto, stop, PIIEnclave())
+    desktop.hwnd = 123
+    desktop.app = "notepad"
+    auto.GetForegroundWindow.return_value = 456
+    with pytest.raises(DesktopError, match="Focus changed"):
+        desktop.perform(Action(action="type", value="example"))
+    auto.GetFocusedControl.assert_not_called()
+    stop.set()
+    with pytest.raises(DesktopError, match="Stopped"):
+        desktop.perform(Action(action="open", value="notepad"))
+    auto.GetForegroundControl.assert_not_called()
+
+
+def test_focus_loss_after_pointer_travel_blocks_click():
+    backend = GuardedInput(Mock(side_effect=[None, DesktopError("Stopped.")]))
+    backend._pag = Mock()
+    backend.move_to(3, 4)
+    with pytest.raises(DesktopError):
+        backend.click(3, 4)
+    backend._pag.click.assert_not_called()
+
+
+def test_typing_refuses_to_replace_existing_selection():
+    desktop = WindowsDesktop(Mock(), threading.Event(), PIIEnclave())
+    editor = Mock()
+    editor.GetTextPattern.return_value.GetSelection.return_value = [Mock()]
+    desktop.notepad_editor = Mock(return_value=editor)
+    with pytest.raises(DesktopError, match="selection"):
+        desktop.type_text("example")
+
+
+def test_notepad_restores_document_focus_after_menu():
+    auto = Mock()
+    desktop = WindowsDesktop(auto, threading.Event(), PIIEnclave())
+    desktop.app = "notepad"
+    desktop.hwnd = 101
+    auto.GetForegroundWindow.return_value = 101
+    auto.ControlFromHandle.return_value.ClassName = "Notepad"
+    menu = Mock(ControlTypeName="MenuItemControl")
+    editor = Mock(
+        ControlTypeName="DocumentControl",
+        ClassName="RichEditD2DPT",
+        IsOffscreen=False,
+        HasKeyboardFocus=True,
+    )
+    editor.GetTopLevelControl.return_value.NativeWindowHandle = 101
+    auto.GetFocusedControl.side_effect = [menu, editor]
+    auto.WalkControl.return_value = [(menu, 1), (editor, 2)]
+    assert desktop.notepad_editor() is editor
+    editor.SetFocus.assert_called_once()
+
+
+def test_switch_cannot_launch_when_no_window_exists():
+    auto = Mock()
+    desktop = WindowsDesktop(auto, threading.Event(), PIIEnclave())
+    auto.GetProcesses.return_value = []
+    auto.GetRootControl.return_value.GetChildren.return_value = []
+    desktop.click = Mock()
+    with pytest.raises(DesktopError, match="first"):
+        desktop.focus_existing("notepad", Mock())
+    desktop.click.assert_not_called()

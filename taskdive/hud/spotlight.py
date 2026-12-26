@@ -21,7 +21,7 @@ from PyQt5.QtWidgets import (
 from taskdive import AgentState
 
 from .frames import FramePreview
-from .hotkey import SpotlightHotkey
+from .hotkey import VK_ESCAPE, SpotlightHotkey
 from .overlay import TargetOverlay
 from .pill import ApprovalPill
 from .session import HudSession
@@ -101,11 +101,13 @@ class Mark(QWidget):
 
 
 class Spotlight(QWidget):
-    def __init__(self, session: HudSession, *, demo=False):
+    def __init__(self, session: HudSession, *, demo=False, live=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.hotkey = SpotlightHotkey()
+        self.stop_key = SpotlightHotkey(key=VK_ESCAPE, modifiers=0)
         self.session = session
         self.demo = demo
+        self.live = live
         self.compact = False
         self.last_external_hwnd: int | None = None
         self.setWindowTitle("TaskDive Spotlight")
@@ -142,7 +144,7 @@ class Spotlight(QWidget):
         row = QHBoxLayout()
         self.command = QLineEdit()
         self.command.setAccessibleName("Task command")
-        self.command.setMaxLength(512)
+        self.command.setMaxLength(800 if live else 512)
         self.command.setClearButtonEnabled(True)
         self.command.setInputMethodHints(Qt.ImhNoPredictiveText)
         self.command.returnPressed.connect(self.submit)
@@ -158,6 +160,8 @@ class Spotlight(QWidget):
         self.layout_card.addWidget(self.pill)
         self.footer = QHBoxLayout()
         self.trail = QLabel(objectName="trail")
+        self.trail.setTextFormat(Qt.PlainText)
+        self.trail.setWordWrap(live)
         self.hint = QLabel("Esc to clear", objectName="hint")
         self.footer.addWidget(self.trail, 1)
         self.footer.addWidget(self.hint)
@@ -251,7 +255,7 @@ class Spotlight(QWidget):
         self.hint.setVisible(not compact and self.session.pending is None)
         self.status.setWordWrap(compact)
         self.status.setMaximumWidth(117 if compact else 16777215)
-        self.trail.setWordWrap(compact)
+        self.trail.setWordWrap(compact or self.live)
         self.compare.setMinimumWidth(0 if compact else 154)
         self.pill.set_compact(compact)
         self.update_preview_label()
@@ -274,8 +278,15 @@ class Spotlight(QWidget):
         super().changeEvent(event)
 
     def nativeEvent(self, event_type, message):
+        if hasattr(self, "stop_key") and self.stop_key.matches(message):
+            self.session.interrupt()
+            self.present()
+            return True, 0
         if hasattr(self, "hotkey") and self.hotkey.matches(message):
-            if self.isVisible() and self.isActiveWindow():
+            if self.live and self.session.active:
+                self.session.interrupt()
+                self.present()
+            elif self.isVisible() and self.isActiveWindow():
                 self.hide()
             else:
                 self.present()
@@ -340,6 +351,8 @@ class Spotlight(QWidget):
             self.overlay.clear()
         for widget in (self.command, self.action, self.compare):
             widget.setVisible(not reviewing)
+        if self.live:
+            self.compare.hide()
         self.hint.setVisible(not reviewing and not self.compact)
         self.pill.sync()
         hud_state = map_agent_state_to_hud_state(self.session.state)
@@ -356,6 +369,8 @@ class Spotlight(QWidget):
         placeholder = (
             "Type a command to simulate…" if self.demo else "What should TaskDive do?"
         )
+        if self.live:
+            placeholder = "Open Notepad and type Hello"
         self.command.setPlaceholderText(
             "Press Esc to interrupt" if active else placeholder
         )
@@ -371,6 +386,8 @@ class Spotlight(QWidget):
                 else "Enter to start"
             )
         )
+        if self.live:
+            self.trail.setText(self.session.detail or "Enter to run on this PC")
         if reviewing:
             self.trail.setText(self.session.breadcrumbs() or "External action")
             if not self.isVisible():
@@ -414,6 +431,7 @@ class Spotlight(QWidget):
         super().hideEvent(event)
 
     def closeEvent(self, event):
+        self.stop_key.release()
         self.hotkey.release()
         self.session.close()
         super().closeEvent(event)

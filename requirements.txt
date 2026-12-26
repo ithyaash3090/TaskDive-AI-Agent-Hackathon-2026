@@ -21,7 +21,7 @@ PyAutoGUI>=0.9.54
 uiautomation>=2.0.20; sys_platform == "win32"
 
 # Desktop HUD & overlays
-PyQt5>=5.15.10
+PyQt5==5.15.11
 customtkinter>=5.2.2
 
 # Local model download & setup helper

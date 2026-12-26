@@ -9,11 +9,15 @@ HOTKEY_ID = 0x5444
 MOD_CONTROL = 0x0002
 MOD_NOREPEAT = 0x4000
 VK_SPACE = 0x20
+VK_ESCAPE = 0x1B
 
 
 class SpotlightHotkey:
-    def __init__(self):
+    def __init__(self, *, key=VK_SPACE, modifiers=MOD_CONTROL):
         self.hwnd = None
+        self.key = key
+        self.modifiers = modifiers
+        self.identifier = HOTKEY_ID if key == VK_SPACE else HOTKEY_ID + 1
 
     def register(self, window):
         if self.hwnd is not None:
@@ -22,7 +26,7 @@ class SpotlightHotkey:
             return False
         hwnd = wintypes.HWND(int(window.winId()))
         if ctypes.windll.user32.RegisterHotKey(
-            hwnd, HOTKEY_ID, MOD_CONTROL | MOD_NOREPEAT, VK_SPACE
+            hwnd, self.identifier, self.modifiers | MOD_NOREPEAT, self.key
         ):
             self.hwnd = hwnd
             return True
@@ -32,9 +36,9 @@ class SpotlightHotkey:
         if self.hwnd is None:
             return False
         msg = wintypes.MSG.from_address(int(address))
-        return msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID
+        return msg.message == WM_HOTKEY and msg.wParam == self.identifier
 
     def release(self):
         if self.hwnd is not None:
-            ctypes.windll.user32.UnregisterHotKey(self.hwnd, HOTKEY_ID)
+            ctypes.windll.user32.UnregisterHotKey(self.hwnd, self.identifier)
             self.hwnd = None
