@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from rapidfuzz import fuzz
 from rapidfuzz.distance import DamerauLevenshtein
 
 from taskdive.agents.intent_model import load_intents
@@ -19,13 +20,14 @@ class RejectedCommand(DesktopError):
 
 AMBIGUOUS = "I’m unsure what to do. Try one action and name the app."
 POLITE = re.compile(
-    r"^(?:(?:hey|hi|okay|ok|taskdive|spotlight|pls+|plz|please|kindly|just|"
+    r"^(?:(?:hey|hi|okay|ok|taskdive|spotlight|pls+|plz|please|kindly|just|go ahead and|help me|"
     r"would you mind|(?:can|could|would|will) (?:you|u|we)(?: please)?|"
     r"i(?:'d like| want| need) (?:you|u) to|can i|could i)[:, ]+)+",
     re.I,
 )
 ENDING = re.compile(
-    r"(?:[, ]+(?:please|pls+|plz|thanks|for me|real quick|for now|right now))+$", re.I
+    r"(?:[, ]+(?:please|pls+|plz|thank you|thanks|for me|real quick|for now|right now|now|immediately|quickly|fast|asap|already))+$",
+    re.I,
 )
 NON_REQUEST = re.compile(
     r"\b(?:no|not|never|don'?t|can'?t|won'?t|shouldn'?t|wouldn'?t|isn'?t|"
@@ -36,7 +38,7 @@ NON_REQUEST = re.compile(
 UNSAFE = re.compile(
     r"\b(?:delete|remove|submit|send|purchase|pay|"
     r"install|uninstall|execute|format disk|shut ?down|save|upload|download|"
-    r"paste|email|post|share|restart|powershell|cmd|terminal)\b",
+    r"paste|email|post|share|restart|powershell|cmd)\b",
     re.I,
 )
 QUESTION = re.compile(
@@ -135,31 +137,73 @@ def arithmetic(text: str) -> str | None:
     return None
 
 
+_NOISE_SPAN_WORDS = frozenset(
+    {
+        "anything",
+        "something",
+        "nothing",
+        "everything",
+        "window",
+        "browser",
+        "folder",
+        "existing",
+        "exisiting",
+        "current",
+        "running",
+        "active",
+    }
+)
+
+
 def _app_slot(text, apps):
-    # Correct only unambiguous one-edit errors in longer application names.
     aliases = {alias: app for app, names in apps.items() for alias in names}
-    for word in re.findall(r"\b[a-z]{6,}\b", text):
-        if word not in aliases:
-            close = {
-                app
-                for name, app in aliases.items()
-                if len(name) >= 7
-                and " " not in name
-                and word[0] == name[0]
-                and DamerauLevenshtein.distance(name, word) == 1
-            }
-            if len(close) == 1:
-                aliases[word] = close.pop()
     pattern = (
         r"\b(?:"
         + "|".join(map(re.escape, sorted(aliases, key=len, reverse=True)))
         + r")\b"
     )
     found = re.findall(pattern, text)
+    if not found:
+        # Correct single-word and multi-word typos cleanly (e.g. "notpad", "task mananger").
+        words = list(re.finditer(r"\b[a-z0-9']+\b", text))
+        for width in (3, 2, 1):
+            for idx in range(len(words) - width + 1):
+                span_words = [m.group(0) for m in words[idx : idx + width]]
+                phrase = " ".join(span_words)
+                if phrase in _NOISE_SPAN_WORDS or any(
+                    w in _NOISE_SPAN_WORDS for w in span_words
+                ):
+                    continue
+                if width == 1 and len(phrase) < 5:
+                    continue
+                if width > 1 and not any(len(w) >= 5 for w in span_words):
+                    continue
+                matched_apps: dict[str, float] = {}
+                for alias_name, app in aliases.items():
+                    if width == 1 and " " in alias_name:
+                        compact_alias = alias_name.replace(" ", "")
+                        if DamerauLevenshtein.distance(compact_alias, phrase) <= 1:
+                            matched_apps[app] = max(matched_apps.get(app, 0.0), 95.0)
+                        continue
+                    if width > 1 and " " not in alias_name:
+                        continue
+                    if len(alias_name) < 5 or phrase[0] != alias_name[0]:
+                        continue
+                    if width == 1 and DamerauLevenshtein.distance(alias_name, phrase) == 1:
+                        matched_apps[app] = max(matched_apps.get(app, 0.0), 96.0)
+                    elif width > 1:
+                        score = float(fuzz.ratio(alias_name, phrase))
+                        if score >= 86.0:
+                            matched_apps[app] = max(matched_apps.get(app, 0.0), score)
+                if len(matched_apps) == 1:
+                    best_app = next(iter(matched_apps))
+                    start = words[idx].start()
+                    end = words[idx + width - 1].end()
+                    text = text[:start] + "appname" + text[end:]
+                    return text, apps[best_app][0]
+        return text, None
     if len(found) > 1:
         raise RejectedCommand(AMBIGUOUS)
-    if not found:
-        return text, None
     app = aliases[found[0]]
     return re.sub(pattern, "appname", text), apps[app][0]
 
@@ -196,7 +240,12 @@ def _phrase(original, token, apps, menus):
         menu = m[0]
         text = text[: m.start()] + "menuitem" + text[m.end() :]
 
-    masked = re.sub(r"\b(?:(?:the|my|windows) )+appname\b", "appname", text)
+    masked = re.sub(
+        r"\b(?:(?:the|my|windows|existing|exisiting|current|currently|opened|open|running|active|foreground|background|installed|latest) )+appname(?:\s+(?:app|application|window|program|software))?\b",
+        "appname",
+        text,
+    )
+    masked = re.sub(r"\bappname\s+(?:app|application|window|program|software)\b", "appname", masked)
     action, score, margin = load_intents().predict(masked)
     if action not in CUES or score < 0.43 or margin < 0.14:
         raise DesktopError(AMBIGUOUS)
@@ -279,7 +328,7 @@ def normalize_request(safe: str, token: str | None, apps, menus, native_apps) ->
             if phrase.lower().split(" and ", 1)[0] in {
                 prefix + apps[key][0] for prefix in ("open ", "switch to ", "close ")
             } and (
-                len(phrases) != 1 or not phrase.lower().startswith("open ")
+                len(phrases) != 1 or not phrase.lower().startswith(("open ", "close "))
             ):
                 raise DesktopError(
                     "Open that app by itself before requesting another action."

@@ -429,7 +429,9 @@ class WindowsDesktop:
                 return None
             if window.NativeWindowHandle != before_hwnd:
                 return window.NativeWindowHandle
-            if resolution.kind == "browser_url" and self.identify(window) in BROWSERS:
+            if resolution.kind in {"browser_url", "file", "folder"} and self.identify(
+                window
+            ) in BROWSERS | {"explorer"}:
                 return window.NativeWindowHandle
             return None
 
@@ -445,6 +447,8 @@ class WindowsDesktop:
         )
         if resolution.kind == "browser_url" and resolution.browser_name:
             return f"{resolution.display_name} opened in {resolution.browser_name}"
+        if resolution.kind in {"file", "folder"}:
+            return f"Opened {resolution.display_name}"
         return f"{resolution.display_name} is open"
 
     def _existing_windows(self, app):

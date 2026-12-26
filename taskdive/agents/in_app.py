@@ -19,7 +19,7 @@ from taskdive.agents.desktop_language import (
     RejectedCommand,
     UNSAFE,
 )
-from taskdive.agents.desktop_plan import APPS, compile_command
+from taskdive.agents.desktop_plan import APPS, compile_command, parse_direct_desktop_action
 from taskdive.agents.media_controls import parse_media
 from taskdive.agents.paint import parse_drawing
 from taskdive.agents.whatsapp import parse_whatsapp
@@ -127,7 +127,11 @@ def desktop_steps(command, enclave, *, foreground=None):
         return [direct]
     req = followup(command)
     if not req:
-        direct = parse_media(command) or parse_control(command, foreground=foreground)
+        direct = (
+            parse_media(command)
+            or parse_control(command, foreground=foreground)
+            or parse_direct_desktop_action(command)
+        )
         return [direct] if direct else compile_command(command, None, enclave).steps
 
     normalized = f"Open {req.app} and {req.task}"

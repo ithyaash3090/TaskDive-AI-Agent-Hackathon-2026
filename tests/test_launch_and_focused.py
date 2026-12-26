@@ -385,3 +385,59 @@ def test_close_desktop_app_targets_only_matching_app_and_never_antigravity() -> 
         )
         == RiskTier.EXTERNAL_COMMIT
     )
+
+
+def test_desktop_file_and_folder_discovery_for_pdfs_and_named_files(tmp_path: Path) -> None:
+    import os
+    desktop_dir = tmp_path / "Desktop"
+    desktop_dir.mkdir()
+    old_pdf = desktop_dir / "Exp2 - 23.pdf"
+    new_pdf = desktop_dir / "Evaluation 3.pdf"
+    txt_file = desktop_dir / "eval2 pgm.txt"
+    old_pdf.write_bytes(b"%PDF-1.4 old")
+    new_pdf.write_bytes(b"%PDF-1.4 new")
+    txt_file.write_text("print('ok')", encoding="utf-8")
+    os.utime(old_pdf, (1000.0, 1000.0))
+    os.utime(new_pdf, (2000.0, 2000.0))
+
+    resolver = DesktopAppResolver(
+        start_menu_dirs=[],
+        program_dirs=[],
+        which_fn=lambda _: None,
+        registry_app_path_fn=lambda _: None,
+        start_apps_provider=lambda: {},
+        user_dirs_fn=lambda k: [desktop_dir] if k == "desktop" else [],
+    )
+    any_pdf = resolver.resolve_launch_plan("any pdf in desktop")
+    assert any_pdf.kind == "file"
+    assert any_pdf.display_name == "Evaluation 3.pdf"
+
+    named_txt = resolver.resolve_launch_plan("eval2 pgm")
+    assert named_txt.kind == "file"
+    assert named_txt.display_name == "eval2 pgm.txt"
+
+    folder = resolver.resolve_launch_plan("desktop folder")
+    assert folder.kind == "folder"
+    assert folder.executable == str(desktop_dir)
+
+
+def test_close_task_manager_even_with_protected_empty_stem_or_blocked_wm_close() -> None:
+    # Simulate elevated Taskmgr where OpenProcess failed (stem="") and WM_CLOSE fails.
+    windows = [(501, "Task Manager", "")]
+    with pytest.raises(AppLaunchError, match="Administrator"):
+        close_desktop_app(
+            "taskmgr",
+            windows_provider=lambda: windows,
+            close_hwnd_fn=lambda hwnd: False,
+        )
+
+    closed: list[int] = []
+    assert (
+        close_desktop_app(
+            "taskmgr",
+            windows_provider=lambda: windows,
+            close_hwnd_fn=lambda hwnd: closed.append(hwnd) or True,
+        )
+        == "Closed taskmgr"
+    )
+    assert closed == [501]

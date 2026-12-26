@@ -16,6 +16,7 @@ from taskdive.agents.desktop_plan import (
     Action,
     DesktopError,
     compile_command,
+    parse_direct_desktop_action,
 )
 from taskdive.agents.windows_desktop import (
     GuardedInput,
@@ -426,3 +427,37 @@ def test_creative_writing_prompts_escalate_to_vision_ai_instead_of_literal_typin
     quoted = compile_command('open notepad and type "about urself"', None, enclave)
     assert quoted.steps[1].action == "type"
     assert enclave.vault.detokenize(quoted.steps[1].value) == "about urself"
+
+
+def test_conversational_typos_and_direct_desktop_pdf_or_close(tmp_path) -> None:
+    enclave = PIIEnclave()
+    # Natural filler + typo on multi-word app name
+    plan = compile_command("close the exisiting task mananger", None, enclave)
+    assert plan.steps == [Action(action="close", value="taskmgr")]
+
+    plan_chrome = compile_command("please close my running chrom window right now", None, enclave)
+    assert plan_chrome.steps == [Action(action="close", value="chrome")]
+
+    # Direct open any pdf on desktop
+    desktop_dir = tmp_path / "Desktop"
+    desktop_dir.mkdir()
+    (desktop_dir / "Experiment 3 qn.pdf").write_bytes(b"%PDF")
+    from taskdive.agents import DesktopAppResolver
+
+    resolver = DesktopAppResolver(
+        start_menu_dirs=[],
+        program_dirs=[],
+        which_fn=lambda _: None,
+        registry_app_path_fn=lambda _: None,
+        start_apps_provider=lambda: {},
+        user_dirs_fn=lambda k: [desktop_dir] if k == "desktop" else [],
+    )
+    act = parse_direct_desktop_action("open any pdf in desktop", resolver=resolver)
+    assert act == Action(action="open", value="any pdf in desktop")
+
+    # Arbitrary non-catalog window close
+    assert parse_direct_desktop_action("close Keil uVision4", resolver=resolver) == Action(
+        action="close", value="Keil uVision4"
+    )
+    # "open anything" stays rejected
+    assert parse_direct_desktop_action("open anything", resolver=resolver) is None
