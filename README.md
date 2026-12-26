@@ -7,9 +7,11 @@
 
 ---
 
-## Phase 2 native HUD
+## Native HUD and approval demo
 
 Run `python -m taskdive.hud` after installing the [HUD dependencies](docs/native-hud.md). Use **Ctrl+Space** on Windows to toggle Spotlight. Type a sample command and press Enter to see the simulated event sequence and target outline. Press **Ctrl+I** to compare fictional invoices with the privacy enclave’s token-masked output.
+
+Try **Send reminder** to pause at the [Approval Pill](docs/native-hud.md#approval-pill). Review the masked message and use **Enter** to approve, **E** to edit or **Esc** to abort. This simulation never sends email.
 
 The [Studio comparison](http://127.0.0.1:8765/privacy) uses the same fictional invoices with synchronized playback. Start the Studio preview below to try it.
 

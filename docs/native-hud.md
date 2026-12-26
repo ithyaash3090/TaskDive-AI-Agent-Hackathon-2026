@@ -7,8 +7,9 @@ python -m pip install "PyQt5>=5.15.10" "pydantic>=2.8" numpy mss opencv-python
 python -m taskdive.hud
 ```
 
-The standalone window is a simulation. It does not capture the desktop, interpret
-commands or execute actions. Any nonblank sample input starts the same short run.
+The standalone window is a simulation. **Send reminder** starts the approval
+example. Commands beginning with the word Send follow that path. Other nonblank
+inputs start an inspection. Neither path captures the desktop or performs an OS action.
 
 - On Windows, **Ctrl+Space** brings Spotlight to the active screen or hides it
   if focused. Hiding preserves the current run. Use `--no-hotkey` to leave the
@@ -35,13 +36,37 @@ bus retains history. Send progress as `ExecutionEvent` objects with that run ID.
 | --- | --- | --- |
 | `PLAN_COMPILED` | `steps` list of PlannedStep objects, dictionaries with step_id, or IDs | Builds a numbered trail without revealing plan text. |
 | `AGENT_STATE_CHANGED` | `state` matching AgentState and optional `step_id` | Updates the status and highlights the active step. |
-| `APPROVAL_REQUESTED` | Optional `step_id` | Displays a pending decision. No approval is issued. |
+| `APPROVAL_REQUESTED` | `step` and optional unique `request_id` | Pauses for a decision on one external action. |
+| `APPROVAL_DECIDED` | ApprovalDecision fields, `request_id`, `target_id` | Returns the operator's decision to the local guard. |
 | `BLOCKER_DETECTED`, `RECOVERY_APPLIED` | Optional `step_id` | Shows recovery and return to grounding. |
 | `EGRESS_ALERT` | No text required | Shows failure and stops accepting updates for that run. |
 
 Terminal states ignore late updates. Qt queues events from worker threads.
 Close the window when done to remove the subscription. Test with
 `python -m pytest tests/native`. The default headless tests do not reserve a real shortcut.
+
+## Approval Pill
+
+Enter **Send reminder** and wait for the review. Check the target, recipient
+and message. **Enter** approves the displayed action once. **Esc**, **Abort**
+or closing Spotlight rejects it. **E** edits the masked text. Enter inside the
+editor adds a line break. **Request review** submits an edit for another review.
+No timer can approve a request. The demo continues only after approval.
+
+The local guard should pause execution before publishing `APPROVAL_REQUESTED`.
+Send a `PlannedStep` or its serialized form under `payload["step"]`. Include a
+stable step ID, action type, named target with geometry, `EXTERNAL_COMMIT` risk
+and the sanitized payload. The action label and control name must also be safe
+to display. The HUD checks known PII patterns. The producer must sanitize before
+publishing since the bus retains events. Use a new request ID for each revision.
+The event ID is the default request ID.
+
+Consume `APPROVAL_DECIDED` only for the exact active run, request, step and
+target. Revalidate the unchanged target, risk and payload before execution.
+An edit has `approved=False`, `requires_reapproval=True` and masked text in
+`edited_payload`. Submit a new request after checking that revision. Missing,
+stale and invalid decisions never grant permission. The standalone demo handles
+these responses locally. The production guard and executor must enforce the pause.
 
 ## Target overlay
 
