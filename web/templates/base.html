@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}TaskDive Studio{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/badges.css">
+  <link rel="stylesheet" href="/static/css/shell.css">
+  {% block head_assets %}{% endblock %}
+  <script defer src="/static/js/shell.js"></script>
+  {% block body_scripts %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <div class="app-shell">
+    {% include "partials/nav_shell.html" %}
+    <main id="main-content" class="app-main">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">{% block page_eyebrow %}TaskDive Studio{% endblock %}</p>
+          <h1>{% block page_title %}Workspace{% endblock %}</h1>
+        </div>
+        <div class="page-header__actions">
+          {% block page_actions %}{% endblock %}
+        </div>
+      </header>
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</body>
+</html>

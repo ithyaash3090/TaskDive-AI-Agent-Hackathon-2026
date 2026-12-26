@@ -1,0 +1,36 @@
+{% from "partials/macros.html" import egress_badge, icon %}
+<aside class="app-sidebar" aria-label="Primary navigation">
+  <div class="app-sidebar__head">
+    <a class="brand" href="/workflows">TaskDive</a>
+    <button
+      type="button"
+      class="nav-toggle"
+      aria-expanded="false"
+      aria-controls="studio-nav-links">
+      Menu
+    </button>
+  </div>
+
+  <nav id="studio-nav-links" class="app-nav" aria-label="Studio views">
+    <p class="eyebrow app-nav__label">Workspace</p>
+    {% for item in nav_items | default([
+      {"slug": "workflows", "label": "Workflows", "href": "/workflows", "icon": "status-executing"},
+      {"slug": "audit", "label": "Audit inspector", "href": "/audit", "icon": "privacy-enclave"},
+      {"slug": "sandbox", "label": "Judge replay", "href": "/sandbox", "icon": "status-grounding"}
+    ]) %}
+    <a
+      class="app-nav__link"
+      href="{{ item.href }}"
+      data-nav="{{ item.slug }}"
+      {% if active_nav == item.slug %}aria-current="page"{% endif %}>
+      {{ icon(item.icon) }}
+      <span>{{ item.label }}</span>
+    </a>
+    {% endfor %}
+  </nav>
+
+  <div class="app-sidebar__foot">
+    {{ egress_badge() }}
+    <p class="muted">100% local · {{ runtime_label | default("Loopback runtime") }}</p>
+  </div>
+</aside>

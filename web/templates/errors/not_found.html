@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import state_badge %}
+
+{% block title %}Not Found · TaskDive Studio{% endblock %}
+{% block page_eyebrow %}TaskDive Studio{% endblock %}
+{% block page_title %}View not found{% endblock %}
+{% block page_actions %}{{ state_badge("error", "404") }}{% endblock %}
+
+{% block content %}
+<section class="panel" aria-labelledby="not-found-heading">
+  <h2 id="not-found-heading">Requested view is unavailable</h2>
+  <p class="muted">Select Workflows, Audit inspector, or Judge replay from the navigation shell.</p>
+</section>
+{% endblock %}
