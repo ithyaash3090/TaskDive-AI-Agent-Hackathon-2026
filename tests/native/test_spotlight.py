@@ -96,6 +96,62 @@ def test_demo_and_eject(hud, qt):
     assert hud.session.state == AgentState.INTERRUPTED
 
 
+def test_recovery_requires_verification_of_the_current_attempt(hud, qt):
+    enter(hud)
+    emit(hud, EventTopic.PLAN_COMPILED, steps=["ledger", "next"])
+    emit(
+        hud,
+        EventTopic.BLOCKER_DETECTED,
+        step_id="ledger",
+        blocker="FOCUS_LOSS",
+        attempt=1,
+        max_attempts=2,
+        cached=True,
+    )
+    emit(hud, EventTopic.STATE_VERIFIED, step_id="ledger", attempt=1, passed=True)
+    qt.processEvents()
+    assert hud.status.text() == "Recovering"
+    assert "Window lost focus" in hud.recovery_notice.text()
+    assert "Attempt 1 of 2" in hud.recovery_notice.text()
+    emit(hud, EventTopic.RECOVERY_APPLIED, step_id="ledger", attempt=1)
+    emit(hud, EventTopic.STATE_VERIFIED, step_id="next", attempt=1, passed=True)
+    emit(hud, EventTopic.STATE_VERIFIED, step_id="ledger", attempt=2, passed=True)
+    qt.processEvents()
+    assert hud.status.text() == "Verifying recovery"
+    emit(hud, EventTopic.STATE_VERIFIED, step_id="ledger", attempt=1, passed=False)
+    qt.processEvents()
+    assert hud.status.text() == "Recovery not verified"
+    hud.session.interrupt()
+    emit(hud, EventTopic.STATE_VERIFIED, step_id="ledger", attempt=1, passed=True)
+    qt.processEvents()
+    assert hud.status.text() == "Interrupted"
+    assert not hud.recovery_notice.isVisible()
+
+
+def test_native_recovery_demo_repeats_the_same_feedback(hud, qt):
+    demo = DemoRun(hud.session)
+    expected = [
+        "Grounding",
+        "Executing",
+        "Recovering",
+        "Verifying recovery",
+        "Recovery not verified",
+        "Recovering",
+        "Verifying recovery",
+        "Recovered",
+        "Verifying",
+        "Completed",
+    ]
+    for _ in range(2):
+        enter(hud, "Recover ledger")
+        assert not hud.recovery_notice.isVisible()
+        for label in expected:
+            demo.advance()
+            qt.processEvents()
+            assert hud.status.text() == label
+    assert not hud.session.bus.history(EventTopic.APPROVAL_DECIDED)
+
+
 def test_no_shortcut_still_usable(hud, qt):
     if qt.platformName() != "windows":
         hud.enable_hotkey()

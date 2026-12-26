@@ -45,6 +45,26 @@
       <div {% if loop.index != step %}hidden{% endif %}>
         {{ risk(item) }}
         <p>{{ item.detail }}</p>
+        {% if item.recovery %}
+        <div class="recovery-replay">
+          <div class="stack">
+            <h3>Recorded recovery</h3>
+            <button class="btn" type="button" data-replay-recovery>{{ icon("play") }}Replay recovery</button>
+          </div>
+          <ol class="recovery-events">
+            <li data-recovery-event hidden>
+              <strong>Blocker detected</strong><p><code>{{ item.blocker }}</code></p>
+            </li>
+            {% for attempt in item.recovery.attempts %}
+            <li data-recovery-event hidden>
+              <strong>Attempt {{ attempt.number }} · {{ attempt.outcome }}</strong>
+              <p>{{ attempt.source }} · {{ attempt.action }}</p>
+              <p class="muted caption">{{ attempt.detail }}</p>
+            </li>
+            {% endfor %}
+          </ol>
+        </div>
+        {% endif %}
       </div>
       {% endfor %}
     </div>

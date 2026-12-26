@@ -14,6 +14,7 @@ from taskdive import (
 from taskdive.schemas import ApprovalDecision
 
 from .approval import Review, edit_error
+from .recovery import RecoveryFeedback
 
 FINISHED = {AgentState.FAILED, AgentState.INTERRUPTED, AgentState.COMPLETED}
 TOPIC_STATES = {
@@ -22,8 +23,6 @@ TOPIC_STATES = {
     EventTopic.TARGET_GROUNDED: AgentState.GROUNDING,
     EventTopic.APPROVAL_REQUESTED: AgentState.AWAITING_APPROVAL,
     EventTopic.ACTION_EXECUTED: AgentState.VERIFYING,
-    EventTopic.BLOCKER_DETECTED: AgentState.RECOVERING,
-    EventTopic.RECOVERY_APPLIED: AgentState.GROUNDING,
     EventTopic.EGRESS_ALERT: AgentState.FAILED,
 }
 
@@ -45,6 +44,7 @@ class HudSession(QObject):
         self.current = -1
         self.pending: Review | None = None
         self.awaiting_revision = False
+        self.recovery: RecoveryFeedback | None = None
         self._reviewed: set[str] = set()
         self._incoming.connect(self._receive, Qt.QueuedConnection)
         self._unsubscribe = bus.subscribe("*", self._incoming.emit)
@@ -59,6 +59,7 @@ class HudSession(QObject):
         self.run_id = uuid4().hex
         self._reviewed.clear()
         self.awaiting_revision = False
+        self.recovery = None
         self.state = AgentState.CAPTURING
         self.steps = []
         self.current = -1
@@ -86,6 +87,7 @@ class HudSession(QObject):
                 return
             self.state = AgentState.INTERRUPTED
             self.awaiting_revision = False
+            self.recovery = None
             self.changed.emit()
             self._publish(EventTopic.AGENT_STATE_CHANGED, {"state": self.state.value})
 
@@ -149,6 +151,7 @@ class HudSession(QObject):
             self.changed.emit()
             return
         self._reviewed.add(review.request_id)
+        self.recovery = None
         self.pending = review
         self.awaiting_revision = False
         self.state = AgentState.AWAITING_APPROVAL
@@ -185,6 +188,15 @@ class HudSession(QObject):
             elif event.topic == EventTopic.APPROVAL_DECIDED:
                 self.runEvent.emit(event)
             return
+        if event.topic in {
+            EventTopic.BLOCKER_DETECTED,
+            EventTopic.RECOVERY_APPLIED,
+            EventTopic.STATE_VERIFIED,
+        }:
+            if self._update_recovery(event.topic, data):
+                self.changed.emit()
+                self.runEvent.emit(event)
+            return
         if event.topic == EventTopic.AGENT_STATE_CHANGED:
             try:
                 state = AgentState(data.get("state"))
@@ -196,6 +208,7 @@ class HudSession(QObject):
         elif event.topic in TOPIC_STATES:
             self.state = TOPIC_STATES[event.topic]
         if event.topic == EventTopic.PLAN_COMPILED:
+            self.recovery = None
             steps = data.get("steps")
             if isinstance(steps, (tuple, list)):
                 self.steps = []
@@ -209,8 +222,51 @@ class HudSession(QObject):
                 self.current = 0 if self.steps else -1
         if data.get("step_id") in self.steps:
             self.current = self.steps.index(data["step_id"])
+            if self.recovery and self.recovery.step_id != data["step_id"]:
+                self.recovery = None
         self.changed.emit()
         self.runEvent.emit(event)
+
+    def _update_recovery(self, topic, payload):
+        current_step = (
+            self.steps[self.current] if 0 <= self.current < len(self.steps) else None
+        )
+        step_id = payload.get("step_id", current_step)
+        if step_id is not None and (not isinstance(step_id, str) or not step_id):
+            return False
+        if self.steps and step_id not in self.steps:
+            return False
+        if topic == EventTopic.BLOCKER_DETECTED:
+            recovery = RecoveryFeedback.detected(step_id, payload)
+            previous = self.recovery
+            if (
+                previous
+                and previous.step_id == step_id
+                and previous.attempt
+                and (not recovery.attempt or recovery.attempt <= previous.attempt)
+            ):
+                return False
+            self.recovery = recovery
+            self.state = AgentState.RECOVERING
+            if step_id in self.steps:
+                self.current = self.steps.index(step_id)
+            return True
+        if self.recovery:
+            update = self.recovery.advance(topic, step_id, payload)
+            if update is self.recovery:
+                return False
+            self.recovery = update
+            self.state = {
+                "checking": AgentState.VERIFYING,
+                "restored": AgentState.GROUNDING,
+                "retry": AgentState.RECOVERING,
+            }[update.phase]
+            return True
+        if topic == EventTopic.RECOVERY_APPLIED:
+            # Keep the older status behavior for producers that omit blocker events.
+            self.state = AgentState.GROUNDING
+            return True
+        return False
 
     def breadcrumbs(self):
         # Avoid displaying planner intent, which may contain sensitive values.

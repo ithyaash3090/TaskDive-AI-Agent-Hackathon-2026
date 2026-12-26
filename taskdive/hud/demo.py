@@ -12,8 +12,23 @@ from taskdive import (
     RiskTier,
     UIElementNode,
 )
+from taskdive.schemas import BlockerClass
 
 from .session import HudSession
+
+
+def recovery_example():
+    """Emit the same two attempts on every run of the fictional ledger."""
+    blocker = {
+        "step_id": "inspect",
+        "blocker": BlockerClass.FOCUS_LOSS,
+        "max_attempts": 2,
+    }
+    for attempt in (1, 2):
+        step = {"step_id": "inspect", "attempt": attempt}
+        yield EventTopic.BLOCKER_DETECTED, blocker | step | {"cached": attempt == 1}
+        yield EventTopic.RECOVERY_APPLIED, step
+        yield EventTopic.STATE_VERIFIED, step | {"passed": attempt == 2}
 
 
 class DemoRun(QObject):
@@ -38,7 +53,9 @@ class DemoRun(QObject):
     def begin(self, run_id, command):
         self.run_id = run_id
         self.request_id = None
-        self.needs_review = command.casefold().split()[0] == "send"
+        mode = command.casefold().split()[0]
+        self.needs_review = mode == "send"
+        self.recovery_demo = mode == "recover"
         self.plan = ["locate", "inspect", "verify"]
         if self.needs_review:
             self.plan.insert(2, "send")
@@ -49,6 +66,7 @@ class DemoRun(QObject):
                     EventTopic.AGENT_STATE_CHANGED,
                     {"step_id": "inspect", "state": AgentState.EXECUTING},
                 ),
+                *(recovery_example() if self.recovery_demo else ()),
                 (EventTopic.ACTION_EXECUTED, {"step_id": "verify"}),
                 (EventTopic.AGENT_STATE_CHANGED, {"state": AgentState.COMPLETED}),
             ]
@@ -124,7 +142,11 @@ class DemoRun(QObject):
                 run_id=self.run_id, source_agent="demo", topic=topic, payload=payload
             )
         )
-        if topic == EventTopic.PLAN_COMPILED and self.receipt:
+        if (
+            topic == EventTopic.PLAN_COMPILED
+            and self.receipt
+            and not self.recovery_demo
+        ):
             target = self.receipt.target()
             if target:
                 self.session.bus.publish(

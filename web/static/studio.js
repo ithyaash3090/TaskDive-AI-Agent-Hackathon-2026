@@ -65,6 +65,7 @@ if (seek) {
   const mask = document.querySelector("#mask");
   const last = Number(seek.max);
   let timer;
+  let recoveryTimer;
 
   function stop() {
     clearInterval(timer);
@@ -73,6 +74,7 @@ if (seek) {
   }
 
   function display(step) {
+    resetRecovery();
     seek.value = step;
     document.querySelector("output").textContent = step + " / " + last;
     prev.disabled = step === 1;
@@ -98,6 +100,24 @@ if (seek) {
     }
   }
 
+  function resetRecovery() {
+    clearTimeout(recoveryTimer);
+    for (const entry of captions.querySelectorAll("[data-recovery-event]")) entry.hidden = true;
+  }
+
+  for (const button of captions.querySelectorAll("[data-replay-recovery]")) {
+    button.addEventListener("click", () => {
+      stop();
+      resetRecovery();
+      const events = Array.from(button.closest(".recovery-replay").querySelectorAll("[data-recovery-event]"));
+      function show(index) {
+        events.forEach((entry, position) => { entry.hidden = position !== index; });
+        if (index + 1 < events.length) recoveryTimer = setTimeout(() => show(index + 1), 1500);
+      }
+      show(0);
+    });
+  }
+
   function jump(step) {
     stop();
     display(step);
@@ -114,13 +134,17 @@ if (seek) {
   prev.addEventListener("click", () => jump(Number(seek.value) - 1));
   next.addEventListener("click", () => jump(Number(seek.value) + 1));
   play.addEventListener("click", () => {
+    resetRecovery();
     if (timer) return stop();
     if (Number(seek.value) === last) display(1);
     play.textContent = "Pause";
     timer = setInterval(() => display(Number(seek.value) + 1), 1800);
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stop();
+    if (document.hidden) {
+      stop();
+      resetRecovery();
+    }
   });
   display(Number(seek.value));
 }

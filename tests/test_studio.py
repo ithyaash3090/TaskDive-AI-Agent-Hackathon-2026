@@ -154,6 +154,27 @@ def test_replay_stops_and_restarts_without_approving(page, studio):
     expect(page.locator("#seek")).to_have_value("1")
 
 
+def test_recorded_recovery_repeat_and_seek(page, studio):
+    page.clock.install(time="2026-01-01T10:00:00Z")
+    page.clock.pause_at("2026-01-01T10:01:00Z")
+    page.goto(studio + "/sandbox?run=ledger&step=2")
+    event = page.locator("[data-recovery-event]:visible")
+    replay = page.get_by_role("button", name="Replay recovery")
+    for _ in range(2):
+        replay.click()
+        expect(event).to_contain_text("FOCUS_LOSS")
+        page.clock.run_for(1500)
+        expect(event).to_contain_text("Attempt 1 · Retry")
+        page.clock.run_for(1500)
+        expect(event).to_contain_text("Attempt 2 · Verified")
+        expect(page.locator("#seek")).to_have_value("2")
+    replay.click()
+    page.locator("#next").click()
+    page.clock.run_for(4000)
+    expect(event).to_have_count(0)
+    expect(page.locator("#seek")).to_have_value("3")
+
+
 @pytest.mark.parametrize("key", RUNS)
 def test_all_trace_links_have_matching_content(page, studio, key):
     page.goto(studio + "/sandbox")

@@ -205,6 +205,16 @@ output { font-variant-numeric: tabular-nums; }
 .events button { padding: var(--space-4); font-weight: 600; }
 .explanation { padding: 20px; border-top: 1px solid var(--line); }
 .replay-note { margin-top: var(--space-4); font-size: var(--caption); }
+.recovery-replay {
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  padding: var(--space-3);
+  margin-top: var(--space-4);
+}
+.recovery-replay .stack { justify-content: space-between; }
+.recovery-replay .btn { font-size: var(--caption); }
+.recovery-events li { margin-top: var(--space-3); border-top: 1px solid var(--line); padding-top: 10px; }
 
 @media (max-width: 1230px) {
   body { grid-template-columns: 200px minmax(0, 1fr); }
