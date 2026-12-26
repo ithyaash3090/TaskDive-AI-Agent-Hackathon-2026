@@ -136,13 +136,15 @@ def desktop_steps(command, enclave, *, foreground=None):
         return [direct]
     # A panel prefix or a control named "Show grid" can look like an app
     # followed by a verb. Resolve explicit panel scopes before splitting.
-    if re.search(r"\b(?:panel|pane|section|sidebar|toolbar|group|dialog|ribbon)\b", command, re.I):
-        if len(_SEPARATE.split(command)) == 1 or re.search(
-            r"\btab,? (?:and then|then|and) ", command, re.I
-        ):
-            scoped = parse_control(command, foreground=foreground)
-            if scoped and scoped.panel:
-                return [scoped]
+    if re.search(
+        r"\b(?:panel|pane|section|sidebar|toolbar|group|dialog|ribbon)\b", command, re.I
+    ) and (
+        len(_SEPARATE.split(command)) == 1
+        or re.search(r"\btab,? (?:and then|then|and) ", command, re.I)
+    ):
+        scoped = parse_control(command, foreground=foreground)
+        if scoped and scoped.panel:
+            return [scoped]
     req = followup(command)
     if not req:
         direct = (

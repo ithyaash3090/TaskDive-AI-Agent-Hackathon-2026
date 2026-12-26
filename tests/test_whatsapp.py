@@ -283,6 +283,12 @@ def test_no_second_attempt_if_send_unconfirmed(monkeypatch):
         ("show WhatsApp call history", "Calls", ""),
         ("view archived chats on WhatsApp", "Archived", ""),
         ("open Jo S chat on WhatsApp", "chat", "Jo S"),
+        ("cut the whatsapp call", "end_call", ""),
+        ("end the call on WhatsApp", "end_call", ""),
+        ("hang up whatsapp call", "end_call", ""),
+        ("cut the call", "end_call", ""),
+        ("end call", "end_call", ""),
+        ("decline the call on WhatsApp", "decline_call", ""),
     ],
 )
 def test_whatsapp_action_phrases(phrase, action, contact):
@@ -344,6 +350,27 @@ def test_whatsapp_call_only_uses_verified_header(controller):
     with pytest.raises(DesktopError):
         controller._call(d.name, "voice")
     voice.Invoke.assert_not_called()
+
+
+def test_whatsapp_end_and_decline_call_work_on_popout_or_main_window(controller):
+    d = controller.desktop
+    end_btn = Node("Button", "End call")
+    popout = Node("Window", "WhatsApp", end_btn)
+    popout.NativeWindowHandle = 909
+    popout.ProcessId = 42
+    d.auto.GetRootControl = lambda: Node("Root", "", d.window, popout)
+    d.auto.SetForegroundWindow = Mock()
+
+    res = controller.perform(WhatsAppAction("end_call"))
+    assert res == "WhatsApp · Call ended"
+    end_btn.Invoke.assert_called_once_with()
+    d.auto.SetForegroundWindow.assert_called_once_with(909)
+
+    decline_btn = Node("Button", "Decline")
+    popout.children = [decline_btn]
+    res2 = controller.perform(WhatsAppAction("decline_call"))
+    assert res2 == "WhatsApp · Call declined"
+    decline_btn.Invoke.assert_called_once_with()
 
 
 def message_row(sender="You:", text="example"):

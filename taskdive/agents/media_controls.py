@@ -383,17 +383,14 @@ class MediaPlayer:
                     + "/tracks"
                 )
                 plan = plan.model_copy(update={"args": [url]})
-                self.root = _bind_web(self.desktop, plan, new_page=True)
                 path = urlsplit(url).path
-
-                def loaded():
-                    self.check()
-                    return unquote(
-                        urlsplit(self.root.GetValuePattern().Value).path
-                    ) == unquote(path)
-
-                self.desktop.wait(
-                    loaded, "Couldn’t verify the requested Spotify search.", 8
+                self.root = _bind_web(
+                    self.desktop,
+                    plan,
+                    new_page=True,
+                    matches=lambda current: (
+                        unquote(urlsplit(current).path) == unquote(path)
+                    ),
                 )
             else:
                 self.root = _bind_web(self.desktop, plan)
