@@ -13,13 +13,23 @@ from taskdive.agents.risk_summary import (
     build_approval_event,
     sanitize_step_for_hitl,
 )
+from taskdive.agents.steering import (
+    InterruptReason,
+    RunController,
+    SteeringAction,
+    SteeringOutcome,
+)
 
 __all__ = [
     "CompiledPlan",
+    "InterruptReason",
     "PlannerAgent",
     "PlannerError",
     "RISK_LABELS",
+    "RunController",
     "StepAnnotation",
+    "SteeringAction",
+    "SteeringOutcome",
     "annotate_step",
     "build_approval_event",
     "classify_step_risk",
