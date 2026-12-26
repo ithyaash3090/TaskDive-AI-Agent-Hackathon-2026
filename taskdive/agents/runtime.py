@@ -150,10 +150,12 @@ class ClosedLoopRuntime:
         if self._owns_controller:
             self.controller.close()
 
-    def _emit_state(self, run_id: str, state: AgentState, step_id: str = "") -> None:
+    def _emit_state(self, run_id: str, state: AgentState, step_id: str = "", *, detail="") -> None:
         if self._bus is None:
             return
         payload: dict[str, object] = {"state": state.value}
+        if detail:
+            payload["detail"] = detail
         if step_id:
             payload["step_id"] = step_id
         self._bus.publish(
@@ -268,7 +270,7 @@ class ClosedLoopRuntime:
         t0: float,
         detail: str,
     ) -> ClosedLoopRunResult:
-        self._emit_state(run_id, final_state)
+        self._emit_state(run_id, final_state, detail=detail)
         egress = self.egress_monitor.report()
         result = ClosedLoopRunResult(
             run_id=run_id,
