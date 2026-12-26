@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from functools import lru_cache
 from pathlib import Path
@@ -478,3 +480,123 @@ def catalog_app_aliases() -> dict[str, tuple[str, ...]]:
         if norm_alias and norm_alias not in bucket:
             bucket.append(norm_alias)
     return {k: tuple(v) for k, v in result.items() if k and v}
+
+
+_PROTECTED_PROCESS_STEMS = frozenset({"antigravity", "code", "taskdive", "python", "pythonw"})
+
+
+def _enumerate_win32_windows() -> list[tuple[int, str, str]]:
+    """Return list of (hwnd, title, process_exe_stem) for visible Win32 windows."""
+    if sys.platform != "win32":
+        return []
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    rows: list[tuple[int, str, str]] = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def _cb(hwnd: int, _lparam: int) -> bool:
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buf, length + 1)
+        title = buf.value.strip()
+        if not title:
+            return True
+        pid = ctypes.c_ulong(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        stem = ""
+        if pid.value:
+            proc = kernel32.OpenProcess(0x1000, False, pid.value)
+            if proc:
+                try:
+                    exe_buf = ctypes.create_unicode_buffer(520)
+                    size = ctypes.c_ulong(520)
+                    if kernel32.QueryFullProcessImageNameW(
+                        proc, 0, exe_buf, ctypes.byref(size)
+                    ):
+                        stem = Path(exe_buf.value).stem.lower()
+                finally:
+                    kernel32.CloseHandle(proc)
+        rows.append((int(hwnd), title, stem))
+        return True
+
+    user32.EnumWindows(_cb, 0)
+    return rows
+
+
+def _close_win32_hwnd(hwnd: int) -> bool:
+    if sys.platform != "win32":
+        return False
+    user32 = ctypes.windll.user32
+    ok = bool(user32.PostMessageW(int(hwnd), 0x0010, 0, 0))
+    deadline = time.monotonic() + 1.2
+    while time.monotonic() < deadline and user32.IsWindow(int(hwnd)):
+        time.sleep(0.08)
+    return ok
+
+
+def close_desktop_app(
+    app_name: str,
+    *,
+    windows_provider: Callable[[], list[tuple[int, str, str]]] | None = None,
+    close_hwnd_fn: Callable[[int], bool] | None = None,
+) -> str:
+    """Safely close only windows matching app_name via WM_CLOSE (never blind Alt+F4)."""
+    if not is_safe_app_launch_target(app_name):
+        raise AppLaunchError(f"Unsupported desktop close target '{app_name}'.")
+
+    catalog = _load_catalog()
+    raw_query = app_name.strip()
+    norm_query = _normalize_label(raw_query)
+
+    stems: set[str] = {norm_query.replace(" ", "")}
+    title_tokens: set[str] = {norm_query}
+    alias_val = catalog.get("native_aliases", {}).get(norm_query)
+    if alias_val:
+        alias_norm = _normalize_label(alias_val.removesuffix(".exe"))
+        stems.add(alias_norm.replace(" ", ""))
+        title_tokens.add(alias_norm)
+    for browser in catalog.get("browsers", []):
+        b_aliases = {_normalize_label(a) for a in browser.get("aliases", [])}
+        if norm_query in b_aliases or norm_query == _normalize_label(browser.get("display", "")):
+            for exe in browser.get("exes", []):
+                stems.add(exe.lower().removesuffix(".exe"))
+            title_tokens.add(_normalize_label(browser.get("display", "")))
+    web_entry = catalog.get("web_fallbacks", {}).get(norm_query)
+    if web_entry:
+        for native_name in web_entry.get("native_names", []):
+            title_tokens.add(_normalize_label(native_name))
+
+    allow_protected = bool(
+        stems & _PROTECTED_PROCESS_STEMS
+        or norm_query in {"vscode", "vs code", "visual studio code", "antigravity"}
+    )
+    windows = (windows_provider or _enumerate_win32_windows)()
+    closer = close_hwnd_fn or _close_win32_hwnd
+
+    matched: list[tuple[int, str]] = []
+    for hwnd, title, stem in windows:
+        title_norm = _normalize_label(title)
+        if "taskdive spotlight" in title_norm:
+            continue
+        if not allow_protected and (
+            stem in _PROTECTED_PROCESS_STEMS or "antigravity" in title_norm
+        ):
+            continue
+        stem_hit = bool(stem and stem in stems)
+        title_hit = any(
+            tok and (tok == title_norm or tok in title_norm.split())
+            for tok in title_tokens
+        )
+        if stem_hit or title_hit:
+            matched.append((hwnd, title))
+
+    if not matched:
+        raise AppLaunchError(f"'{raw_query}' is not open.")
+
+    for hwnd, _ in matched:
+        closer(hwnd)
+    return f"Closed {raw_query}"

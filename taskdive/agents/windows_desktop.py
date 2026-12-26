@@ -17,6 +17,7 @@ import numpy as np
 from taskdive.agents.app_launcher import (
     AppLaunchError,
     DesktopAppResolver,
+    close_desktop_app,
     execute_launch_resolution,
 )
 from taskdive.agents.desktop_plan import APPS, MENUS, Action, DesktopError
@@ -622,6 +623,11 @@ class WindowsDesktop:
         action = step.action
         if action in {"open", "switch"}:
             return self.open_app(step.value, switch=action == "switch")
+        if action == "close":
+            try:
+                return close_desktop_app(step.value)
+            except AppLaunchError as exc:
+                raise DesktopError(str(exc)) from exc
         if action == "calculate":
             return self.calculate(step.value)
         if not self.hwnd:

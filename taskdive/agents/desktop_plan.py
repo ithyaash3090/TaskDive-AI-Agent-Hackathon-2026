@@ -46,6 +46,7 @@ class Action(BaseModel):
     action: Literal[
         "open",
         "switch",
+        "close",
         "type",
         "calculate",
         "select_all",
@@ -279,16 +280,16 @@ def _confirm_steps(plan: Plan, safe: str, token: str | None) -> None:
             raise DesktopError(
                 "Unsupported command. Try ‘Open Notepad and type Hello’."
             )
-        if step.action in {"open", "switch"}:
+        if step.action in {"open", "switch", "close"}:
             app = value.removesuffix(".exe")
             if not is_safe_app_launch_target(app):
-                raise DesktopError("Name the app to open or switch to.")
+                raise DesktopError("Name the app to open, switch to, or close.")
             step.value = next(
                 (key for key, names in all_apps.items() if app == key or app in names),
                 "",
             )
             if step.value not in named or step.value in targets:
-                raise DesktopError("Name the app to open or switch to.")
+                raise DesktopError("Name the app to open, switch to, or close.")
             if (
                 step.action == "open"
                 and not launch
@@ -338,7 +339,7 @@ def _confirm_steps(plan: Plan, safe: str, token: str | None) -> None:
         raise DesktopError("Couldn’t confirm every step. Try shorter commands.")
     active_app = None
     for step in plan.steps:
-        if step.action in {"open", "switch"}:
+        if step.action in {"open", "switch", "close"}:
             active_app = step.value
         elif step.action == "calculate":
             active_app = "calculator"
@@ -350,16 +351,51 @@ def _confirm_steps(plan: Plan, safe: str, token: str | None) -> None:
             raise DesktopError("Text editing is available in Notepad.")
 
 
+def _compile_library_nlp(safe: str) -> Plan:
+    """Compile normalized clauses into a typed Plan using pure Python (0 extra LLMs)."""
+    all_apps = _available_apps_map()
+    steps: list[Action] = []
+    for raw_clause in safe.split(" and "):
+        clause = raw_clause.strip()
+        lower = clause.lower()
+        if lower.startswith("open "):
+            steps.append(Action(action="open", value=clause[5:].strip()))
+        elif lower.startswith("switch to "):
+            steps.append(Action(action="switch", value=clause[10:].strip()))
+        elif lower.startswith("close "):
+            steps.append(Action(action="close", value=clause[6:].strip()))
+        elif re.match(r"^(?:type|write)\s+", lower):
+            val = re.sub(r"^(?:type|write)\s+", "", clause, flags=re.I).strip().strip('"\'“”')
+            steps.append(Action(action="type", value=val))
+        elif lower.startswith("calculate "):
+            steps.append(Action(action="calculate", value=clause[10:].strip()))
+        elif lower.startswith("click "):
+            steps.append(Action(action="click", value=clause[6:].strip()))
+        elif lower.replace(" ", "_") in ACTION_WORDS:
+            steps.append(Action(action=lower.replace(" ", "_"), value=""))
+        elif lower in all_apps:
+            steps.append(Action(action="open", value=lower))
+        else:
+            steps.append(Action(action="unsupported", value=""))
+    return Plan(steps=steps)
+
+
 def compile_command(
-    command: str, client: LlamaServerClient, enclave: PIIEnclave
+    command: str, client: LlamaServerClient | None, enclave: PIIEnclave
 ) -> Plan:
     safe, token = _prepare(command.strip(), enclave)
+    if client is None:
+        plan = _compile_library_nlp(safe)
+        _confirm_steps(plan, safe, token)
+        return plan
+
     schema = Plan.model_json_schema()
-    if not re.search(r"\b(?:open|switch)\b", safe, re.I):
+    if not re.search(r"\b(?:open|switch|close)\b", safe, re.I):
         # Don't even offer a switch to an invented app on current-window requests.
         actions = schema["$defs"]["Action"]["properties"]["action"]["enum"]
         actions.remove("open")
         actions.remove("switch")
+        actions.remove("close")
         schema["properties"]["steps"]["maxItems"] = min(8, 1 + safe.count(" and "))
     result = client.infer_vision_json(
         PROMPT, safe, max_tokens=360, response_schema=schema

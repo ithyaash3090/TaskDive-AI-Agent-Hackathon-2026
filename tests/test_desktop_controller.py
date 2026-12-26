@@ -340,3 +340,39 @@ def test_desktop_controller_compiles_and_launches_whatsapp_via_browser_fallback(
     assert launched == [fake_res]
     assert msg == "WhatsApp Web opened in Google Chrome"
     assert desktop.app == "chrome"
+
+
+def test_zero_llm_library_nlp_compiles_diverse_requests_without_second_model() -> None:
+    enclave = PIIEnclave()
+    assert compile_command("open notepad", None, enclave).steps == [
+        Action(action="open", value="notepad")
+    ]
+    assert compile_command("close notepad", None, enclave).steps == [
+        Action(action="close", value="notepad")
+    ]
+    assert compile_command("open whatsapp", None, enclave).steps == [
+        Action(action="open", value="whatsapp")
+    ]
+    assert compile_command("open calculator and calculate 23 + 19", None, enclave).steps == [
+        Action(action="open", value="calculator"),
+        Action(action="calculate", value="23+19"),
+    ]
+    typed = compile_command("open notepad and write 'hello team'", None, enclave)
+    assert typed.steps[0] == Action(action="open", value="notepad")
+    assert typed.steps[1].action == "type"
+    assert enclave.vault.detokenize(typed.steps[1].value) == "hello team"
+    assert compile_command("make chrome bigger", None, enclave).steps == [
+        Action(action="switch", value="chrome"),
+        Action(action="maximize", value=""),
+    ]
+
+
+def test_windows_desktop_close_delegates_to_targeted_close_only(monkeypatch) -> None:
+    desktop = WindowsDesktop(Mock(), threading.Event(), PIIEnclave())
+    closed: list[str] = []
+    monkeypatch.setattr(
+        "taskdive.agents.windows_desktop.close_desktop_app",
+        lambda app: closed.append(app) or f"Closed {app}",
+    )
+    assert desktop.perform(Action(action="close", value="notepad")) == "Closed notepad"
+    assert closed == ["notepad"]

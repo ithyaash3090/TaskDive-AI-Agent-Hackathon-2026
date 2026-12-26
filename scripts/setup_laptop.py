@@ -339,10 +339,7 @@ def run_environment_check(profile: HostProfile) -> int:
     )
     print(f"llama-server: {llama_bin if llama_bin else 'MISSING'}")
     print(f"VLM weights:  {llm_path if llm_path.is_file() else 'MISSING'}")
-    planner = MODELS_DIR / NLP_FILENAME
-    print(
-        f"Spotlight:    {planner if planner.is_file() else 'Run --download-nlp for Qwen 3B'}"
-    )
+    print("Desktop NLP:  Ready (local IntentModel + rapidfuzz, 0 extra LLMs)")
     mmproj_label = any_mmproj if any_mmproj else f"MISSING ({mmproj_path.name})"
     print(f"mmproj file:  {mmproj_label}")
 
@@ -359,7 +356,7 @@ def run_environment_check(profile: HostProfile) -> int:
             f"-fa {fa} -ctk q8_0 -ctv q8_0 -b {batch} -ub {ubatch} "
             "-np 1 --repeat-penalty 1.08"
         )
-        return 0 if not missing and planner.is_file() else 1
+        return 0 if not missing else 1
     return 1
 
 
@@ -424,7 +421,7 @@ def main() -> int:
         install_llama_server(profile.backend)
     if args.all or args.download_model:
         download_qwen_vl_models(profile.recommended_mmproj)
-    if args.all or args.download_nlp:
+    if args.download_nlp:
         download_nlp_model()
     if args.all or args.check:
         result = run_environment_check(profile)

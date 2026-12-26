@@ -23,6 +23,8 @@ from taskdive.graph.vlm_client import (
     VLMUnavailableError,
 )
 
+__all__ = ["DesktopRunner", "LlamaServerClient", "NLP_CONFIG", "start_language_server"]
+
 
 class DesktopRunner(QObject):
     release_focus = pyqtSignal(str, object)
@@ -39,9 +41,9 @@ class DesktopRunner(QObject):
         self.session.changed.connect(self._state_changed)
         self.release_focus.connect(self._hide, Qt.QueuedConnection)
         self.window.mode.setText(
-            "Hybrid AI (NLP + Vision)"
+            "Hybrid (Local NLP + Vision)"
             if vision_fallback is not None
-            else "Local desktop · Qwen 3B"
+            else "Local NLP"
         )
 
     def start(self, run_id, command):
@@ -107,12 +109,8 @@ class DesktopRunner(QObject):
         try:
             import uiautomation as auto
 
-            self._publish(run_id, AgentState.GROUNDING, "Interpreting with Qwen 3B…")
-            start_language_server()
-            if stop.is_set():
-                return
-            with LlamaServerClient(NLP_CONFIG) as client:
-                plan = compile_command(command, client, enclave)
+            self._publish(run_id, AgentState.GROUNDING, "Interpreting request…")
+            plan = compile_command(command, None, enclave)
             if stop.is_set():
                 return
             with self.input_lock, auto.UIAutomationInitializerInThread():

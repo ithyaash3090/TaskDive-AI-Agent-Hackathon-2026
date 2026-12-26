@@ -203,3 +203,28 @@ def test_fastapi_studio_routes_and_telemetry_apis(tmp_path) -> None:
         assert audit.status_code == 200
     finally:
         store.close()
+
+
+def test_state_verifier_detects_short_text_typing_in_large_roi() -> None:
+    before = np.full((600, 800, 3), 245, dtype=np.uint8)
+    after = before.copy()
+    # Small typed word inside a large full-screen editor box (barely changes global SSIM).
+    after[120:136, 100:145] = (20, 20, 20)
+
+    node = UIElementNode(
+        element_id="focused_window",
+        name="Focused Window",
+        control_type="Window",
+        bounds=BoundingBox(x=0, y=0, width=800, height=600),
+        source=GroundSource.UIA_FAST_PATH,
+    )
+    step = PlannedStep(
+        step_id="step-type-large",
+        intent="Type hello",
+        action_type="type",
+        target=node,
+        sanitized_payload="hello",
+        risk_tier=RiskTier.REVERSIBLE_UI,
+    )
+    verif = StateVerifier(ssim_change_threshold=0.985).verify_step(step, before, after)
+    assert verif.passed is True

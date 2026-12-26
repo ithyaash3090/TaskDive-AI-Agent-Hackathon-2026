@@ -131,7 +131,7 @@ def test_hybrid_runner_escalates_unsupported_command_before_execution(qt, monkey
     window.stop_key.matches.return_value = False
     window.stop_key.register.return_value = True
     window.controller = desktop.DesktopRunner(window, vision_fallback=fallback)
-    assert window.mode.text() == "Hybrid AI (NLP + Vision)"
+    assert window.mode.text() == "Hybrid (Local NLP + Vision)"
 
     window.command.setText("send a whatsapp message saying hello")
     QTest.keyClick(window.command, Qt.Key_Return)
