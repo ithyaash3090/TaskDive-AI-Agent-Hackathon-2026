@@ -2,6 +2,8 @@
 {% block assets %}
 <link rel="stylesheet" href="/static/sandbox.css">
 <script defer src="/static/sandbox.js"></script>
+<link rel="stylesheet" href="/static/sandbox-impact.css">
+<script defer src="/static/sandbox-impact.js"></script>
 {% endblock %}
 {% block content %}
 <div class="workspace replay">
@@ -93,4 +95,5 @@
   </section>
 </div>
 <p class="muted replay-note">This preview uses synthetic frames and sample timings. Playback pauses on the final step.</p>
+{% include "sandbox_impact.html" %}
 {% endblock %}

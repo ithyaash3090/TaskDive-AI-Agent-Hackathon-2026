@@ -22,9 +22,9 @@ function display(step) {
   resetRecovery();
   seek.value = step;
   const row = rows[step - 1];
+  const name = row.querySelector(".replay-step-name").textContent;
   document.querySelector("#step-position").textContent = step + " / " + last;
-  seek.setAttribute("aria-valuetext", "Step " + step + " of " + last + " · " +
-    row.querySelector(".replay-step-name").textContent);
+  seek.setAttribute("aria-valuetext", "Step " + step + " of " + last + " · " + name);
   const layer = document.querySelector("#grounding-route");
   layer.dataset.route = row.dataset.route;
   layer.textContent = row.dataset.route === "Vision" ? "Tier 2 · VLM crop" : "Tier 1 · UIA element";
@@ -51,6 +51,7 @@ function display(step) {
     target.searchParams.set("step", step);
     link.href = target.href;
   }
+  document.dispatchEvent(new CustomEvent("sandbox:step", { detail: { step, name } }));
 }
 
 function resetRecovery() {
