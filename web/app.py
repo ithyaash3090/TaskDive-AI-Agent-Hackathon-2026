@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
@@ -21,8 +21,9 @@ from taskdive.sandbox.exporter import (
     decode_frame_b64,
 )
 
-from .audit_frames import sample_frame_png
+from .audit_frames import FrameView, sample_frame_png
 from .audit_views import audit_context, audit_ledger_run, audit_samples
+from .replay_views import trace_replay
 from .workflow_views import ledger_workflow, sample_workflows
 
 ROOT = Path(__file__).resolve().parent
@@ -142,76 +143,6 @@ def create_studio_app(
         plans = [p.model_dump(mode="json") for p in store.list_recovery_plans()]
         return {"recovery_plans": plans, "count": len(plans)}
 
-    def _render_page(
-        request: Request,
-        page: str,
-        run_id: str | None = None,
-        step: int | None = None,
-    ) -> Any:
-        runs_map: dict[str, Any] = dict(sample_runs)
-        db_runs = store.list_runs(limit=20)
-        for r in db_runs:
-            _, db_steps = store.get_run_detail(r.run_id)
-            rendered_steps = [
-                {
-                    "title": s.intent,
-                    "action": s.action_type,
-                    "risk": s.risk_tier or "REVERSIBLE_UI",
-                    "route": "UIA" if s.ground_source == "UIA_FAST_PATH" else "VLM",
-                    "ms": int(round(s.latency_ms)),
-                    "target": s.step_id,
-                }
-                for s in db_steps
-            ]
-            if not rendered_steps:
-                rendered_steps = [
-                    {
-                        "title": r.status.title(),
-                        "action": "read",
-                        "risk": "SAFE_READ",
-                        "route": "UIA",
-                        "ms": 0,
-                        "target": "pending",
-                    }
-                ]
-            runs_map[r.run_id] = {
-                "title": r.command,
-                "app": r.window_title or "Desktop",
-                "steps": rendered_steps,
-            }
-
-        selected_key = (
-            run_id if (run_id and run_id in runs_map) else next(iter(runs_map), "")
-        )
-        selected = runs_map.get(
-            selected_key, {"title": "Empty", "app": "Desktop", "steps": []}
-        )
-        steps_list = selected.get("steps", [])
-        step_idx = (
-            step
-            if (step is not None and 1 <= step <= len(steps_list))
-            else max(1, len(steps_list))
-        )
-        current = steps_list[step_idx - 1] if steps_list else {}
-
-        return templates.TemplateResponse(
-            request=request,
-            name=f"{page}.html",
-            context={
-                "page": page,
-                "pages": PAGES,
-                "samples": (),
-                "runs": runs_map,
-                "key": selected_key,
-                "run": selected,
-                "step": step_idx,
-                "current": current,
-                "risks": RISKS,
-                "total_ms": sum(int(item.get("ms", 0)) for item in steps_list),
-                "uia": sum(item.get("route") == "UIA" for item in steps_list),
-            },
-        )
-
     @app.get("/workflows")
     def workflows_page(
         request: Request, run: str | None = None, step: int | None = None
@@ -287,22 +218,53 @@ def create_studio_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.get("/sandbox")
+    def sandbox_page(
+        request: Request, run: str | None = None, step: int | None = None
+    ) -> Any:
+        trace_cards = {key: trace_replay(bundle) for key, bundle in trace_cache.items()}
+        key = run or next(iter(trace_cards), "")
+        if key not in trace_cards and run:
+            # Resolve sample links and ledger run IDs against playable evidence.
+            if run in sample_runs:
+                trace_cards = sample_runs
+            else:
+                key = next(
+                    (ident for ident, bundle in trace_cache.items() if bundle.run_id == run),
+                    run,
+                )
+        selected = trace_cards.get(key)
+        steps = selected["steps"] if selected else []
+        cursor = min(max(step or 1, 1), len(steps)) if steps else 0
+        return templates.TemplateResponse(
+            request=request,
+            name="sandbox.html",
+            context={
+                "page": "sandbox",
+                "pages": {slug: item for slug, item in PAGES.items() if slug != "privacy"},
+                "run": selected,
+                "trace_cards": trace_cards,
+                "key": key,
+                "step": cursor,
+                "current": steps[cursor - 1] if cursor else {},
+                "risks": RISKS,
+                "ledger_view": True,
+                "total_ms": round(sum(item["ms"] for item in steps), 2),
+            },
+        )
+
     @app.get("/audit/frame/{run}/{step}/{view}")
-    def audit_frame(run: str, step: int, view: Literal["masked", "raw", "before", "delta"]):
+    def sample_audit_frame(
+        run: str, step: int, view: FrameView
+    ) -> Response:
         sample = sample_runs.get(run)
-        if not sample or not 1 <= step <= len(sample["steps"]):
+        if sample is None or not 1 <= step <= len(sample["steps"]):
             raise HTTPException(404, "Unknown sample frame")
         return Response(
             sample_frame_png(sample["steps"][step - 1], view),
             media_type="image/png",
             headers={"Cache-Control": "no-store"} if view == "raw" else {},
         )
-
-    @app.get("/sandbox")
-    def sandbox_page(
-        request: Request, run: str | None = None, step: int | None = None
-    ) -> Any:
-        return _render_page(request, "sandbox", run_id=run, step=step or 1)
 
     @app.get("/api/sandbox/traces")
     def api_list_sandbox_traces() -> dict[str, Any]:

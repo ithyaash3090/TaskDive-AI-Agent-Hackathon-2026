@@ -23,7 +23,7 @@
     <nav aria-label="Studio">
       <p class="eyebrow">Workspace</p>
       {% for slug, (label, symbol) in pages.items() %}
-      <a href="/{{ slug }}?run={{ key | urlencode }}&amp;step={{ step }}" data-view="{{ slug }}"
+      <a href="/{{ slug }}{% if page != 'sandbox' or (run and not run.scrubbed) %}?run={{ key | urlencode }}&amp;step={{ step }}{% endif %}" data-view="{{ slug }}"
          {% if page == slug %}aria-current="page"{% endif %}>{{ icon(symbol) }}{{ label }}</a>
       {% endfor %}
     </nav>
@@ -46,7 +46,7 @@
       </div>
       <span class="sample">{% if ledger_view %}{{ icon("shield") }}Local backend{% else %}{{ icon("flask") }}Sample data{% endif %}</span>
     </header>
-    {% if page in ('audit', 'sandbox') %}
+    {% if page == 'audit' %}
     <div class="run-heading">
       <div class="stack">
         <form method="get" action="/{{ page }}">
@@ -61,11 +61,7 @@
         </form>
         {% if run and run.status %}{{ status(run) }}{% endif %}
       </div>
-      {% if page == 'audit' %}
       {% if frame_available %}<a class="btn" href="/sandbox?run={{ key | urlencode }}&amp;step={{ step }}">{{ icon("play") }}Replay step</a>{% endif %}
-      {% else %}
-      <a class="btn" href="/audit?run={{ key }}&amp;step={{ step }}" data-view="audit">{{ icon("list") }}Inspect step</a>
-      {% endif %}
     </div>
     {% endif %}
     {% block content %}{% endblock %}

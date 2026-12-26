@@ -182,8 +182,8 @@ flowchart LR
 - [x] Implement end-to-end integration tests, benchmark threshold checks (`execution_time_ms`, Tier-1/Tier-2 ratio, `0 KB Cloud Egress`), and deployment smoke checks.
 
 ### Prithiv — UI Designer
-- [ ] Implement Sandbox Replay playback controls (play/pause, step scrubber, playback speed selector, and grounding layer toggles).
-- [ ] Finalize demo trace selector cards, empty-state visuals, and responsive layout QA for `/sandbox`.
+- [x] Implement Sandbox Replay playback controls (play/pause, step scrubber, playback speed selector, and grounding layer toggles). [Replay controls](docs/studio.md#judge-replay-controls)
+- [x] Finalize demo trace selector cards, empty-state visuals, and responsive layout QA for `/sandbox`. [Trace library](docs/studio.md#judge-replay-controls)
 
 **Phase 5 Exit Gate:** Canonical traces scrub cleanly in `/sandbox`, all 3 PR CI checks and `Merge-to-Main Integration & Build` pass on `main`, and the release build is demo-ready.
 
