@@ -60,6 +60,65 @@ class OSBackend(Protocol):
     ) -> None: ...
 
 
+def _win32_send_unicode_text(text: str) -> bool:
+    """Inject arbitrary Unicode text fast via Win32 SendInput KEYEVENTF_UNICODE."""
+    if sys.platform != "win32" or not text:
+        return False
+
+    class _MOUSEINPUT(ctypes.Structure):
+        _fields_ = [
+            ("dx", ctypes.c_long),
+            ("dy", ctypes.c_long),
+            ("mouseData", ctypes.c_ulong),
+            ("dwFlags", ctypes.c_ulong),
+            ("time", ctypes.c_ulong),
+            ("dwExtraInfo", ctypes.c_size_t),
+        ]
+
+    class _KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", ctypes.c_ushort),
+            ("wScan", ctypes.c_ushort),
+            ("dwFlags", ctypes.c_ulong),
+            ("time", ctypes.c_ulong),
+            ("dwExtraInfo", ctypes.c_size_t),
+        ]
+
+    class _INPUT_UNION(ctypes.Union):
+        _fields_ = [("mi", _MOUSEINPUT), ("ki", _KEYBDINPUT)]
+
+    class _INPUT(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_ulong), ("u", _INPUT_UNION)]
+
+    events: list[_INPUT] = []
+    for ch in text:
+        if ch == "\r":
+            continue
+        if ch == "\n":
+            for flags in (0, 0x0002):
+                events.append(_INPUT(1, _INPUT_UNION(ki=_KEYBDINPUT(0x0D, 0, flags, 0, 0))))
+            continue
+        encoded = ch.encode("utf-16-le")
+        for idx in range(0, len(encoded), 2):
+            unit = int.from_bytes(encoded[idx : idx + 2], "little")
+            for flags in (0x0004, 0x0004 | 0x0002):
+                events.append(_INPUT(1, _INPUT_UNION(ki=_KEYBDINPUT(0, unit, flags, 0, 0))))
+
+    if not events:
+        return True
+    cb_size = ctypes.sizeof(_INPUT)
+    user32 = ctypes.windll.user32
+    for offset in range(0, len(events), 120):
+        chunk = events[offset : offset + 120]
+        arr = (_INPUT * len(chunk))(*chunk)
+        sent = int(user32.SendInput(len(chunk), arr, cb_size))
+        if sent == 0:
+            return False
+        if offset + 120 < len(events):
+            time.sleep(0.008)
+    return True
+
+
 def _focus_win32_window(hwnd: int | None = None, window_title: str = "") -> bool:
     """Bring a target Win32 window to the foreground, restoring it if minimized."""
     if sys.platform != "win32":
@@ -157,6 +216,8 @@ class PyAutoGUIBackend:
         self._get_pag().click(x=x, y=y, button=button, clicks=clicks)
 
     def write_text(self, text: str, interval: float = 0.01) -> None:
+        if self._pag is None and _win32_send_unicode_text(text):
+            return
         pag = self._get_pag()
         lines = text.splitlines()
         if not lines and "\n" in text:

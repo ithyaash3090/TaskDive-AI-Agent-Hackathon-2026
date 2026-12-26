@@ -224,3 +224,38 @@ def test_planner_retries_once_without_noisy_controls_on_empty_steps() -> None:
     assert plan.steps[0].action_type == "launch"
     # Pointer click must stay ungrounded (not blind screen center) until runtime grounds the opened window.
     assert plan.steps[1].target is None
+
+
+def test_recovery_agent_none_sleep_fn_and_post_launch_window_title_reset() -> None:
+    import time
+    from taskdive.agents import RecoveryAgent
+
+    agent = RecoveryAgent(sleep_fn=None)
+    assert agent._sleep is time.sleep
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        steps = [
+            {
+                "intent": "Launch Notepad",
+                "action_type": "launch",
+                "target_element_id": "active_screen",
+                "sanitized_payload": "notepad",
+                "risk_tier": "REVERSIBLE_UI",
+            },
+            {
+                "intent": "Type essay",
+                "action_type": "type",
+                "target_element_id": "focused_window",
+                "sanitized_payload": "Hello world",
+                "risk_tier": "REVERSIBLE_UI",
+            },
+        ]
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": json.dumps({"steps": steps})}}]}
+        )
+
+    client = LlamaServerClient(VLMConfig(), transport=httpx.MockTransport(handler))
+    with client, PlannerAgent(client=client) as planner:
+        plan = planner.compile_plan("type about urself", [], window_title="Antigravity IDE")
+    assert plan.steps[1].target is not None
+    assert plan.steps[1].target.window_title == ""

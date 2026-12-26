@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from pathlib import Path
@@ -395,9 +396,9 @@ class LiveHudRunner:
                         executor=executor,
                         router=router,
                         bus=bus,
-                        sleep_fn=(lambda _: None)
-                        if self._backend is not None
-                        else None,
+                        sleep_fn=(
+                            (lambda _: None) if self._backend is not None else time.sleep
+                        ),
                     )
                     egress = ZeroEgressMonitor(bus=bus)
                     runtime = ClosedLoopRuntime(

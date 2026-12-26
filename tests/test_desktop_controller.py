@@ -376,3 +376,13 @@ def test_windows_desktop_close_delegates_to_targeted_close_only(monkeypatch) -> 
     )
     assert desktop.perform(Action(action="close", value="notepad")) == "Closed notepad"
     assert closed == ["notepad"]
+
+
+def test_creative_writing_prompts_escalate_to_vision_ai_instead_of_literal_typing() -> None:
+    enclave = PIIEnclave()
+    with pytest.raises(DesktopError, match="Creative or long-form"):
+        compile_command("type about urself in 500 words in a new notepad", None, enclave)
+    # Explicit quoted text remains literal fast-path.
+    quoted = compile_command('open notepad and type "about urself"', None, enclave)
+    assert quoted.steps[1].action == "type"
+    assert enclave.vault.detokenize(quoted.steps[1].value) == "about urself"
