@@ -115,7 +115,7 @@ flowchart LR
 ### Ithyaash — Team Lead & AI / Model Architect
 - [x] Integrate risk-tier annotations and plain-language action summaries into Planner step outputs for unambiguous HITL inspection.
 - [x] Implement mid-flight `Esc` interrupt handling and live plan steering so aborted or edited steps re-plan cleanly from the current UI Graph.
-- [ ] Validate multi-step Planner + Policy Guard transitions across representative form-fill, ERP entry, and outbound commit scenarios.
+- [x] Validate multi-step Planner + Policy Guard transitions across representative form-fill, ERP entry, and outbound commit scenarios.
 
 ### Pranav — UI/UX Lead & Frontend Designer
 - [x] Design and implement the top-of-screen HITL Approval Pill HUD (`Enter` to approve, `Esc` to abort, `E` to edit payload inline). [Approval Pill](docs/native-hud.md#approval-pill)

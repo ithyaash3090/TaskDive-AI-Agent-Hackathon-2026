@@ -25,6 +25,11 @@ from taskdive.agents.steering import (
     SteeringAction,
     SteeringOutcome,
 )
+from taskdive.agents.workflow_gate import (
+    PlanExecutionReport,
+    PlanGuardCoordinator,
+    StepTransitionRecord,
+)
 
 __all__ = [
     "CompiledPlan",
@@ -32,12 +37,15 @@ __all__ = [
     "InterruptReason",
     "OSBackend",
     "OSKinematicsExecutor",
+    "PlanExecutionReport",
+    "PlanGuardCoordinator",
     "PlannerAgent",
     "PlannerError",
     "PyAutoGUIBackend",
     "RISK_LABELS",
     "RunController",
     "StepAnnotation",
+    "StepTransitionRecord",
     "SteeringAction",
     "SteeringOutcome",
     "annotate_step",
