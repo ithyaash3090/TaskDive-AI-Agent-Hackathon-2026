@@ -69,9 +69,9 @@ flowchart LR
 - [x] Design information architecture and page layouts for the FastAPI Studio (`/workflows`, `/audit`, and `/sandbox` Judge Replay). [Studio guide](docs/studio.md)
 
 ### Mithun — Systems & Backend Engineer
-- [ ] Implement DPI-aware desktop capture (`mss`) and tight ROI crop extraction utilities (`OpenCV`) in `taskdive/enclave/` and capture helpers.
-- [ ] Build the offline PII Enclave combining local OCR + regex/NER pattern detection, OpenCV visual redaction, and the ephemeral in-memory token vault (`[EMAIL_1]`, `[INVOICE_ID_1]`, `[CARD_LAST4]`).
-- [ ] Write Phase 1 unit tests for PII detection, reversible token vault round-trips, and capture cropping integrity.
+- [x] Implement DPI-aware desktop capture (`mss`) and tight ROI crop extraction utilities (`OpenCV`) in `taskdive/enclave/` and capture helpers.
+- [x] Build the offline PII Enclave combining local OCR + regex/NER pattern detection, OpenCV visual redaction, and the ephemeral in-memory token vault (`[EMAIL_1]`, `[INVOICE_ID_1]`, `[CARD_LAST4]`).
+- [x] Write Phase 1 unit tests for PII detection, reversible token vault round-trips, and capture cropping integrity.
 
 ### Prithiv — UI Designer
 - [ ] Create CSS/QSS design token variables, risk-tier badge styles, and icon/status asset pack aligned with the design system.
