@@ -57,6 +57,24 @@ _CHAT = {
     "mark_unread": "Mark as unread",
 }
 _CALLS = {"voice": "Voice call", "video": "Video call"}
+_END_CALL_LABELS = (
+    "End call",
+    "Leave call",
+    "Hang up",
+    "Cancel call",
+    "Disconnect",
+    "Leave",
+    "End",
+)
+_DECLINE_CALL_LABELS = ("Decline", "Reject", "Ignore", "Dismiss")
+_BARE_END_CALL = re.compile(
+    r"^(?:cut|end|stop|hang ?up|disconnect|cancel|quit|drop)(?: (?:the|this|my|current|ongoing))? call$|^hang ?up$",
+    re.I,
+)
+_BARE_DECLINE_CALL = re.compile(
+    r"^(?:decline|reject|ignore)(?: (?:the|this|incoming))? call$",
+    re.I,
+)
 _DELETE = {"delete_everyone": "Delete for everyone", "delete_me": "Delete for me"}
 _SCOPE = r"(?P<scope>everyone|me|myself)"
 _LAST = (
@@ -69,15 +87,26 @@ _LAST = (
 def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
     """Require an explicit WhatsApp context, one intent and a named contact."""
     text = POLITE.sub("", command.strip()).strip(" .!?").replace("’", "'")
+    clean_end = re.sub(r" +please$", "", text, flags=re.I).strip()
+    if NON_REQUEST.search(clean_end):
+        if re.search(rf"\b{_APP}\b", clean_end, re.I):
+            raise RejectedCommand("Use one direct WhatsApp command.")
+        return None
+    if re.search(r"\b(?:can|could|should|may) i\b", command, re.I):
+        if re.search(rf"\b{_APP}\b", text, re.I):
+            raise RejectedCommand("Use one direct WhatsApp command.")
+        return None
+    if _BARE_END_CALL.fullmatch(clean_end):
+        return WhatsAppAction("end_call")
+    if _BARE_DECLINE_CALL.fullmatch(clean_end):
+        return WhatsAppAction("decline_call")
     if not re.search(rf"\b{_APP}\b", text, re.I):
         return None
     if re.match(
         r"^(?:type|write|enter|insert|jot down|open (?:the )?note ?pad)\b", text, re.I
     ):
         return None
-    if re.search(r"\b(?:can|could|should|may) i\b", command, re.I):
-        raise RejectedCommand("Use one direct WhatsApp command.")
-    text = re.sub(r" +please$", "", text, flags=re.I)
+    text = clean_end
     # "on WhatsApp for me" and "for me on WhatsApp" have the same scope.
     text = re.sub(
         rf" ((?:on|in|via|using) {_APP}) (for {_SCOPE})$", r" \2 \1", text, flags=re.I
@@ -102,6 +131,12 @@ def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
         re.I,
     ):
         app, text = match[2], (match[1] or match[3] or "") + "call " + match[4]
+    elif match := re.fullmatch(
+        rf"(cut|end|stop|hang ?up|disconnect|cancel|decline|reject|ignore) (?:(?:the|my|this|current|ongoing) )?(?:(voice|video|audio) )?({_APP}) call",
+        text,
+        re.I,
+    ):
+        app, text = match[3], f"{match[1]} call"
     else:
         return None
     web = app.casefold().endswith(" web")
@@ -120,6 +155,19 @@ def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
     )
     if label in _TABS:
         return WhatsAppAction(_TABS[label], web=web)
+
+    if re.fullmatch(
+        r"(?:cut|end|stop|hang ?up|disconnect|cancel|quit|drop)(?: (?:the|this|my|current|ongoing))?(?: (?:voice|video|audio))? call|^hang ?up$",
+        text,
+        re.I,
+    ):
+        return WhatsAppAction("end_call", web=web)
+    if re.fullmatch(
+        r"(?:decline|reject|ignore)(?: (?:the|this|incoming))?(?: (?:voice|video|audio))? call",
+        text,
+        re.I,
+    ):
+        return WhatsAppAction("decline_call", web=web)
 
     def target(action, name):
         name = name.strip()
@@ -367,6 +415,86 @@ class WhatsAppController(WhatsAppSender):
                 self._invoke(start)
         return f"WhatsApp · {label} requested"
 
+    def _find_call_button(self, labels):
+        wanted = {item.casefold() for item in labels}
+        roots = []
+        if hasattr(self, "document") and self.document is not None:
+            roots.append(self.document)
+        get_root = getattr(self.auto, "GetRootControl", None)
+        get_procs = getattr(self.auto, "GetProcesses", None)
+        wa_pids = set()
+        if callable(get_procs):
+            wa_names = {
+                "whatsapp.root.exe",
+                "whatsapp.exe",
+                "whatsappdesktop.exe",
+                "applicationframehost.exe",
+            }
+            wa_pids = {
+                p.pid
+                for p in get_procs(False)
+                if getattr(p, "exeName", "").lower() in wa_names
+            }
+        if callable(get_root):
+            root_ctrl = get_root()
+            if root_ctrl is not None:
+                for win in root_ctrl.GetChildren():
+                    if not getattr(win, "NativeWindowHandle", 0) or win.IsOffscreen:
+                        continue
+                    title = (getattr(win, "Name", "") or "").lower()
+                    if win.ProcessId in wa_pids or "whatsapp" in title:
+                        roots.append((win, win.NativeWindowHandle))
+
+        seen_handles = set()
+        for entry in roots:
+            node_root, win_hwnd = (
+                entry if isinstance(entry, tuple) else (entry, getattr(self.desktop, "hwnd", 0))
+            )
+            if win_hwnd and win_hwnd in seen_handles and isinstance(entry, tuple):
+                continue
+            if win_hwnd:
+                seen_handles.add(win_hwnd)
+            for ctrl in _walk(node_root, 18):
+                if ctrl.ControlTypeName not in {"ButtonControl", "MenuItemControl"}:
+                    continue
+                if not _visible(ctrl):
+                    continue
+                name_low = (ctrl.Name or "").strip().casefold()
+                aid_low = (getattr(ctrl, "AutomationId", "") or "").strip().casefold()
+                if (
+                    name_low in wanted
+                    or any(name_low.startswith(w + " ") for w in wanted)
+                    or any(tok in aid_low for tok in ("endcall", "end_call", "hangup", "leavecall"))
+                ):
+                    return ctrl, win_hwnd
+        return None, 0
+
+    def _end_call(self, *, web=False, decline=False):
+        labels = _DECLINE_CALL_LABELS if decline else _END_CALL_LABELS
+        button, win_hwnd = self._find_call_button(labels)
+        if button is None:
+            self._open(web)
+            button, win_hwnd = self.desktop.wait(
+                lambda: self._find_call_button(labels)
+                if self._find_call_button(labels)[0] is not None
+                else None,
+                "No active WhatsApp call button found to end.",
+                4,
+            )
+        if win_hwnd and getattr(self.desktop, "hwnd", 0) != win_hwnd:
+            set_fg = getattr(self.auto, "SetForegroundWindow", None)
+            if callable(set_fg):
+                set_fg(win_hwnd)
+            self.desktop.hwnd = win_hwnd
+        self.desktop.check()
+        pattern = button.GetPattern(self.auto.PatternId.InvokePattern)
+        if pattern:
+            pattern.Invoke()
+        else:
+            box = button.BoundingRectangle
+            self.auto.Click((box.left + box.right) // 2, (box.top + box.bottom) // 2, waitTime=0.3)
+        return "WhatsApp · Call declined" if decline else "WhatsApp · Call ended"
+
     def _menu(self, label=None):
         self._check()
         menus = [
@@ -484,6 +612,86 @@ class WhatsAppController(WhatsAppSender):
         )
         return f"WhatsApp · {label} requested"
 
+    def _find_call_button(self, labels):
+        wanted = {item.casefold() for item in labels}
+        roots = []
+        if hasattr(self, "document") and self.document is not None:
+            roots.append(self.document)
+        get_root = getattr(self.auto, "GetRootControl", None)
+        get_procs = getattr(self.auto, "GetProcesses", None)
+        wa_pids = set()
+        if callable(get_procs):
+            wa_names = {
+                "whatsapp.root.exe",
+                "whatsapp.exe",
+                "whatsappdesktop.exe",
+                "applicationframehost.exe",
+            }
+            wa_pids = {
+                p.pid
+                for p in get_procs(False)
+                if getattr(p, "exeName", "").lower() in wa_names
+            }
+        if callable(get_root):
+            root_ctrl = get_root()
+            if root_ctrl is not None:
+                for win in root_ctrl.GetChildren():
+                    if not getattr(win, "NativeWindowHandle", 0) or win.IsOffscreen:
+                        continue
+                    title = (getattr(win, "Name", "") or "").lower()
+                    if win.ProcessId in wa_pids or "whatsapp" in title:
+                        roots.append((win, win.NativeWindowHandle))
+
+        seen_handles = set()
+        for entry in roots:
+            node_root, win_hwnd = (
+                entry if isinstance(entry, tuple) else (entry, getattr(self.desktop, "hwnd", 0))
+            )
+            if win_hwnd and win_hwnd in seen_handles and isinstance(entry, tuple):
+                continue
+            if win_hwnd:
+                seen_handles.add(win_hwnd)
+            for ctrl in _walk(node_root, 18):
+                if ctrl.ControlTypeName not in {"ButtonControl", "MenuItemControl"}:
+                    continue
+                if not _visible(ctrl):
+                    continue
+                name_low = (ctrl.Name or "").strip().casefold()
+                aid_low = (getattr(ctrl, "AutomationId", "") or "").strip().casefold()
+                if (
+                    name_low in wanted
+                    or any(name_low.startswith(w + " ") for w in wanted)
+                    or any(tok in aid_low for tok in ("endcall", "end_call", "hangup", "leavecall"))
+                ):
+                    return ctrl, win_hwnd
+        return None, 0
+
+    def _end_call(self, *, web=False, decline=False):
+        labels = _DECLINE_CALL_LABELS if decline else _END_CALL_LABELS
+        button, win_hwnd = self._find_call_button(labels)
+        if button is None:
+            self._open(web)
+            button, win_hwnd = self.desktop.wait(
+                lambda: self._find_call_button(labels)
+                if self._find_call_button(labels)[0] is not None
+                else None,
+                "No active WhatsApp call button found to end.",
+                4,
+            )
+        if win_hwnd and getattr(self.desktop, "hwnd", 0) != win_hwnd:
+            set_fg = getattr(self.auto, "SetForegroundWindow", None)
+            if callable(set_fg):
+                set_fg(win_hwnd)
+            self.desktop.hwnd = win_hwnd
+        self.desktop.check()
+        pattern = button.GetPattern(self.auto.PatternId.InvokePattern)
+        if pattern:
+            pattern.Invoke()
+        else:
+            box = button.BoundingRectangle
+            self.auto.Click((box.left + box.right) // 2, (box.top + box.bottom) // 2, waitTime=0.3)
+        return "WhatsApp · Call declined" if decline else "WhatsApp · Call ended"
+
     def _dialog(self):
         return _one(
             c
@@ -557,6 +765,10 @@ class WhatsAppController(WhatsAppSender):
         return "WhatsApp · " + _DELETE[action] + " requested"
 
     def perform(self, request: WhatsAppAction):
+        if request.action in {"end_call", "decline_call"}:
+            return self._end_call(
+                web=request.web, decline=request.action == "decline_call"
+            )
         if request.action in _CALLS and request.web:
             raise DesktopError("Use WhatsApp Desktop for calls.")
         self._open(request.web)
