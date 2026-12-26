@@ -8,9 +8,10 @@ from .session import HudSession
 
 
 class DemoRun(QObject):
-    def __init__(self, session: HudSession):
+    def __init__(self, session: HudSession, receipt=None):
         super().__init__(session)
         self.session = session
+        self.receipt = receipt
         self.timer = QTimer(self)
         self.timer.setInterval(1250)
         self.timer.timeout.connect(self.advance)
@@ -20,6 +21,8 @@ class DemoRun(QObject):
     def check_run(self):
         if not self.session.active:
             self.timer.stop()
+            if self.receipt:
+                self.receipt.hide()
 
     def begin(self, run_id, command):
         self.run_id = run_id
@@ -50,3 +53,14 @@ class DemoRun(QObject):
                 run_id=self.run_id, source_agent="demo", topic=topic, payload=payload
             )
         )
+        if topic == EventTopic.PLAN_COMPILED and self.receipt:
+            target = self.receipt.target()
+            if target:
+                self.session.bus.publish(
+                    ExecutionEvent(
+                        run_id=self.run_id,
+                        source_agent="demo",
+                        topic=EventTopic.TARGET_GROUNDED,
+                        payload={"step_id": "locate", "target": target},
+                    )
+                )

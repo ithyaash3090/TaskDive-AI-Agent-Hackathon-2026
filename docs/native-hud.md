@@ -42,3 +42,30 @@ bus retains history. Send progress as `ExecutionEvent` objects with that run ID.
 Terminal states ignore late updates. Qt queues events from worker threads.
 Close the window when done to remove the subscription. Test with
 `python -m pytest tests/native`. The default headless tests do not reserve a real shortcut.
+
+## Target overlay
+
+Start a simulated run to see the outline follow the amount on a synthetic invoice.
+The sample window supplies its own control geometry. Production callers should
+publish a `TARGET_GROUNDED` event with the active run ID and the resolved control.
+
+```python
+bus.publish(ExecutionEvent(
+    topic=EventTopic.TARGET_GROUNDED,
+    run_id=run_id,
+    source_agent="graph",
+    payload={"target": node, "step_id": step_id},
+))
+```
+
+Use a `UIElementNode` or its serialized dictionary. Supply physical desktop pixels
+in `bounds`. Convert crop-relative coordinates first using the grounding module.
+The shared BoundingBox contract currently requires nonnegative coordinates.
+The overlay maps the visible portion to the screen with the largest intersection.
+It displays the source (UIA, Vision or Recovery) and confidence, never the control text.
+
+The window ignores pointer input and does not take focus. Spotlight moves out of
+the way when the opposite edge is clear. The outline expires after five seconds
+without a fresh target and clears on invalid data, step changes, verification,
+recovery, interruption or hiding Spotlight. Re-publish updated geometry after
+moving a target. This view never clicks the control or grants approval.
