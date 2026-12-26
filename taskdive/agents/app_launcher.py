@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Sequence
 from functools import lru_cache
@@ -308,6 +309,40 @@ def _match_named_entry(
     return best_match
 
 
+_LNK_LOCK = threading.Lock()
+_START_APPS_LOCK = threading.Lock()
+_GLOBAL_LNK_CACHE: dict[str, str] | None = None
+_GLOBAL_START_APPS_CACHE: dict[str, str] | None = None
+
+
+def clear_app_discovery_cache() -> None:
+    """Clear process-wide Windows Start Menu and StartApps caches."""
+    global _GLOBAL_LNK_CACHE, _GLOBAL_START_APPS_CACHE
+    with _LNK_LOCK:
+        _GLOBAL_LNK_CACHE = None
+    with _START_APPS_LOCK:
+        _GLOBAL_START_APPS_CACHE = None
+
+
+def warm_app_discovery_cache() -> None:
+    """Pre-populate process-wide Windows Start Menu and StartApps caches."""
+    resolver = DesktopAppResolver()
+    resolver._scan_lnk_shortcuts()
+    resolver._get_start_apps()
+
+
+def _scan_lnk_dirs(directories: Sequence[Path]) -> dict[str, str]:
+    shortcuts: dict[str, str] = {}
+    for directory in directories:
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.rglob("*.lnk")):
+            if "uninstall" in path.stem.lower():
+                continue
+            shortcuts.setdefault(path.stem, str(path))
+    return shortcuts
+
+
 class DesktopAppResolver:
     """Discovers locally installed desktop apps and installed-browser fallbacks."""
 
@@ -336,26 +371,35 @@ class DesktopAppResolver:
         self._registry_lookup = registry_app_path_fn or _default_registry_app_path
         self._start_apps_provider = start_apps_provider or _default_start_apps
         self._user_dirs_fn = user_dirs_fn or _default_user_folder
+        self._use_global_lnk_cache = start_menu_dirs is None
+        self._use_global_start_apps_cache = start_apps_provider is None
         self._lnk_cache: dict[str, str] | None = None
         self._start_apps_cache: dict[str, str] | None = None
 
     def _scan_lnk_shortcuts(self) -> dict[str, str]:
         if self._lnk_cache is not None:
             return self._lnk_cache
-        shortcuts: dict[str, str] = {}
-        for directory in self._start_menu_dirs:
-            if not directory.is_dir():
-                continue
-            for path in sorted(directory.rglob("*.lnk")):
-                if "uninstall" in path.stem.lower():
-                    continue
-                shortcuts.setdefault(path.stem, str(path))
-        self._lnk_cache = shortcuts
-        return shortcuts
+        if self._use_global_lnk_cache:
+            global _GLOBAL_LNK_CACHE
+            with _LNK_LOCK:
+                if _GLOBAL_LNK_CACHE is None:
+                    _GLOBAL_LNK_CACHE = _scan_lnk_dirs(self._start_menu_dirs)
+                self._lnk_cache = _GLOBAL_LNK_CACHE
+                return self._lnk_cache
+        self._lnk_cache = _scan_lnk_dirs(self._start_menu_dirs)
+        return self._lnk_cache
 
     def _get_start_apps(self) -> dict[str, str]:
-        if self._start_apps_cache is None:
-            self._start_apps_cache = self._start_apps_provider() or {}
+        if self._start_apps_cache is not None:
+            return self._start_apps_cache
+        if self._use_global_start_apps_cache:
+            global _GLOBAL_START_APPS_CACHE
+            with _START_APPS_LOCK:
+                if _GLOBAL_START_APPS_CACHE is None:
+                    _GLOBAL_START_APPS_CACHE = self._start_apps_provider() or {}
+                self._start_apps_cache = _GLOBAL_START_APPS_CACHE
+                return self._start_apps_cache
+        self._start_apps_cache = self._start_apps_provider() or {}
         return self._start_apps_cache
 
     def _find_browser_spec(self, query: str) -> dict[str, Any] | None:

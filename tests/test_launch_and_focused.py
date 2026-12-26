@@ -441,3 +441,35 @@ def test_close_task_manager_even_with_protected_empty_stem_or_blocked_wm_close()
         == "Closed taskmgr"
     )
     assert closed == [501]
+
+
+def test_default_app_discovery_cache_avoids_repeated_powershell_calls(
+    monkeypatch, tmp_path
+) -> None:
+    from taskdive.agents import (
+        app_launcher,
+        clear_app_discovery_cache,
+        warm_app_discovery_cache,
+    )
+
+    calls = 0
+
+    def fake_start_apps():
+        nonlocal calls
+        calls += 1
+        return {"Camera": "Microsoft.WindowsCamera_8wekyb3d8bbwe!App"}
+
+    clear_app_discovery_cache()
+    try:
+        monkeypatch.setattr(app_launcher, "_default_start_apps", fake_start_apps)
+        monkeypatch.setattr(
+            app_launcher, "_default_start_menu_dirs", lambda: (tmp_path,)
+        )
+        warm_app_discovery_cache()
+        res1 = DesktopAppResolver().resolve_launch_plan("camera")
+        res2 = DesktopAppResolver().resolve_launch_plan("camera")
+        assert calls == 1
+        assert res1.kind == "aumid"
+        assert res2.executable == "Microsoft.WindowsCamera_8wekyb3d8bbwe!App"
+    finally:
+        clear_app_discovery_cache()

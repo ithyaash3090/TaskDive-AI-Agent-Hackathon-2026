@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import threading
 from pathlib import Path
+
+from taskdive.agents.app_launcher import warm_app_discovery_cache
 
 # Installed tray launchers still check hud.MODEL before switching runtimes.
 from taskdive.agents.desktop_plan import MODEL as MODEL
@@ -144,6 +147,7 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
     if mode == "desktop":
         from taskdive.hud.desktop import DesktopRunner
 
+        threading.Thread(target=warm_app_discovery_cache, daemon=True).start()
         window = Spotlight(session, live=True)
         if hybrid:
             print("Launching TaskDive in HYBRID mode (Local NLP + Qwen3-VL-4B Vision).")

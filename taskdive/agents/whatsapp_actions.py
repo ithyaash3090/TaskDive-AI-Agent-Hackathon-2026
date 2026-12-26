@@ -84,6 +84,19 @@ _LAST = (
 )
 
 
+_BARE_CALL = re.compile(
+    r"^(?:make |start |place )?(?:a )?(?:(voice|audio|video|phone)[ -]?)?call "
+    r"(?:to |with )?(?P<name>[\w .'’\-]{1,80})(?: (?:on|by|using|via) (video|voice|audio))?$",
+    re.I,
+)
+_BARE_CALL_STOPWORDS = re.compile(
+    r"\b(?:history|log|logs|and|or|then|if|when|unless|everyone|anyone|someone|"
+    r"him|her|them|myself|me|it|this|that|there|here|back|again|later|now|"
+    r"all|contacts|my|our|your|please|for|to|instead|group|a|an|the)\b",
+    re.I,
+)
+
+
 def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
     """Require an explicit WhatsApp context, one intent and a named contact."""
     text = POLITE.sub("", command.strip()).strip(" .!?").replace("’", "'")
@@ -101,6 +114,19 @@ def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
     if _BARE_DECLINE_CALL.fullmatch(clean_end):
         return WhatsAppAction("decline_call")
     if not re.search(rf"\b{_APP}\b", text, re.I):
+        if (
+            not re.match(r"^(?:how|what|why|when|where|who)\b", clean_end, re.I)
+            and (bare := _BARE_CALL.fullmatch(clean_end))
+        ):
+            name = bare.group("name").strip()
+            if not any(len(part) >= 2 for part in _words(name)) or _BARE_CALL_STOPWORDS.search(name):
+                raise RejectedCommand("Specify one saved WhatsApp contact by name.")
+            if bare[1] and bare[3]:
+                raise RejectedCommand("Specify either voice or video.")
+            kind = (bare[1] or bare[3] or "voice").lower()
+            return WhatsAppAction(
+                "video" if kind == "video" else "voice", name, False
+            )
         return None
     if re.match(
         r"^(?:type|write|enter|insert|jot down|open (?:the )?note ?pad)\b", text, re.I
@@ -112,7 +138,7 @@ def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
         rf" ((?:on|in|via|using) {_APP}) (for {_SCOPE})$", r" \2 \1", text, flags=re.I
     )
     prefix = re.fullmatch(
-        rf"(?:(?:open|start|launch) )?({_APP})(?:,? (?:and then|then|and) |[:,]? )(.+)",
+        rf"(?:(?:open|start|launch|go to|switch to|bring up|pull up) )?({_APP})(?:,? (?:and then|then|and) |[:,]? )(.+)",
         text,
         re.I,
     )
@@ -400,7 +426,9 @@ class WhatsAppController(WhatsAppSender):
         label = _CALLS[action]
         button = _control(header, {label, "Start " + label.lower()}) if header else None
         if not button:
-            raise DesktopError("This call option is unavailable. Try WhatsApp Desktop.")
+            raise DesktopError(
+                "No Voice/Video call button found in this WhatsApp chat. Install WhatsApp Desktop for voice or video calls."
+            )
         self._verified_main(name)
         self._invoke(button)
         # Some releases present an in-app call dialog. Never interact with OS permissions.
@@ -769,8 +797,6 @@ class WhatsAppController(WhatsAppSender):
             return self._end_call(
                 web=request.web, decline=request.action == "decline_call"
             )
-        if request.action in _CALLS and request.web:
-            raise DesktopError("Use WhatsApp Desktop for calls.")
         self._open(request.web)
         action = request.action
         if action in _TABS.values():
