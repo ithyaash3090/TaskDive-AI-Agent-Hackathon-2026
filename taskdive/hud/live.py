@@ -300,7 +300,8 @@ class LiveHudRunner:
                     if ev.run_id == run_id and ev.payload.get("passed") is True:
                         sid = str(ev.payload.get("step_id", ""))
                         if sid:
-                            masked, _ = enclave.process_frame(frame_fn())
+                            image = app_input.frame() if app_input is not None else frame_fn()
+                            masked, _ = enclave.process_frame(image)
                             adapter.capture_step_frame(sid, masked)
 
                 unsub_frame = bus.subscribe(
@@ -353,12 +354,17 @@ class LiveHudRunner:
                         bus=bus,
                     )
                     with client, planner, runtime:
-                        runtime.run(
-                            command=command,
-                            frame_provider=frame_fn,
-                            uia_provider=uia_fn,
-                            run_id=run_id,
-                        )
+                        if app_input is not None:
+                            from taskdive.agents.adaptive import run_adaptive
+
+                            run_adaptive(runtime, app_input, client, run_id, command)
+                        else:
+                            runtime.run(
+                                command=command,
+                                frame_provider=frame_fn,
+                                uia_provider=uia_fn,
+                                run_id=run_id,
+                            )
                 finally:
                     unsub_frame()
 

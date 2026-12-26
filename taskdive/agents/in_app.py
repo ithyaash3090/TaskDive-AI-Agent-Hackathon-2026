@@ -30,6 +30,7 @@ from taskdive.agents.whatsapp_actions import parse_whatsapp_action
 class InAppTask:
     app: str
     task: str
+    hwnd: int | None = None
 
 
 @dataclass(frozen=True, repr=False)
@@ -37,11 +38,29 @@ class ControlSequence:
     controls: tuple[ControlRequest, ...]
 
 
+@dataclass(frozen=True, repr=False)
+class BackgroundRequest:
+    control: ControlRequest
+
+
+@dataclass(frozen=True, repr=False)
+class ViewCommand:
+    operation: str
+    hwnd: int
+
+
+_VIEW = {
+    "zoom in": "ctrl+=", "zoom out": "ctrl+-", "reset zoom": "ctrl+0",
+    "page up": "pageup", "page down": "pagedown", "next tab": "ctrl+tab",
+    "previous tab": "ctrl+shift+tab",
+}
+
+
 _LAUNCH = r"(?:open|launch|start|pull up|bring up|go to|use|load|run)"
 _VERB = (
     r"(?:draw|sketch|create|make|play|watch|pause|search|find|look up|click|tap|press|"
     r"select|choose|pick|expand|collapse|toggle|enable|disable|turn on|turn off|"
-    r"show|go to|navigate to|view|fill|set|type|write|enter|calculate|perform|scroll)"
+    r"show|go to|navigate to|switch to|change|view|fill|set|type|write|enter|calculate|perform|scroll)"
 )
 _JOIN = r"(?:,? (?:and then|and|then|to|&|n) |[,;] *|: +)"
 _SEPARATE = re.compile(
@@ -127,6 +146,21 @@ def _controls(request, foreground):
 
 def desktop_steps(command, enclave, *, foreground=None):
     """Plan the whole request before dispatch. Preserve literal text and specialist paths."""
+    text = POLITE.sub("", command.strip())
+    if re.match(r"^(?:can|could|may|should) i\b", command.strip(), re.I):
+        raise RejectedCommand("Use a direct desktop command.")
+    operation = text.casefold().rstrip(" .!?")
+    if foreground and operation in _VIEW:
+        return [ViewCommand(operation, foreground)]
+    background = re.fullmatch(r"in the background[, ]+(.+)", text, re.I)
+    if background:
+        control = parse_control(background[1])
+        if not control or control.operation not in {
+            "select", "choose", "pick", "toggle", "enable", "disable", "turn on",
+            "turn off", "switch on", "switch off", "expand", "collapse", "fill",
+        }:
+            raise RejectedCommand("Name an open app and a switch, selection or empty field.")
+        return [BackgroundRequest(control)]
     direct = (
         parse_whatsapp(command)
         or parse_whatsapp_action(command)
@@ -147,11 +181,16 @@ def desktop_steps(command, enclave, *, foreground=None):
             return [scoped]
     req = followup(command)
     if not req:
+        text = re.sub(r"^click on ", "click ", text, flags=re.I)
         direct = (
             parse_media(command)
-            or parse_control(command, foreground=foreground)
+            or parse_control(text, foreground=foreground)
             or parse_direct_desktop_action(command)
         )
+        if not direct and foreground and re.match(
+            r"^(?:click|tap|toggle|enable|disable|expand|collapse) ", text, re.I
+        ) and not re.search(r"\b(?:in|inside|on) \w", text, re.I):
+            direct = parse_control(f"In this app, {text}", foreground=foreground)
         return [direct] if direct else compile_command(command, None, enclave).steps
 
     normalized = f"Open {req.app} and {req.task}"
@@ -193,4 +232,8 @@ def desktop_steps(command, enclave, *, foreground=None):
         )
     ):
         raise RejectedCommand("Couldn’t verify every action. Name one visible control.")
+    if req.app.casefold() in {"this app", "this window", "the current app", "the current window"}:
+        if not foreground:
+            raise RejectedCommand("Focus the application before opening TaskDive.")
+        return [InAppTask(req.app, req.task, foreground)]
     return [req]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import re
 import time
 from collections import deque
@@ -23,6 +24,7 @@ from taskdive.agents.desktop_language import (
     NON_REQUEST,
     POLITE,
     RejectedCommand,
+    UNSAFE,
 )
 from taskdive.agents.desktop_plan import APPS
 from taskdive.graph.uia_tree import PANEL_TYPES
@@ -37,6 +39,14 @@ class ControlRequest:
     hwnd: int | None = None
     panel: str = ""
     tab: str = ""
+
+
+class MissingNavigationTarget(DesktopError):
+    """The requested destination was never activated in the bound app."""
+
+    def __init__(self, root, origin):
+        super().__init__("No unique matching control is visible.")
+        self.root, self.origin = root, origin
 
 
 _ACTION = (
@@ -346,20 +356,27 @@ def _bind(desktop, app, *, plan=None, search=None):
         return desktop.auto.ControlFromHandle(desktop.hwnd)
     try:
         plan = plan or DesktopAppResolver().resolve_launch_plan(app)
+        execute_flag = plan.kind == "browser_url"
     except AppLaunchError as exc:
-        raise DesktopError("Couldn’t locate that application on this PC.") from exc
+        raise DesktopError(str(exc)) from exc
     # The general app launcher can suggest approximate matches. Never operate
     # a control in a fuzzy match or an unrelated browser tab.
-    if plan.kind == "browser_url":
+    if execute_flag:
         if search and _origin(plan.url) in _SEARCH_ROUTES:
             return _search_page(desktop, plan, search)
-        return _bind_web(desktop, plan)
+        try:
+            return _bind_web(desktop, plan)
+        except AppLaunchError as exc:
+            raise DesktopError(str(exc)) from exc
     if plan.kind in {"file", "folder"}:
         raise DesktopError("Open the file first, then use ‘in this app’.")
     if _ident(plan.display_name) != _ident(app.removesuffix(".exe")):
         raise DesktopError("Use the exact installed desktop app name.")
     desktop.check()
-    execute_launch_resolution(plan)
+    try:
+        execute_launch_resolution(plan)
+    except AppLaunchError as exc:
+        raise DesktopError(str(exc)) from exc
 
     def active():
         window = desktop.auto.GetForegroundControl()
@@ -418,9 +435,8 @@ def _pointer_click(desktop, control, check):
     rect = control.BoundingRectangle
     if rect.left >= rect.right or rect.top >= rect.bottom:
         raise DesktopError("The control has no visible click target.")
-    x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
 
-    def verify(px, py):
+    def hits_target(px, py):
         check()
         if (
             control.BoundingRectangle != rect
@@ -433,13 +449,24 @@ def _pointer_click(desktop, control, check):
             if not node:
                 break
             if desktop.auto.ControlsAreSame(node, control):
-                return
+                return True
             if node.ControlTypeName in _KINDS | {"DocumentControl", "WindowControl"}:
                 break
             node = node.GetParentControl()
-        raise DesktopError("Another control covers the requested target.")
+        return False
 
-    verify(x, y)
+    def verify(px, py):
+        if not hits_target(px, py):
+            raise DesktopError("Another control covers the requested target.")
+
+    # Partially occluded controls often have a badge or child button at the centre.
+    for u, v in ((2, 2), (1, 2), (3, 2), (2, 1), (2, 3)):
+        x = rect.left + (rect.right - rect.left) * u // 4
+        y = rect.top + (rect.bottom - rect.top) * v // 4
+        if hits_target(x, y):
+            break
+    else:
+        raise DesktopError("Another control covers the requested target.")
     backend = desktop.input
     previous = backend.verify_point
     backend.verify_point = verify
@@ -508,6 +535,13 @@ def _matches(control, request):
         return True
     if control.ControlTypeName == "EditControl" and name:
         return _name(request.label) in {f"{name} field", f"{name} box"}
+    if request.operation in {"switch to", "select", "open the", "choose"}:
+        mode = _name(request.label).removesuffix(" mode")
+        if name == mode or (
+            request.app.casefold() in APPS["calculator"]
+            and name == mode + " calculator"
+        ):
+            return True
     kind = (
         control.ControlTypeName.removesuffix("Control").removesuffix("Item").casefold()
     )
@@ -617,31 +651,126 @@ def control_sequence(desktop, requests):
     return result
 
 
-def _perform_control(desktop, request, root, origin):
+def _input_stamp():
+    """Last Windows input timestamp. No key or pointer events are recorded."""
+    if not hasattr(ctypes, "windll"):
+        return None
+    info = (ctypes.c_uint32 * 2)(8, 0)
+    if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        return info[1]
+    return None
+
+
+def background_action(desktop, request):
+    """Address one already open app through stateful UIA patterns only."""
+    auto = desktop.auto
+    foreground = auto.GetForegroundWindow()
+    desktop.check()
+    matches = [
+        window for window in auto.GetRootControl().GetChildren()
+        if _window_matches(desktop, window, request.app)
+    ]
+    if len(matches) != 1:
+        raise DesktopError("Keep exactly one matching app open for background actions.")
+    root = matches[0]
+
+    def guard():
+        desktop.check()
+        if (
+            auto.GetForegroundWindow() != foreground
+            or not auto.ControlsAreSame(auto.ControlFromHandle(root.NativeWindowHandle), root)
+            or not _window_matches(desktop, root, request.app)
+        ):
+            raise DesktopError("Focus or the background window changed. Stopped.")
+
+    stamp = _input_stamp()
+    original = auto.ControlFromHandle(foreground) if foreground else None
+    result = _perform_control(desktop, request, root, None, background_guard=guard)
+    desktop.check()
+    # Some UIA providers activate their window while applying a pattern. Return
+    # focus only after a verified action and only if the operator has not acted.
+    if (
+        original and stamp is not None and root.NativeWindowHandle != foreground
+        and auto.GetForegroundWindow() == root.NativeWindowHandle
+        and auto.ControlsAreSame(auto.ControlFromHandle(foreground), original)
+        and auto.ControlsAreSame(auto.GetForegroundControl(), root)
+        and _input_stamp() == stamp
+    ):
+        desktop.restore_background_focus(foreground, root.NativeWindowHandle, stamp)
+    guard()
+    return result
+
+
+_NAVIGATION = {
+    "open navigation", "open navigation menu", "navigation menu", "open menu",
+    "show navigation", "show sidebar", "open sidebar", "main menu", "more options",
+}
+
+
+def _reveal_navigation(desktop, root, guard):
+    """Open at most one known menu. Reread the tree before addressing its items."""
+    menus = [
+        c for c in _scan(root, check=desktop.check, exhaustive=True)
+        if c.ControlTypeName == "ButtonControl" and c.IsEnabled
+        and _name(c.Name) in _NAVIGATION
+    ]
+    if len(menus) == 1:
+        menu = menus[0]
+        pattern = menu.GetPattern(desktop.auto.PatternId.ExpandCollapsePattern)
+        if pattern:
+            guard()
+            if pattern.ExpandCollapseState == 0:
+                pattern.Expand()
+        else:
+            _activate(desktop, menu, guard)
+
+
+def _perform_control(desktop, request, root, origin, *, background_guard=None):
+    def guard():
+        if background_guard:
+            background_guard()
+        else:
+            _check_root(desktop, root, origin)
+
+    scoped = bool(request.panel or request.tab)
+    if background_guard and request.tab:
+        raise DesktopError("Open the requested tab in the foreground first.")
     tab_selected = _open_tab(desktop, root, origin, request) if request.tab else None
 
     @_refreshable
     def locate():
-        _check_root(desktop, root, origin)
+        guard()
         return _find(desktop, root, request)
 
-    control = desktop.wait(
-        locate,
-        "No unique matching control is visible.",
-        3,
-    )
+    control = locate()
+    if (
+        not control and not scoped and not background_guard
+        and request.operation in {"open the", "switch to", "select", "choose", "go to"}
+        and not UNSAFE.search(request.label)
+    ):
+        _reveal_navigation(desktop, root, guard)
+    if not control:
+        navigation = (
+            not scoped and not background_guard and request.operation in {
+                "open the", "switch to", "select", "choose", "enable", "turn on",
+            } and not UNSAFE.search(request.label)
+        )
+        failure = MissingNavigationTarget(root, origin) if navigation else (
+            "No unique matching control is visible."
+        )
+        control = desktop.wait(locate, failure, 2 if navigation else 3)
     auto = desktop.auto
     op = request.operation
 
     def check():
-        _check_root(desktop, root, origin)
+        guard()
         if tab_selected and not tab_selected():
             raise DesktopError("The selected tab changed. Stopped.")
         if request.panel or request.tab:
             current = _find(desktop, root, request)
             if current is None or not auto.ControlsAreSame(current, control):
                 raise DesktopError("The panel changed. Stopped.")
-            _check_root(desktop, root, origin)
+            guard()
         if (
             not control.IsEnabled
             or control.IsOffscreen
@@ -650,6 +779,18 @@ def _perform_control(desktop, request, root, origin):
             raise DesktopError("The application or control changed. Stopped.")
 
     check()
+    if background_guard:
+        if op in {"select", "choose", "pick"}:
+            pattern = control.GetPattern(auto.PatternId.SelectionItemPattern)
+            if not pattern:
+                raise DesktopError("This control requires foreground interaction.")
+            if not pattern.IsSelected:
+                check()
+                pattern.Select()
+                desktop.wait(lambda: pattern.IsSelected, "Selection unconfirmed.")
+            return "Item selected"
+        if op not in {*_DIRECTIONS, "toggle", "expand", "collapse", "fill"}:
+            raise DesktopError("This action requires foreground interaction.")
     if op == "open_result":
         before = desktop.frame()
         if control.ControlTypeName != "HyperlinkControl" and not control.GetPattern(
@@ -726,12 +867,14 @@ def _perform_control(desktop, request, root, origin):
     }
     key = "activate/" + control.ControlTypeName
     choices = memory.preferred(key, methods)
-    if op == "open the":
-        choices = ["invoke", "select"]
+    if op in {"open the", "switch to", "select", "choose", "pick"}:
+        choices = ["select", "invoke"]
     for method in choices:
         pattern_id, action, result = methods[method]
         pattern = control.GetPattern(pattern_id)
         if pattern:
+            if method == "select" and pattern.IsSelected:
+                return "Item already selected"
             before = desktop.frame() if method == "invoke" else None
             previous = pattern.ToggleState if method == "toggle" else None
             check()
@@ -742,7 +885,26 @@ def _perform_control(desktop, request, root, origin):
                     before, "Control invoked but no visible result."
                 )
             elif method == "select":
-                desktop.wait(lambda: pattern.IsSelected, "Selection unconfirmed.")
+                @_refreshable
+                def selected():
+                    guard()
+                    return pattern.IsSelected
+
+                def confirmed():
+                    if selected():
+                        return True
+                    # WinUI can destroy the menu item as soon as its page opens.
+                    if request.app.casefold() in APPS["calculator"]:
+                        return any(
+                            node.ControlTypeName == "TextControl"
+                            and node.AutomationId == "Header"
+                            and _name(node.Name) == _name(request.label).removesuffix(" mode")
+                            + " calculator mode"
+                            for node in _scan(root, check=guard)
+                        )
+                    return False
+
+                desktop.wait(confirmed, "Selection unconfirmed.")
             else:
                 desktop.wait(
                     lambda: pattern.ToggleState != previous, "Switch unchanged."

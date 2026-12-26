@@ -461,3 +461,30 @@ def test_conversational_typos_and_direct_desktop_pdf_or_close(tmp_path) -> None:
     )
     # "open anything" stays rejected
     assert parse_direct_desktop_action("open anything", resolver=resolver) is None
+
+    # Natural "go to <site>" and installed StartApps open cleanly without vision fallback
+    youtube_plan = compile_command("go to youtube", None, enclave)
+    assert youtube_plan.steps == [Action(action="open", value="youtube")]
+
+    camera_resolver = DesktopAppResolver(
+        start_menu_dirs=[],
+        program_dirs=[],
+        which_fn=lambda _: None,
+        registry_app_path_fn=lambda _: None,
+        start_apps_provider=lambda: {"Camera": "Microsoft.WindowsCamera_8wekyb3d8bbwe!App"},
+        user_dirs_fn=lambda _: [],
+    )
+    assert parse_direct_desktop_action("open camera", resolver=camera_resolver) == Action(
+        action="open", value="camera"
+    )
+    browser_resolver = DesktopAppResolver(
+        start_menu_dirs=[],
+        program_dirs=[],
+        which_fn=lambda exe: "/usr/bin/google-chrome" if "chrome" in exe else None,
+        registry_app_path_fn=lambda _: None,
+        start_apps_provider=lambda: {},
+        user_dirs_fn=lambda _: [],
+    )
+    assert parse_direct_desktop_action(
+        "open whatsapp web", resolver=browser_resolver
+    ) == Action(action="open", value="whatsapp web")

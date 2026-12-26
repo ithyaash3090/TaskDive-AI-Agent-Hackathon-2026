@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from taskdive.agents.app_controls import (
-    ControlRequest, _check_root, bind_controls, control_action, control_sequence,
+    ControlRequest, _check_root, _input_stamp, background_action, bind_controls, control_action, control_sequence,
 )
 from taskdive.agents.app_launcher import (
     AppLaunchError,
@@ -25,7 +25,7 @@ from taskdive.agents.app_launcher import (
 )
 from taskdive.agents.desktop_plan import MENUS, Action, DesktopError
 from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend, _focus_win32_window
-from taskdive.agents.in_app import ControlSequence
+from taskdive.agents.in_app import BackgroundRequest, ControlSequence, ViewCommand, _VIEW
 from taskdive.agents.media_controls import MediaPlayer, MediaRequest
 from taskdive.agents.paint import Drawing, draw
 from taskdive.agents.whatsapp import WhatsAppMessage, WhatsAppSender
@@ -217,11 +217,30 @@ class GuardedInput(PyAutoGUIBackend):
 class AppInput(GuardedInput):
     """Constrain a vision continuation to the selected app or site."""
 
-    def __init__(self, desktop, app):
+    def __init__(self, desktop, app, *, binding=None, hwnd=None):
         self.desktop = desktop
-        self.root, self.origin = bind_controls(desktop, ControlRequest(app, "inspect"))
+        self.root, self.origin = binding or bind_controls(
+            desktop, ControlRequest(app, "inspect", hwnd=hwnd)
+        )
         super().__init__(lambda: _check_root(desktop, self.root, self.origin))
         self.verify_point = self._inside
+
+    def frame(self):
+        """Exclude browser chrome and neighboring windows from site observations."""
+        self.check()
+        if not self.origin:
+            return self.desktop.frame()
+        window = self.desktop.window_target().bounds
+        rect = self.root.BoundingRectangle
+        x, y = max(window.x, rect.left), max(window.y, rect.top)
+        width = min(window.right, rect.right) - x
+        height = min(window.bottom, rect.bottom) - y
+        if min(width, height) <= 0:
+            raise DesktopError("The requested page is no longer visible.")
+        bounds = BoundingBox(x=x, y=y, width=width, height=height)
+        image = self.desktop.capture.capture_region(bounds).image_bgr
+        self.check()
+        return image
 
     def focus_window(self, hwnd=None, window_title=""):
         self.check()
@@ -276,9 +295,20 @@ class WindowsDesktop:
             if result:
                 return result
             if time.monotonic() >= deadline:
+                if isinstance(message, DesktopError):
+                    raise message
                 raise DesktopError(message)
             self.cancel.wait(0.1)
         raise DesktopError("Stopped.")
+
+    def restore_background_focus(self, original, target, stamp):
+        self.check()
+        if (
+            not ctypes.windll.user32.IsIconic(original)
+            and self.auto.GetForegroundWindow() == target
+            and _input_stamp() == stamp
+        ):
+            _focus_win32_window(original)
 
     def identify(self, window):
         if window is None:
@@ -305,7 +335,26 @@ class WindowsDesktop:
         return self.capture.capture_region(geometry.bounds).image_bgr
 
     def wait_for_change(self, before, message):
-        self.wait(lambda: changed(before, self.frame()), message)
+        # Ignore single-frame redraws, cursor flashes and transient hover effects.
+        previous = None
+
+        def confirmed():
+            nonlocal previous
+            current = self.frame()
+            if not changed(before, current):
+                previous = None
+                return False
+            if previous is not None and previous.shape == current.shape:
+                if before.shape != current.shape:
+                    return True
+                a = cv2.cvtColor(cv2.absdiff(before, previous), cv2.COLOR_BGR2GRAY)
+                b = cv2.cvtColor(cv2.absdiff(before, current), cv2.COLOR_BGR2GRAY)
+                if np.count_nonzero((a > 24) & (b > 24)) > 48:
+                    return True
+            previous = current
+            return False
+
+        self.wait(confirmed, message)
 
     def dispatch(self, action: str, target: UIElementNode, payload=None):
         self.check()
@@ -416,12 +465,11 @@ class WindowsDesktop:
     def _open_catalog_app(self, app: str) -> str:
         try:
             resolution = DesktopAppResolver().resolve_launch_plan(app)
+            before_hwnd = self.auto.GetForegroundWindow()
+            self.check()
+            execute_launch_resolution(resolution)
         except AppLaunchError as exc:
             raise DesktopError(str(exc)) from exc
-
-        before_hwnd = self.auto.GetForegroundWindow()
-        self.check()
-        execute_launch_resolution(resolution)
 
         def activated():
             window = self.auto.GetForegroundControl()
@@ -644,7 +692,19 @@ class WindowsDesktop:
             )
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
-    def perform(self, step: Action | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing):
+    def perform(self, step: Action | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand):
+        if isinstance(step, ViewCommand):
+            self.hwnd = step.hwnd
+            self.check()
+            self.app = self.identify(self.auto.ControlFromHandle(self.hwnd))
+            if self.app not in BROWSERS | {"notepad"}:
+                raise DesktopError("Use this shortcut in a browser or Notepad.")
+            before = self.frame()
+            self.dispatch("hotkey", self.window_target(), _VIEW[step.operation])
+            self.wait_for_change(before, "No visible change detected.")
+            return f"{self.app.title()} · {step.operation}"
+        if isinstance(step, BackgroundRequest):
+            return background_action(self, step.control)
         if isinstance(step, Drawing):
             return draw(self, step)
         if isinstance(step, ControlSequence):
@@ -742,5 +802,5 @@ class WindowsDesktop:
             self.dispatch("hotkey", target, key)
         else:
             raise DesktopError("Unsupported operation.")
-        self.wait(lambda: changed(before, self.frame()), "No visible change detected.")
+        self.wait_for_change(before, "No visible change detected.")
         return f"{self.app.title()} · {action.replace('_', ' ')}"

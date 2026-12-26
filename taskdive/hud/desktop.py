@@ -7,6 +7,8 @@ import threading
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 
 from taskdive import AgentState, EventTopic, ExecutionEvent
+from taskdive.agents.app_controls import ControlRequest, MissingNavigationTarget
+from taskdive.agents.app_launcher import AppLaunchError
 from taskdive.agents.desktop_language import RejectedCommand
 from taskdive.agents.desktop_plan import (
     NLP_CONFIG,
@@ -133,7 +135,10 @@ class DesktopRunner(QObject):
                         if self.vision_fallback is None:
                             raise DesktopError("Try naming a visible control or use Hybrid mode.")
                         self._publish(run_id, AgentState.GROUNDING, "Finding the requested window…")
-                        app_input = AppInput(desktop, step.app)
+                        app_input = (
+                            AppInput(desktop, step.app, hwnd=step.hwnd)
+                            if step.hwnd else AppInput(desktop, step.app)
+                        )
                         app_input.check()
                         self._publish(run_id, AgentState.GROUNDING, "Checking controls inside the app…")
                         self.vision_fallback.run_sync(
@@ -145,13 +150,28 @@ class DesktopRunner(QObject):
                         AgentState.EXECUTING,
                         f"Step {index} of {len(steps)}",
                     )
-                    result = desktop.perform(step)
+                    try:
+                        result = desktop.perform(step)
+                    except MissingNavigationTarget as missing:
+                        if (
+                            not isinstance(step, ControlRequest) or len(steps) != 1
+                            or self.vision_fallback is None or stop.is_set()
+                        ):
+                            raise
+                        app_input = AppInput(desktop, step.app, binding=(missing.root, missing.origin))
+                        app_input.check()
+                        self._publish(run_id, AgentState.GROUNDING, "Checking this app’s navigation…")
+                        self.vision_fallback.run_sync(
+                            run_id, f"{step.operation} {step.label}",
+                            target_hwnd=desktop.hwnd, app_input=app_input,
+                        )
+                        return
                 if not stop.is_set():
                     self._publish(run_id, AgentState.COMPLETED, result)
-        except (DesktopError, VLMClientError) as exc:
+        except (DesktopError, AppLaunchError, VLMClientError) as exc:
             if (
                 not started_execution
-                and not isinstance(exc, RejectedCommand)
+                and not isinstance(exc, (RejectedCommand, AppLaunchError))
                 and self.vision_fallback is not None
                 and not stop.is_set()
             ):
@@ -162,9 +182,18 @@ class DesktopRunner(QObject):
                     "Switching to local vision…",
                 )
                 target_hwnd = getattr(self.window, "last_external_hwnd", None)
-                self.vision_fallback.run_sync(run_id, command, target_hwnd=target_hwnd)
+                try:
+                    with self.input_lock:
+                        ready = threading.Event()
+                        self.release_focus.emit(run_id, ready)
+                        if not ready.wait(4) or stop.is_set():
+                            raise DesktopError("TaskDive couldn’t release focus.")
+                        self.vision_fallback.run_sync(run_id, command, target_hwnd=target_hwnd)
+                except Exception:
+                    if not stop.is_set():
+                        self._publish(run_id, AgentState.FAILED, "Couldn’t start local vision.")
                 return
-            if isinstance(exc, DesktopError):
+            if isinstance(exc, (DesktopError, AppLaunchError)):
                 message = str(exc)
             elif isinstance(exc, (VLMTimeoutError, VLMUnavailableError)):
                 message = "Local Vision model did not respond on port 8080. Run setup_laptop.py --check."

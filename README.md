@@ -68,6 +68,11 @@ steps. Windows permissions, account sign-in and app restrictions still apply.
 | `Open Spotify and play Yellow by Coldplay` | Searches for a song and matches the title and artist. Sign in to the player first. |
 | `In Calculator, click Open Navigation` | Invokes a visible control by its accessibility label. |
 | `In this app, turn off Shuffle` | Uses the window that had focus before Ctrl+Space. |
+| `Open Calculator and switch to Scientific mode` | Reveals navigation and verifies the selection. |
+| `Click on Library` | Finds one visible control in the previous window. |
+| `Zoom in`, `Page down`, `Next tab` | Runs a fixed shortcut in the focused browser or Notepad. |
+| `In the background, select Library in Music` | Uses an accessible selection in one open app without moving the pointer. |
+| `In this app, change the theme to dark` | Hybrid mode looks for navigation controls and checks the selected theme. |
 | `Check WhatsApp status` | Opens the Status tab. |
 | `Archive my chat with Alex M on WhatsApp` | Matches a contact and looks up the chat menu. |
 
