@@ -25,6 +25,11 @@ from taskdive.agents.steering import (
     SteeringAction,
     SteeringOutcome,
 )
+from taskdive.agents.verifier import (
+    StateVerifier,
+    compute_roi_ssim,
+    compute_uia_delta,
+)
 from taskdive.agents.workflow_gate import (
     PlanExecutionReport,
     PlanGuardCoordinator,
@@ -44,6 +49,7 @@ __all__ = [
     "PyAutoGUIBackend",
     "RISK_LABELS",
     "RunController",
+    "StateVerifier",
     "StepAnnotation",
     "StepTransitionRecord",
     "SteeringAction",
@@ -51,5 +57,7 @@ __all__ = [
     "annotate_step",
     "build_approval_event",
     "classify_step_risk",
+    "compute_roi_ssim",
+    "compute_uia_delta",
     "sanitize_step_for_hitl",
 ]
