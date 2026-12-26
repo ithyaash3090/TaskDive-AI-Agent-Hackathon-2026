@@ -1,5 +1,24 @@
 # Native Spotlight
 
+## Open Spotlight from any app
+
+After [setup](../SETUP.md), run `.\scripts\spotlight.ps1 -Install` in PowerShell
+from the repository root. This starts the Windows controller in the tray now
+and at sign-in using this checkout's `.venv`. For this session only, omit
+`-Install` or run `python -m taskdive.hud --background`.
+
+Hold **Ctrl** and press **Space** once. Keeping the keys down opens the bar
+once. Release them to type, then press **Enter** to run a command. Press
+**Ctrl+Space** again to hide the focused bar or interrupt a running action.
+In tray mode, **×** or **Alt+F4** interrupts the run, clears the input and
+hides the bar. Click the tray icon to reopen it or right-click and choose
+**Quit TaskDive** to release the shortcut. If another app owns Ctrl+Space,
+Spotlight opens a regular window with a shortcut warning instead.
+
+To disable launch at sign-in, run `.\scripts\spotlight.ps1 -Remove`.
+Remove the shortcut before moving the checkout, then install it again from
+the new location.
+
 ## Live desktop control
 
 From the repository root on Windows, activate a Python 3.11+ environment. For a new installation, run the following commands. The [full setup](../SETUP.md) also includes the separate vision model.
@@ -17,7 +36,7 @@ Press **Ctrl+Space** to show the command bar. Type one request and press **Enter
 Spotlight releases focus before using the mouse or keyboard. Leave the target
 visible and let the controller finish. **Esc** or **Ctrl+Space** during a run
 stops subsequent actions. Completed actions remain in effect. **Esc** when idle
-clears the field, then hides the window. **×** or Alt+F4 quits the window.
+clears the field, then hides the window. Outside tray mode, **×** or Alt+F4 quits the window.
 Use `--no-hotkey` to leave Ctrl+Space free.
 
 | Try typing | Expected behavior |

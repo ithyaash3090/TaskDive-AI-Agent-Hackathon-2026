@@ -5,7 +5,7 @@ import sys
 from contextlib import suppress
 
 from PyQt5.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt
-from PyQt5.QtGui import QColor, QCursor, QPainter, QPolygon
+from PyQt5.QtGui import QColor, QCursor, QIcon, QPainter, QPolygon
 from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
@@ -13,7 +13,9 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -105,6 +107,7 @@ class Spotlight(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.hotkey = SpotlightHotkey()
         self.stop_key = SpotlightHotkey(key=VK_ESCAPE, modifiers=0)
+        self.tray = None
         self.session = session
         self.demo = demo
         self.live = live
@@ -126,7 +129,8 @@ class Spotlight(QWidget):
         self.layout_card.setContentsMargins(22, 18, 22, 18)
         self.layout_card.setSpacing(14)
         header = QHBoxLayout()
-        header.addWidget(Mark())
+        self.mark = Mark()
+        header.addWidget(self.mark)
         self.title = QLabel("Spotlight", objectName="title")
         header.addWidget(self.title)
         self.mode = QLabel("Simulation" if demo else "TaskDive", objectName="mode")
@@ -134,12 +138,12 @@ class Spotlight(QWidget):
         header.addStretch()
         self.status = QLabel(objectName="state")
         header.addWidget(self.status)
-        quit_button = QPushButton("×", objectName="exit")
-        quit_button.setFixedSize(32, 32)
-        quit_button.setAccessibleName("Quit Spotlight")
-        quit_button.setToolTip("Quit Spotlight")
-        quit_button.clicked.connect(self.close)
-        header.addWidget(quit_button)
+        self.close_button = QPushButton("×", objectName="exit")
+        self.close_button.setFixedSize(32, 32)
+        self.close_button.setAccessibleName("Quit Spotlight")
+        self.close_button.setToolTip("Quit Spotlight")
+        self.close_button.clicked.connect(self.close)
+        header.addWidget(self.close_button)
         self.layout_card.addLayout(header)
         row = QHBoxLayout()
         self.command = QLineEdit()
@@ -227,6 +231,30 @@ class Spotlight(QWidget):
             self.hint.setText("Ctrl + Space   ·   Toggle")
         else:
             self.hint.setText("Shortcut unavailable   ·   Use this window")
+
+    def enable_tray(self):
+        """Keep the shortcut registered while the command bar is dismissed."""
+        self.close_button.setAccessibleName("Hide Spotlight")
+        self.close_button.setToolTip("Hide Spotlight · Ctrl+Space to reopen")
+        self.tray = QSystemTrayIcon(QIcon(self.mark.grab()), self)
+        self.tray.setToolTip("TaskDive Spotlight · Ctrl+Space")
+        menu = QMenu(self)
+        menu.addAction("Show Spotlight", self.present)
+        menu.addSeparator()
+        menu.addAction("Quit TaskDive", self.quit_from_tray)
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(self._tray_activated)
+        self.tray.show()
+
+    def _tray_activated(self, reason):
+        if reason == QSystemTrayIcon.Trigger:
+            self.present()
+
+    def quit_from_tray(self):
+        self.tray.hide()
+        self.tray = None
+        self.close()
+        QApplication.quit()
 
     def toggle_preview(self, visible):
         self.overlay.clear()
@@ -431,6 +459,12 @@ class Spotlight(QWidget):
         super().hideEvent(event)
 
     def closeEvent(self, event):
+        if self.tray is not None:
+            self.session.interrupt()
+            self.command.clear()
+            self.hide()
+            event.ignore()
+            return
         self.stop_key.release()
         self.hotkey.release()
         self.session.close()

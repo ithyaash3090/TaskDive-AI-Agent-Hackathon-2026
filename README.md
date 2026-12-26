@@ -9,7 +9,9 @@
 
 ## Control Windows with Spotlight
 
-After [local setup](SETUP.md), run `python -m taskdive.hud` on Windows. Press **Ctrl+Space**, type `Open Notepad and type Hello`, then press **Enter**. This acts on your desktop. Try `Open Calculator and calculate 6 times 7` or `Maximize Notepad`. **Esc** interrupts a run. See [supported commands and limits](docs/native-hud.md).
+To open Spotlight from any app, run `.\scripts\spotlight.ps1 -Install` once in PowerShell after [local setup](SETUP.md). This starts TaskDive in the Windows tray now and at sign-in. **Hold Ctrl and press Space** to open the bar. Release the keys to type. **×** hides it until the next shortcut. See [tray controls and removal](docs/native-hud.md#open-spotlight-from-any-app).
+
+For a foreground session instead, run `python -m taskdive.hud` on Windows. In Spotlight, type `Open Notepad and type Hello`, then press **Enter**. This acts on your desktop. Try `Open Calculator and calculate 6 times 7` or `Maximize Notepad`. **Esc** interrupts a run. See [supported commands and limits](docs/native-hud.md).
 
 Qwen2.5-Instruct 3B translates text into a short plan on localhost. Windows UI Automation identifies candidate controls. OpenCV checks the visible target before the controller clicks it. Spotlight verifies the result and stops if the target changes or a check fails.
 

@@ -23,7 +23,9 @@ What `--all --dev` does automatically:
 3. Downloads **`Qwen3VL-4B-Instruct-Q4_K_M.gguf`** (~2.33 GB) and the matching vision projector (`mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf` ~0.42 GB for <= 4 GB VRAM / shared memory, or `mmproj-Qwen3VL-4B-Instruct-F16.gguf` ~0.78 GB for >= 6 GB VRAM) from Hugging Face (`Qwen/Qwen3-VL-4B-Instruct-GGUF`) into `.taskdive/models/`.
 4. Downloads `qwen2.5-3b-instruct-q4_k_m.gguf` (about 2.1 GB) for Windows Spotlight from `Qwen/Qwen2.5-3B-Instruct-GGUF`. To add it to an existing installation, run `python scripts/setup_laptop.py --download-nlp`.
 
-Run `python -m taskdive.hud` for [live Windows control](docs/native-hud.md). On the first command Spotlight starts or reuses a CPU-only `llama-server` for the 3B model on `127.0.0.1:8081`. It stays available after Spotlight closes. The vision server on port 8080 can run independently.
+For **Ctrl+Space** from any app, run `.\scripts\spotlight.ps1 -Install` in PowerShell from the repository root. This starts Spotlight in the Windows tray and adds a shortcut to your account's Startup folder. Run `.\scripts\spotlight.ps1 -Remove` to disable sign-in launch and choose **Quit TaskDive** in the tray to stop it now.
+
+For a single foreground session, run `python -m taskdive.hud` for [live Windows control](docs/native-hud.md). On the first command Spotlight starts or reuses a CPU-only `llama-server` for the 3B model on `127.0.0.1:8081`. It stays available after Spotlight closes. The vision server on port 8080 can run independently.
 
 ---
 

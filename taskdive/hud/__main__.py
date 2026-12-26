@@ -50,6 +50,11 @@ def main(argv: list[str] | None = None) -> int:
         "--desktop", action="store_true", help="Use the Qwen 3B Windows controller"
     )
     mode_group.add_argument(
+        "--background",
+        action="store_true",
+        help="Keep the Windows controller in the system tray until Ctrl+Space",
+    )
+    mode_group.add_argument(
         "--live",
         action="store_true",
         help="Run real desktop agent via local llama-server (auto-starts if needed)",
@@ -63,14 +68,19 @@ def main(argv: list[str] | None = None) -> int:
         "--no-hotkey", action="store_true", help="Leave Ctrl+Space free"
     )
     args = parser.parse_args(argv)
-    if args.desktop and sys.platform != "win32":
-        parser.error("--desktop requires Windows. Use --demo for the simulation.")
+    if args.background and args.no_hotkey:
+        parser.error("--background requires the Ctrl+Space hotkey.")
+    if (args.desktop or args.background) and sys.platform != "win32":
+        parser.error("Desktop control requires Windows. Use --demo for the simulation.")
 
-    cfg = resolve_hud_vlm_config()
+    desktop = args.desktop or args.background or (
+        sys.platform == "win32" and MODEL.is_file() and not args.live
+    )
+    cfg = None if desktop or args.demo else resolve_hud_vlm_config()
     mode = resolve_hud_mode(
         force_live=args.live,
         force_demo=args.demo,
-        desktop_available=args.desktop or (sys.platform == "win32" and MODEL.is_file()),
+        desktop_available=desktop,
         config=cfg,
     )
 
@@ -92,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Import PyQt5 strictly after ONNXRuntime pre-warming.
     import PyQt5
-    from PyQt5.QtCore import Qt
+    from PyQt5.QtCore import QLockFile, QStandardPaths, Qt
     from PyQt5.QtWidgets import QApplication
 
     from taskdive import InMemoryEventBus
@@ -110,6 +120,17 @@ def main(argv: list[str] | None = None) -> int:
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
     app = QApplication([sys.argv[0]])
+    if args.background:
+        # Keep the lock alive for the event loop. A second sign-in launch
+        # should not open another bar or compete for the global shortcut.
+        directory = Path(QStandardPaths.writableLocation(QStandardPaths.TempLocation))
+        lock = QLockFile(str(directory / "taskdive-spotlight.lock"))
+        lock.setStaleLockTime(0)
+        if not lock.tryLock(0):
+            if lock.error() == QLockFile.LockFailedError:
+                return 0
+            print("Unable to lock the Spotlight instance.", file=sys.stderr)
+            return 1
     session = HudSession(InMemoryEventBus())
 
     live_runner = None
@@ -131,9 +152,13 @@ def main(argv: list[str] | None = None) -> int:
             session, window, config=cfg, ocr_fn=prewarmed_ocr
         )
 
-    window.present()
     if not args.no_hotkey:
         window.enable_hotkey()
+    if args.background and window.hotkey.hwnd:
+        window.enable_tray()
+    else:
+        # Keep a usable window if another application owns Ctrl+Space.
+        window.present()
 
     def _cleanup() -> None:
         window.hotkey.release()
