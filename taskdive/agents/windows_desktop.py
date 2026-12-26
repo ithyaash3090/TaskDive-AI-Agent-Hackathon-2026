@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from taskdive.agents.app_controls import (
-    ControlRequest, _check_root, background_action, bind_controls, control_action, control_sequence,
+    ControlRequest, _check_root, _input_stamp, background_action, bind_controls, control_action, control_sequence,
 )
 from taskdive.agents.app_launcher import (
     AppLaunchError,
@@ -300,6 +300,15 @@ class WindowsDesktop:
                 raise DesktopError(message)
             self.cancel.wait(0.1)
         raise DesktopError("Stopped.")
+
+    def restore_background_focus(self, original, target, stamp):
+        self.check()
+        if (
+            not ctypes.windll.user32.IsIconic(original)
+            and self.auto.GetForegroundWindow() == target
+            and _input_stamp() == stamp
+        ):
+            _focus_win32_window(original)
 
     def identify(self, window):
         if window is None:

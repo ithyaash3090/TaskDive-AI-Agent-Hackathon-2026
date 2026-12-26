@@ -140,8 +140,9 @@ window and a control that exposes its selected state. This mode also supports
 switches, expanding or collapsing items, and filling empty labeled fields.
 It uses direct accessibility actions only. It never launches apps, types
 keystrokes, moves the pointer or falls back to vision. Some applications
-bring themselves forward when a control changes. TaskDive stops if it
-detects a focus change.
+bring themselves forward when a control changes. After a verified action,
+TaskDive tries to restore the original window only if the target took focus
+and no keyboard or mouse input occurred. Other focus changes stop the task.
 
 Search alone leaves results open. Add “and play” to start playback in a
 supported player. On YouTube, include the artist to distinguish similar

@@ -224,6 +224,17 @@ def test_open_matching_result_after_search(desktop):
     invoke.Invoke.assert_called_once()
 
 
+def test_pointer_uses_verified_side_when_badge_covers_center(desktop):
+    target = desktop.target
+    target.BoundingRectangle = SimpleNamespace(left=10, right=90, top=15, bottom=35)
+    desktop.input = GuardedInput(desktop.check)
+    desktop.input._pag = Mock()
+    badge = node(name="Badge")
+    desktop.auto.ControlFromPoint = lambda x, y: badge if x == 50 else target
+    assert control_action(desktop, parse_control("click Save in Notes")) == "Control clicked"
+    desktop.input._pag.click.assert_called_once_with(x=30, y=25, button="left", clicks=1)
+
+
 @pytest.mark.parametrize("covered", [True, False])
 def test_pointer_fallback_rechecks_target_after_moving(desktop, covered):
     target = desktop.target

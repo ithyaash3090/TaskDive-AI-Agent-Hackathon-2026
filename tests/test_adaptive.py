@@ -307,6 +307,55 @@ def test_app_scope_stops_before_input_if_origin_changes(scene):
     scene.client.infer_vision_json.assert_not_called()
 
 
+@pytest.mark.parametrize("operator_acted", [False, True])
+def test_background_focus_recovery_never_overrides_operator(scene, monkeypatch, operator_acted):
+    auto = scene.desktop.auto
+    previous = NS(NativeWindowHandle=3)
+    active = [previous]
+    auto.ControlFromHandle = lambda h: previous if h == 3 else scene.root
+    auto.GetForegroundWindow = lambda: active[0].NativeWindowHandle
+    auto.GetForegroundControl = lambda: active[0]
+    stamp = [112]
+    monkeypatch.setattr("taskdive.agents.app_controls._input_stamp", lambda: stamp[0])
+    toggle = NS(ToggleState=0)
+
+    def activate():
+        toggle.ToggleState = 1
+        active[0] = scene.root
+        if operator_acted:
+            stamp[0] += 1
+
+    toggle.Toggle = activate
+    scene.root.children = [control("Shuffle", toggle=toggle)]
+    restore = Mock(side_effect=lambda *_: active.__setitem__(0, previous))
+    scene.desktop.restore_background_focus = restore
+    (step,) = desktop_steps(
+        "In the background, enable Shuffle in Example", PIIEnclave()
+    )
+    if operator_acted:
+        with pytest.raises(DesktopError, match="Focus"):
+            WindowsDesktop.perform(scene.desktop, step)
+        restore.assert_not_called()
+    else:
+        assert WindowsDesktop.perform(scene.desktop, step) == "Setting enabled"
+        restore.assert_called_once_with(3, 7, 112)
+
+
+def test_visual_shift_discards_pending_action(scene):
+    invoke = Mock()
+    scene.root.children = [control("Settings", invoke=invoke)]
+    frame = scene.bound.frame.return_value
+
+    def shift(*args, **kwargs):
+        scene.bound.frame.return_value = 255 - scene.bound.frame.return_value
+        return NS(parsed={"target": 1})
+
+    scene.client.infer_vision_json.side_effect = shift
+    assert scene.run().final_state == AgentState.FAILED
+    assert not np.array_equal(frame, scene.bound.frame.return_value)
+    invoke.Invoke.assert_not_called()
+
+
 def test_one_frame_flash_does_not_count_as_success():
     black = np.zeros((36, 64, 3), dtype=np.uint8)
     white = black + 255

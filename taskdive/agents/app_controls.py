@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import re
 import time
 from collections import deque
@@ -393,6 +394,7 @@ def _pointer_click(desktop, control, check):
     rect = control.BoundingRectangle
     if rect.left >= rect.right or rect.top >= rect.bottom:
         raise DesktopError("The control has no visible click target.")
+
     def hits_target(px, py):
         check()
         if (
@@ -572,6 +574,16 @@ def control_sequence(desktop, requests):
     return result
 
 
+def _input_stamp():
+    """Last Windows input timestamp. No key or pointer events are recorded."""
+    if not hasattr(ctypes, "windll"):
+        return None
+    info = (ctypes.c_uint32 * 2)(8, 0)
+    if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        return info[1]
+    return None
+
+
 def background_action(desktop, request):
     """Address one already open app through stateful UIA patterns only."""
     auto = desktop.auto
@@ -594,7 +606,20 @@ def background_action(desktop, request):
         ):
             raise DesktopError("Focus or the background window changed. Stopped.")
 
+    stamp = _input_stamp()
+    original = auto.ControlFromHandle(foreground) if foreground else None
     result = _perform_control(desktop, request, root, None, background_guard=guard)
+    desktop.check()
+    # Some UIA providers activate their window while applying a pattern. Return
+    # focus only after a verified action and only if the operator has not acted.
+    if (
+        original and stamp is not None and root.NativeWindowHandle != foreground
+        and auto.GetForegroundWindow() == root.NativeWindowHandle
+        and auto.ControlsAreSame(auto.ControlFromHandle(foreground), original)
+        and auto.ControlsAreSame(auto.GetForegroundControl(), root)
+        and _input_stamp() == stamp
+    ):
+        desktop.restore_background_focus(foreground, root.NativeWindowHandle, stamp)
     guard()
     return result
 
