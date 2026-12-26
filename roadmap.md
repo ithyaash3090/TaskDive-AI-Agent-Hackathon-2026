@@ -129,7 +129,7 @@ flowchart LR
 
 ### Prithiv — UI Designer
 - [x] Style Approval Pill risk-tier visuals, keyboard shortcut keycaps (`Enter`, `Esc`, `E`), and inline edit validation indicators. [Approval Pill preview](docs/spotlight.md#approval-pill-preview)
-- [ ] Build Workflow Studio (`/workflows`) interactive table rows, filter controls, and execution status panels.
+- [x] Build Workflow Studio (`/workflows`) interactive table rows, filter controls, and execution status panels. [Workflow inspection](docs/studio.md#find-and-inspect-runs)
 
 **Phase 3 Exit Gate:** Irreversible actions reliably pause at the Approval Pill, tokenized secrets re-hydrate only at keystroke execution, and Phase 3 clears `main` CI.
 

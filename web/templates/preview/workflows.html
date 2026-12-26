@@ -1,67 +1,164 @@
 {% extends "base.html" %}
 {% block assets %}
 <link rel="stylesheet" href="/static/workflows.css">
-<script type="module" src="/static/workflows.js"></script>
+<script defer src="/static/studio.js"></script>
+{% if not ledger_view %}<script type="module" src="/static/workflows.js"></script>{% endif %}
 {% endblock %}
-{% block content %}
-{% include "workflow_console.html" %}
-<div class="examples stack">
-  <h2>Recorded examples</h2>
-  <form id="spotlight-launch" action="/hud" method="get">
-    <input type="hidden" name="mode" value="send">
-    <button class="btn" aria-keyshortcuts="Control+Space">{{ icon("spot") }}Open Spotlight <kbd>Ctrl + Space</kbd></button>
-  </form>
-</div>
-<div class="workspace">
-  <section class="panel queue">
-    <div class="section-head">
-      <h2>Sample runs <span class="badge" aria-live="polite">{{ runs|length }}</span></h2>
-      <select id="filter" aria-label="Filter runs">
-        <option value="">All statuses</option>
-        {% for state in runs.values()|map(attribute="status")|unique %}<option>{{ state }}</option>{% endfor %}
-      </select>
-    </div>
-    {% for slug, item in runs.items() %}
-    <a class="run-row" href="/workflows?run={{ slug }}#run-detail" data-status="{{ item.status }}"
-       data-run="{{ slug }}" data-step-count="{{ item.steps|length }}" {% if slug == key %}aria-current="true"{% endif %}>
-      <span class="tile {{ item.icon }}">{{ icon(item.icon) }}</span>
-      <div>
-        <h3>{{ item.name }}</h3>
-        <p class="muted caption">{{ item.apps }}</p>
-      </div>
-      {{ status(item) }}
-      {{ icon("chevron") }}
-    </a>
-    {% endfor %}
-  </section>
-  {% macro trace(run, key, step) %}
-    <p class="eyebrow">Run {{ run.id }}</p>
-    <h2>{{ run.name }}</h2>
-    <ol class="checklist">
-      {% for item in run.steps %}
-      <li>
-        {% if item.risk == "EXTERNAL_COMMIT" %}{{ icon("pause") }}{% else %}{{ icon("check") }}{% endif %}
-        {{ item.name }}
-        <span class="caption muted">{{ item.app }}</span>
-      </li>
-      {% endfor %}
-    </ol>
-    {% set last = run.steps[-1] %}
-    <div class="checkpoint">
-      {{ risk(last) }}
-      <p>{{ last.detail }}</p>
-      {% if last.risk == 'EXTERNAL_COMMIT' %}<code>{{ last.masked }}</code>{% endif %}
-    </div>
+
+{% macro trace(run, key, selected_step) %}
+  {% set recorded = run.source == "sample" %}
+  {% set total = run.steps | length %}
+  {% set paused = recorded and run.status == "Needs approval" %}
+  {% set item = run.steps[selected_step - 1] if selected_step else none %}
+  <header class="inspection-title">
     <div class="stack">
-      <a class="btn primary" href="/audit?run={{ key }}&amp;step={{ step }}">{{ icon("list") }}Open audit</a>
-      <a class="btn" href="/sandbox?run={{ key }}">{{ icon("play") }}Replay</a>
+      <span class="mono muted">{{ run.id }}</span>
+      {{ status(run) }}
     </div>
-  {% endmacro %}
-  <section class="panel run-card" id="run-detail" aria-label="Selected run" tabindex="-1">
-    {{ trace(run, key, step) }}
+    <h2>{{ run.name }}</h2>
+    <p class="muted caption">{{ "Recorded example" if recorded else "Local ledger" }}{% if run.apps %} · {{ run.apps }}{% endif %}</p>
+  </header>
+  <section class="inspection-progress" aria-label="Execution progress">
+    {% if recorded %}
+      {% set completed = total - 1 if paused else total %}
+      <div class="stack"><strong>{{ completed }} of {{ total }} steps complete</strong></div>
+      <progress class="workflow-progress" aria-label="Recorded step progress" value="{{ completed }}" max="{{ total }}"></progress>
+    {% elif total %}
+      <strong>{{ total }} {{ "step" if total == 1 else "steps" }} recorded</strong>
+      <p class="muted caption">The ledger provides step records. Plan length and the active step are unavailable.</p>
+    {% else %}
+      <strong>No steps recorded</strong>
+      <p class="muted caption">Step details will appear when the ledger has entries for this run.</p>
+    {% endif %}
+    {% if item %}
+    <div class="current-step">
+      <p class="caption muted">{% if selected_step != total %}Selected step{% elif paused %}Current step{% else %}Last recorded step{% endif %} · {{ selected_step }}</p>
+      <h3>{{ item.name }}</h3>
+      {% if item.risk in risks %}{{ risk(item) }}{% endif %}
+      {% if item.detail %}<p class="detail">{{ item.detail }}</p>{% endif %}
+      {% if recorded and item.risk == "EXTERNAL_COMMIT" %}<code>{{ item.masked }}</code>{% endif %}
+    </div>
+    {% endif %}
   </section>
-  {% for slug, item in runs.items() %}
-  <template id="trace-{{ slug }}">{{ trace(item, slug, item.steps|length) }}</template>
-  {% endfor %}
-</div>
+  <dl class="workflow-metrics">
+    <div>
+      <dt>{% if recorded %}Sample step time{% elif run.elapsed_ms is not none %}Elapsed time{% else %}Logged step time{% endif %}</dt>
+      <dd class="mono">
+        {% if recorded %}{{ run.step_ms }} ms
+        {% elif run.elapsed_ms is not none %}{{ run.elapsed_ms | round(1) }} ms
+        {% elif run.step_ms is not none %}{{ run.step_ms | round(1) }} ms
+        {% else %}Unavailable{% endif %}
+      </dd>
+      {% if not recorded and run.elapsed_ms is none and run.step_ms is not none %}<span class="caption muted">{{ run.timed_steps }} of {{ total }} steps timed</span>{% endif %}
+    </div>
+    <div>
+      <dt>Cloud egress</dt>
+      <dd class="mono">{{ run.egress_kb ~ " KB recorded" if run.egress_kb is defined and run.egress_kb is not none else "Unmeasured" }}</dd>
+    </div>
+  </dl>
+  {% if total %}
+  <ol class="inspection-steps" aria-label="Recorded steps">
+    {% for entry in run.steps %}
+    <li{% if loop.index == selected_step %} aria-current="step"{% endif %}>
+      <span class="index">{{ loop.index }}</span>
+      <div>
+        {% if recorded %}
+        <a href="/audit?run={{ key | urlencode }}&amp;step={{ loop.index }}">{{ entry.name }}</a>
+        {% else %}
+        <strong>{{ entry.name }}</strong>
+        {% endif %}
+        {% if entry.route %}<p class="caption muted">{{ entry.route }}{% if entry.ms is not none %} · {{ entry.ms | round(1) }} ms{% endif %}</p>
+        {% elif entry.ms is not none %}<p class="caption muted">{{ entry.ms | round(1) }} ms</p>{% endif %}
+      </div>
+      {% if entry.risk in risks %}{{ risk(entry) }}{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  {% if recorded %}
+  <div class="stack inspection-actions">
+    <a class="btn primary" href="/audit?run={{ key | urlencode }}&amp;step={{ selected_step }}">{{ icon("list") }}Open audit</a>
+    <a class="btn" href="/sandbox?run={{ key | urlencode }}">{{ icon("play") }}Replay</a>
+  </div>
+  {% endif %}
+{% endmacro %}
+
+{% block content %}
+{% if not ledger_view %}{% include "workflow_console.html" %}{% endif %}
+{% set selected = workflow_runs.get(key) %}
+{% set source = selected.source if selected else ("ledger" if ledger_view else "sample") %}
+{% set initial = workflow_runs.values() | selectattr("source", "equalto", source) | list %}
+<section id="workflow-browser" aria-labelledby="workflow-list-title">
+  <div class="examples stack">
+    <div>
+      <h2 id="workflow-list-title">{{ "Workflow runs" if ledger_view else "Recorded examples" }}</h2>
+      <p class="muted">{{ "Review snapshots from the local ledger or browse recorded examples." if ledger_view else "Inspect sample traces and open the matching audit or replay." }}</p>
+    </div>
+    {% if ledger_view %}
+    <button class="btn" id="refresh-workflows" type="button" hidden>Refresh runs</button>
+    {% else %}
+    <form id="spotlight-launch" action="/hud" method="get">
+      <input type="hidden" name="mode" value="send">
+      <button class="btn" aria-keyshortcuts="Control+Space">{{ icon("spot") }}Open Spotlight <kbd>Ctrl + Space</kbd></button>
+    </form>
+    {% endif %}
+  </div>
+  <p id="workflow-refresh-message" class="workflow-refresh-message" role="status" hidden></p>
+  <div class="workspace workflow-workspace" id="workflow-snapshot" data-source="{{ source }}">
+    <section class="panel workflow-list" aria-label="Workflow table">
+      <div class="workflow-filters" hidden>
+        <div>
+          <label for="workflow-search">Search</label>
+          <input id="workflow-search" type="search" placeholder="Name, app or run ID" autocomplete="off">
+        </div>
+        <div>
+          <label for="filter">Status</label>
+          <select id="filter"><option value="">All statuses</option></select>
+        </div>
+        {% if ledger_view %}
+        <div>
+          <label for="workflow-source">Source</label>
+          <select id="workflow-source">
+            <option value="ledger" {% if source == "ledger" %}selected{% endif %}>Local ledger</option>
+            <option value="sample" {% if source == "sample" %}selected{% endif %}>Recorded examples</option>
+          </select>
+        </div>
+        {% endif %}
+        <button id="clear-workflow-filters" class="btn ghost" type="button" hidden>Clear filters</button>
+      </div>
+      <p id="workflow-count" class="caption muted workflow-count" role="status">{{ initial | length }} {{ "run" if initial | length == 1 else "runs" }}</p>
+      <table class="workflow-table" aria-label="Workflow runs" {% if not initial %}hidden{% endif %}>
+        <thead><tr><th scope="col">Workflow</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+          {% for slug, item in workflow_runs.items() %}
+          <tr data-workflow-row data-source="{{ item.source }}" data-status="{{ item.status }}" {% if item.source != source %}hidden{% endif %}>
+            <td>
+              <a class="run-row workflow-link" href="/workflows?run={{ slug | urlencode }}#run-detail"
+                 data-run="{{ slug }}" data-step-count="{{ item.steps | length }}"
+                 {% if slug == key %}aria-current="true"{% endif %}>
+                <span class="tile {{ item.icon }}">{{ icon(item.icon) }}</span>
+                <span>
+                  <strong>{{ item.name }}</strong>
+                  <span class="caption muted workflow-subtitle"><span class="mono">{{ item.id }}</span>{% if item.apps %} · {{ item.apps }}{% endif %}</span>
+                </span>
+              </a>
+            </td>
+            <td>{{ status(item) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div id="workflow-empty" class="workflow-empty" {% if initial %}hidden{% endif %}>
+        <h3>{{ "No ledger runs yet" if ledger_view and source == "ledger" else "No recorded examples" }}</h3>
+        <p class="muted">{{ "Runs appear here after they are written to the local audit ledger." if ledger_view and source == "ledger" else "There are no sample traces to inspect." }}</p>
+      </div>
+    </section>
+    <section class="panel run-card" id="run-detail" aria-label="Selected run" tabindex="-1" {% if not selected %}hidden{% endif %}>
+      {% if selected %}{{ trace(selected, key, step) }}{% endif %}
+    </section>
+    {% for slug, item in workflow_runs.items() %}
+    <template data-trace="{{ slug }}">{{ trace(item, slug, item.steps | length) }}</template>
+    {% endfor %}
+  </div>
+</section>
 {% endblock %}
