@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import ctypes
-import shutil
-import subprocess
 import sys
 import time
 from typing import Any, Protocol
 
 from pydantic import BaseModel, Field
 
+from taskdive.agents.app_launcher import (
+    DesktopAppResolver,
+    LaunchResolution,
+    execute_launch_resolution,
+)
 from taskdive.bus import InMemoryEventBus
 from taskdive.enclave.vault import EphemeralTokenVault
 from taskdive.guard.policy import ApprovalHandler, PolicyGate
@@ -59,8 +62,10 @@ class OSBackend(Protocol):
 class PyAutoGUIBackend:
     """Lazy-loaded PyAutoGUI backend for smooth pointer kinematics and keystrokes."""
 
-    def __init__(self) -> None:
+    def __init__(self, app_resolver: DesktopAppResolver | None = None) -> None:
         self._pag: Any = None
+        self._app_resolver = app_resolver or DesktopAppResolver()
+        self.last_launch: LaunchResolution | None = None
 
     def _get_pag(self) -> Any:
         if self._pag is None:
@@ -90,24 +95,18 @@ class PyAutoGUIBackend:
         self._get_pag().scroll(clicks, x=x, y=y)
 
     def launch_app(self, app_name: str) -> None:
-        """Launch a benign standalone desktop application without invoking a shell."""
-        cleaned = app_name.strip().lower()
-        if not cleaned or any(ch in cleaned for ch in (" ", "&", "|", ";", ">", "<")):
-            raise ValueError(f"Unsupported desktop launch target '{app_name}'.")
-        exe_name = SAFE_WINDOWS_EXES.get(cleaned, cleaned)
-        resolved = shutil.which(exe_name) or exe_name
+        """Launch a native desktop app or fall back to its web app in a browser."""
+        resolution = self._app_resolver.resolve_launch_plan(app_name)
+        self.last_launch = resolution
         before_fg = 0
         if sys.platform == "win32":
             before_fg = int(ctypes.windll.user32.GetForegroundWindow())
-        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
-            subprocess, "CREATE_NEW_PROCESS_GROUP", 0
-        )
-        subprocess.Popen([resolved], shell=False, creationflags=flags)
+        execute_launch_resolution(resolution)
         if sys.platform == "win32":
-            deadline = time.monotonic() + 2.2
+            deadline = time.monotonic() + (3.2 if resolution.kind == "browser_url" else 2.5)
             while time.monotonic() < deadline:
                 if int(ctypes.windll.user32.GetForegroundWindow()) not in (0, before_fg):
-                    time.sleep(0.25)
+                    time.sleep(0.3)
                     return
                 time.sleep(0.1)
 

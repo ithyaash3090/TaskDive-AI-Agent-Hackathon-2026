@@ -1,5 +1,12 @@
 """Planner, executor, verifier, and episodic recovery agents."""
 
+from taskdive.agents.app_launcher import (
+    AppLaunchError,
+    DesktopAppResolver,
+    LaunchResolution,
+    execute_launch_resolution,
+    is_safe_app_launch_target,
+)
 from taskdive.agents.executor import (
     ExecutionOutcome,
     OSBackend,
@@ -52,7 +59,10 @@ from taskdive.agents.workflow_gate import (
 )
 
 __all__ = [
+    "AppLaunchError",
     "AuditLedgerProtocol",
+    "DesktopAppResolver",
+    "LaunchResolution",
     "BlockerClassifier",
     "ClosedLoopRunResult",
     "ClosedLoopRuntime",
@@ -85,5 +95,7 @@ __all__ = [
     "classify_step_risk",
     "compute_roi_ssim",
     "compute_uia_delta",
+    "execute_launch_resolution",
+    "is_safe_app_launch_target",
     "sanitize_step_for_hitl",
 ]

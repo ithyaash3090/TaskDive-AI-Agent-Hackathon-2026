@@ -139,6 +139,7 @@ def test_live_hud_runner_executes_launch_and_reaches_completed(
             time.sleep(0.02)
 
         assert hud.session.state == AgentState.COMPLETED
+        runner.wait_all(timeout_seconds=2.0)
         assert ("launch_app", "notepad") in backend.calls
         assert len(list(storage.traces_dir.glob("*.json"))) == 1
     finally:

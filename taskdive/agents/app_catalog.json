@@ -1,0 +1,217 @@
+{
+  "blocked_binaries": [
+    "cmd",
+    "powershell",
+    "pwsh",
+    "bash",
+    "sh",
+    "zsh",
+    "wsl",
+    "wscript",
+    "cscript",
+    "mshta",
+    "regedit",
+    "taskkill",
+    "del",
+    "rm",
+    "format",
+    "shutdown",
+    "netsh",
+    "schtasks",
+    "sc",
+    "msiexec",
+    "rundll32",
+    "certutil",
+    "bitsadmin",
+    "curl",
+    "wget"
+  ],
+  "browsers": [
+    {
+      "id": "chrome",
+      "display": "Google Chrome",
+      "aliases": ["chrome", "google chrome", "google-chrome"],
+      "exes": ["chrome.exe", "chrome"],
+      "start_apps": ["Google Chrome"],
+      "relative_paths": ["Google/Chrome/Application/chrome.exe"]
+    },
+    {
+      "id": "msedge",
+      "display": "Microsoft Edge",
+      "aliases": ["edge", "msedge", "microsoft edge", "microsoft-edge"],
+      "exes": ["msedge.exe", "msedge"],
+      "start_apps": ["Microsoft Edge"],
+      "relative_paths": ["Microsoft/Edge/Application/msedge.exe"]
+    },
+    {
+      "id": "brave",
+      "display": "Brave Browser",
+      "aliases": ["brave", "brave browser", "brave-browser"],
+      "exes": ["brave.exe", "brave"],
+      "start_apps": ["Brave", "Brave Browser"],
+      "relative_paths": ["BraveSoftware/Brave-Browser/Application/brave.exe"]
+    },
+    {
+      "id": "firefox",
+      "display": "Mozilla Firefox",
+      "aliases": ["firefox", "mozilla firefox"],
+      "exes": ["firefox.exe", "firefox"],
+      "start_apps": ["Firefox", "Mozilla Firefox"],
+      "relative_paths": ["Mozilla Firefox/firefox.exe"]
+    },
+    {
+      "id": "opera",
+      "display": "Opera",
+      "aliases": ["opera", "opera browser"],
+      "exes": ["opera.exe", "opera"],
+      "start_apps": ["Opera Browser", "Opera"],
+      "relative_paths": ["Programs/Opera/opera.exe", "Opera/opera.exe"]
+    },
+    {
+      "id": "vivaldi",
+      "display": "Vivaldi",
+      "aliases": ["vivaldi", "vivaldi browser"],
+      "exes": ["vivaldi.exe", "vivaldi"],
+      "start_apps": ["Vivaldi"],
+      "relative_paths": ["Vivaldi/Application/vivaldi.exe"]
+    }
+  ],
+  "native_aliases": {
+    "notepad": "notepad.exe",
+    "calc": "calc.exe",
+    "calculator": "calc.exe",
+    "mspaint": "mspaint.exe",
+    "paint": "mspaint.exe",
+    "explorer": "explorer.exe",
+    "file explorer": "explorer.exe",
+    "wordpad": "write.exe",
+    "write": "write.exe",
+    "vscode": "Visual Studio Code",
+    "vs code": "Visual Studio Code",
+    "code": "Visual Studio Code",
+    "word": "Word",
+    "microsoft word": "Word",
+    "excel": "Excel",
+    "microsoft excel": "Excel",
+    "powerpoint": "PowerPoint",
+    "microsoft powerpoint": "PowerPoint",
+    "terminal": "Terminal",
+    "windows terminal": "Terminal",
+    "snipping tool": "Snipping Tool",
+    "task manager": "Taskmgr.exe",
+    "taskmgr": "Taskmgr.exe"
+  },
+  "web_fallbacks": {
+    "whatsapp": {
+      "display": "WhatsApp Web",
+      "url": "https://web.whatsapp.com",
+      "native_names": ["WhatsApp", "WhatsApp Desktop", "WhatsApp Beta"]
+    },
+    "whatsapp web": {
+      "display": "WhatsApp Web",
+      "url": "https://web.whatsapp.com",
+      "native_names": ["WhatsApp", "WhatsApp Desktop", "WhatsApp Beta"],
+      "prefer_browser": true
+    },
+    "gmail": {
+      "display": "Gmail",
+      "url": "https://mail.google.com",
+      "native_names": ["Gmail"]
+    },
+    "outlook": {
+      "display": "Outlook Web",
+      "url": "https://outlook.live.com",
+      "native_names": ["Outlook", "Outlook (new)", "Microsoft Outlook"]
+    },
+    "youtube": {
+      "display": "YouTube",
+      "url": "https://www.youtube.com",
+      "native_names": ["YouTube"]
+    },
+    "spotify": {
+      "display": "Spotify Web",
+      "url": "https://open.spotify.com",
+      "native_names": ["Spotify"]
+    },
+    "slack": {
+      "display": "Slack",
+      "url": "https://app.slack.com",
+      "native_names": ["Slack"]
+    },
+    "discord": {
+      "display": "Discord",
+      "url": "https://discord.com/app",
+      "native_names": ["Discord"]
+    },
+    "teams": {
+      "display": "Microsoft Teams",
+      "url": "https://teams.microsoft.com",
+      "native_names": ["Microsoft Teams", "Teams"]
+    },
+    "microsoft teams": {
+      "display": "Microsoft Teams",
+      "url": "https://teams.microsoft.com",
+      "native_names": ["Microsoft Teams", "Teams"]
+    },
+    "notion": {
+      "display": "Notion",
+      "url": "https://www.notion.so",
+      "native_names": ["Notion"]
+    },
+    "github": {
+      "display": "GitHub",
+      "url": "https://github.com",
+      "native_names": ["GitHub Desktop"]
+    },
+    "figma": {
+      "display": "Figma",
+      "url": "https://www.figma.com",
+      "native_names": ["Figma"]
+    },
+    "google drive": {
+      "display": "Google Drive",
+      "url": "https://drive.google.com",
+      "native_names": ["Google Drive"]
+    },
+    "drive": {
+      "display": "Google Drive",
+      "url": "https://drive.google.com",
+      "native_names": ["Google Drive"]
+    },
+    "google docs": {
+      "display": "Google Docs",
+      "url": "https://docs.google.com",
+      "native_names": ["Google Docs"]
+    },
+    "google sheets": {
+      "display": "Google Sheets",
+      "url": "https://sheets.google.com",
+      "native_names": ["Google Sheets"]
+    },
+    "google calendar": {
+      "display": "Google Calendar",
+      "url": "https://calendar.google.com",
+      "native_names": ["Google Calendar"]
+    },
+    "calendar": {
+      "display": "Google Calendar",
+      "url": "https://calendar.google.com",
+      "native_names": ["Calendar", "Windows Calendar"]
+    },
+    "chatgpt": {
+      "display": "ChatGPT",
+      "url": "https://chatgpt.com",
+      "native_names": ["ChatGPT"]
+    },
+    "canva": {
+      "display": "Canva",
+      "url": "https://www.canva.com",
+      "native_names": ["Canva"]
+    },
+    "linkedin": {
+      "display": "LinkedIn",
+      "url": "https://www.linkedin.com",
+      "native_names": ["LinkedIn"]
+    }
+  }
+}
