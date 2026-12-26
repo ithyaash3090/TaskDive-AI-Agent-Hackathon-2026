@@ -244,6 +244,33 @@ def test_hybrid_runner_does_not_escalate_after_desktop_execution_starts(qt, monk
     qt.processEvents()
 
 
+def test_app_launch_error_shows_clear_message_instead_of_generic_exception(qt, monkeypatch):
+    fake_auto = SimpleNamespace(UIAutomationInitializerInThread=nullcontext)
+    monkeypatch.setitem(sys.modules, "uiautomation", fake_auto)
+    monkeypatch.setattr(
+        desktop,
+        "desktop_steps",
+        Mock(side_effect=desktop.AppLaunchError("No matching IMAGE file found in Desktop.")),
+    )
+
+    window = Spotlight(HudSession(InMemoryEventBus()), live=True)
+    window.stop_key = Mock()
+    window.stop_key.matches.return_value = False
+    window.stop_key.register.return_value = True
+    window.controller = desktop.DesktopRunner(window, vision_fallback=None)
+
+    window.command.setText("open any image in desktop")
+    QTest.keyClick(window.command, Qt.Key_Return)
+    wait_for(lambda: not window.session.active)
+
+    assert window.session.state == AgentState.FAILED
+    assert "No matching IMAGE file found in Desktop." in window.trail.text()
+    assert "AppLaunchError" not in window.trail.text()
+    window.close()
+    window.deleteLater()
+    qt.processEvents()
+
+
 @pytest.mark.parametrize("phrase", ["Don't launch Paint", "How do I open Notepad?", "Open Excel or Word"])
 def test_hybrid_does_not_retry_negations_questions_or_ambiguous_targets(live_window, phrase):
     window, controller = live_window

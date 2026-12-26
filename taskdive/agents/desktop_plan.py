@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from taskdive.agents.app_launcher import (
+    AppLaunchError,
     DesktopAppResolver,
     catalog_app_aliases,
     is_safe_app_launch_target,
@@ -21,6 +22,7 @@ from taskdive.agents.desktop_language import (
     POLITE,
     QUESTION,
     DesktopError,
+    RejectedCommand,
     normalize_request,
 )
 from taskdive.config import VLMConfig
@@ -463,11 +465,14 @@ def parse_direct_desktop_action(
         )
         if not is_known_app and is_safe_app_launch_target(target):
             app_resolver = resolver or DesktopAppResolver()
-            res = app_resolver.resolve_file_or_folder_launch(target)
+            try:
+                res = app_resolver.resolve_file_or_folder_launch(target)
+            except AppLaunchError as exc:
+                raise RejectedCommand(str(exc)) from exc
             if res is not None:
                 return Action(action="open", value=target)
             if has_hint:
-                raise DesktopError(f"Could not find '{target}' on Desktop.")
+                raise RejectedCommand(f"Could not find '{target}' on Desktop.")
 
     close_match = _DIRECT_CLOSE_WINDOW_RE.fullmatch(clean)
     if close_match:
