@@ -93,11 +93,13 @@ def test_wait_until_ready_recovers_after_loading_or_times_out() -> None:
     def stuck_handler(_: httpx.Request) -> httpx.Response:
         return httpx.Response(503, json={"status": "loading"})
 
-    with LlamaServerClient(
-        VLMConfig(), transport=httpx.MockTransport(stuck_handler)
-    ) as client:
-        with pytest.raises(VLMTimeoutError):
-            client.wait_until_ready(timeout_seconds=0.05, poll_interval=0.01)
+    with (
+        LlamaServerClient(
+            VLMConfig(), transport=httpx.MockTransport(stuck_handler)
+        ) as client,
+        pytest.raises(VLMTimeoutError),
+    ):
+        client.wait_until_ready(timeout_seconds=0.05, poll_interval=0.01)
 
 
 def test_infer_vision_json_and_typed_validation() -> None:
@@ -143,20 +145,24 @@ def test_infer_error_handling_timeout_unavailable_and_schema_mismatch() -> None:
     def timeout_handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("timed out", request=request)
 
-    with LlamaServerClient(
-        VLMConfig(), transport=httpx.MockTransport(timeout_handler)
-    ) as client:
-        with pytest.raises(VLMTimeoutError):
-            client.infer_vision_json("sys", "usr")
+    with (
+        LlamaServerClient(
+            VLMConfig(), transport=httpx.MockTransport(timeout_handler)
+        ) as client,
+        pytest.raises(VLMTimeoutError),
+    ):
+        client.infer_vision_json("sys", "usr")
 
     def connect_handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
-    with LlamaServerClient(
-        VLMConfig(), transport=httpx.MockTransport(connect_handler)
-    ) as client:
-        with pytest.raises(VLMUnavailableError):
-            client.infer_vision_json("sys", "usr")
+    with (
+        LlamaServerClient(
+            VLMConfig(), transport=httpx.MockTransport(connect_handler)
+        ) as client,
+        pytest.raises(VLMUnavailableError),
+    ):
+        client.infer_vision_json("sys", "usr")
 
     def bad_schema_handler(_: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -164,11 +170,13 @@ def test_infer_error_handling_timeout_unavailable_and_schema_mismatch() -> None:
             json={"choices": [{"message": {"content": '{"x": "not-int"}'}}]},
         )
 
-    with LlamaServerClient(
-        VLMConfig(), transport=httpx.MockTransport(bad_schema_handler)
-    ) as client:
-        with pytest.raises(VLMOutputParseError):
-            client.infer_typed(_SampleTarget, "sys", "usr")
+    with (
+        LlamaServerClient(
+            VLMConfig(), transport=httpx.MockTransport(bad_schema_handler)
+        ) as client,
+        pytest.raises(VLMOutputParseError),
+    ):
+        client.infer_typed(_SampleTarget, "sys", "usr")
 
 
 def test_llama_server_runner_builds_loopback_command(tmp_path: Path) -> None:
