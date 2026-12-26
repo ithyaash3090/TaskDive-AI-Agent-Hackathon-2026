@@ -6,7 +6,7 @@ import sys
 from contextlib import suppress
 from ctypes import wintypes
 
-from PyQt5.QtCore import QEvent, QRectF, Qt, QTimer
+from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt, QTimer
 from PyQt5.QtGui import (
     QColor,
     QCursor,
@@ -42,6 +42,8 @@ from .styles.appearance import system_colors
 
 WM_SETTINGCHANGE = 0x001A
 WM_THEMECHANGED = 0x031A
+DWMWA_BORDER_COLOR = 34
+DWMWA_COLOR_NONE = 0xFFFFFFFE
 IDLE_TIMEOUT_MS = 30_000
 INPUT_EVENTS = {
     QEvent.KeyPress,
@@ -77,9 +79,8 @@ QMenu::item { padding: 7px 22px 7px 12px; border-radius: 5px; }
 QMenu::item:selected { color: {{accent}}; background: {{tint}}; }
 QMenu::item:disabled { color: {{muted}}; }
 QMenu::separator { height: 1px; margin: 4px; background: {{line}}; }
-QFrame#card { background: {{hud-fill}}; border: 2px solid {{line}}; border-radius: 20px; }
-QFrame#card[hudState="listening"],
-QFrame#card[hudState="executing"] { border-color: {{accent}}; }
+QFrame#card { background: {{hud-fill}}; border: 1px solid {{line}}; border-radius: {{r-hud}}; }
+QFrame#card[hudState="executing"] { border-color: {{primary}}; }
 QFrame#card[hudState="grounding"] { border-color: {{change}}; }
 QFrame#card[hudState="interrupted"] { border-color: {{commit}}; }
 QLabel#title { font-size: 18px; font-weight: 700; }
@@ -166,6 +167,9 @@ class Spotlight(QWidget):
         self.demo = demo
         self.live = live
         self.compact = False
+        self._positions: dict[str, QPoint] = {}
+        self._drag_offset = None
+        self._drag_origin = None
         self.last_external_hwnd: int | None = None
         self.setWindowTitle("TaskDive")
         self.command = QLineEdit()
@@ -180,7 +184,12 @@ class Spotlight(QWidget):
         self.layout_card = QVBoxLayout(self.card)
         self.layout_card.setContentsMargins(22, 18, 22, 18)
         self.layout_card.setSpacing(14)
-        header = QHBoxLayout()
+        header_row = QHBoxLayout()
+        self.header = QWidget()
+        self.header.setCursor(Qt.OpenHandCursor)
+        header = QHBoxLayout(self.header)
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(self.layout_card.spacing())
         self.mark = Mark()
         header.addWidget(self.mark)
         self.title = QLabel("TaskDive", objectName="title")
@@ -190,13 +199,16 @@ class Spotlight(QWidget):
         header.addStretch()
         self.status = QLabel(objectName="state")
         header.addWidget(self.status)
+        for label in (self.mark, self.title, self.mode, self.status):
+            label.setAttribute(Qt.WA_TransparentForMouseEvents)
+        header_row.addWidget(self.header, 1)
         self.close_button = QPushButton("×", objectName="exit")
         self.close_button.setFixedSize(32, 32)
         self.close_button.setAccessibleName("Quit TaskDive")
         self.close_button.setToolTip("Quit TaskDive")
         self.close_button.clicked.connect(self.close)
-        header.addWidget(self.close_button)
-        self.layout_card.addLayout(header)
+        header_row.addWidget(self.close_button)
+        self.layout_card.addLayout(header_row)
         row = QHBoxLayout()
         self.command.setAccessibleName("Task command")
         self.command.setMaxLength(800 if live else 512)
@@ -248,9 +260,14 @@ class Spotlight(QWidget):
         self.refresh()
         if sys.platform == "win32" and QApplication.platformName() == "windows":
             with suppress(Exception):
-                pref = ctypes.c_int(2)
+                # The Qt mask owns the rounded edge. Suppress the second,
+                # system-colored outline on Windows versions that draw one.
+                border = wintypes.DWORD(DWMWA_COLOR_NONE)
                 ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                    int(self.winId()), 33, ctypes.byref(pref), ctypes.sizeof(pref)
+                    wintypes.HWND(int(self.winId())),
+                    DWMWA_BORDER_COLOR,
+                    ctypes.byref(border),
+                    ctypes.sizeof(border),
                 )
 
     def style_panel(self, panel, template):
@@ -276,7 +293,55 @@ class Spotlight(QWidget):
     def eventFilter(self, obj, event):
         if event.type() in INPUT_EVENTS and self.idle_timer.isActive():
             self.idle_timer.start(IDLE_TIMEOUT_MS)
+        if obj is self.header and self._handle_drag(event):
+            return True
         return super().eventFilter(obj, event)
+
+    def _handle_drag(self, event):
+        kind = event.type()
+        if kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            self._drag_origin = self.pos()
+            self._drag_offset = event.globalPos() - self._drag_origin
+            self.header.setCursor(Qt.ClosedHandCursor)
+            return True
+        if self._drag_offset is None:
+            return False
+        if kind == QEvent.MouseMove and event.buttons() & Qt.LeftButton:
+            # Keep the grab point under the cursor while crossing monitors.
+            self.move(event.globalPos() - self._drag_offset)
+            return True
+        released = kind == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton
+        if released:
+            self.move(event.globalPos() - self._drag_offset)
+        elif kind not in (QEvent.UngrabMouse, QEvent.Hide):
+            return False
+        if self.pos() != self._drag_origin:
+            pointer = self.pos() + self._drag_offset
+            screen = QApplication.screenAt(pointer) or self.screen()
+            # A manual drag supersedes a temporary move to reveal a target.
+            self.overlay.home = None
+            self._place_on(screen, remember=True)
+        self._drag_offset = None
+        self._drag_origin = None
+        self.header.setCursor(Qt.OpenHandCursor)
+        return released
+
+    def _place_on(self, screen, *, remember=False):
+        area = screen.availableGeometry()
+        if remember:
+            if self.width() > area.width():
+                self.setFixedWidth(area.width())
+                self.adjustSize()
+            offset = self.pos() - area.topLeft()
+        else:
+            default = QPoint((area.width() - self.width()) // 2, 12)
+            offset = self._positions.get(screen.name(), default)
+        x = max(0, min(offset.x(), area.width() - self.width()))
+        y = max(0, min(offset.y(), area.height() - self.height()))
+        bounded = QPoint(x, y)
+        if remember:
+            self._positions[screen.name()] = bounded
+        self.move(area.topLeft() + bounded)
 
     def _sync_idle_timer(self):
         if self.session.active or not self.isVisible():
@@ -313,7 +378,7 @@ class Spotlight(QWidget):
         area = screen.availableGeometry()
         self.setFixedWidth(min(area.width(), 736))
         self.adjustSize()
-        self.move(area.x() + (area.width() - self.width()) // 2, area.top() + 12)
+        self._place_on(screen)
         self.show()
         self.raise_()
         self.activateWindow()
@@ -393,10 +458,13 @@ class Spotlight(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()), 18, 18)
+        radius = int(self.colors["r-hud"].removesuffix("px"))
+        path.addRoundedRect(QRectF(self.rect()), radius, radius)
         self.setMask(QRegion(path.toFillPolygon().toPolygon()))
         if not hasattr(self, "preview"):
             return
+        if self._positions and self._drag_offset is None and self.overlay.home is None:
+            self._place_on(self.screen())
         compact = event.size().width() < 535
         if compact == self.compact:
             return

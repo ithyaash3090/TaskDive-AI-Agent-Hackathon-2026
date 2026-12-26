@@ -6,6 +6,8 @@
 
 The bar follows the Windows light or dark app mode automatically, including while you type or review a task. The website’s theme switch only affects the website.
 
+Drag the TaskDive name, logo or empty header space to move the bar. When you let go, it stays inside the screen’s work area. **Ctrl+Space** reopens it at the last position you chose on that screen until TaskDive restarts.
+
 Hold **Ctrl** and press **Space** once. Keeping the keys down opens the bar
 once. Release them to type, then press **Enter** to run a command. Press
 **Ctrl+Space** again to hide the focused bar or interrupt a running action.
