@@ -9,7 +9,9 @@
 
 ## Phase 2 native HUD
 
-Run `python -m taskdive.hud` after installing PyQt5 and Pydantic 2. Use **Ctrl+Space** on Windows to toggle Spotlight. Type a sample command and press Enter to see the simulated event sequence. See the [native HUD guide](docs/native-hud.md) for controls and integration.
+Run `python -m taskdive.hud` after installing the [HUD dependencies](docs/native-hud.md). Use **Ctrl+Space** on Windows to toggle Spotlight. Type a sample command and press Enter to see the simulated event sequence and target outline. Press **Ctrl+I** to compare fictional invoices with the privacy enclave’s token-masked output.
+
+The [Studio comparison](http://127.0.0.1:8765/privacy) uses the same fictional invoices with synchronized playback. Start the Studio preview below to try it.
 
 ## Phase 1 design previews
 

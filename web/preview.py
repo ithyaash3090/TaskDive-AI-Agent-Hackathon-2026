@@ -1,4 +1,4 @@
-"""Local, read-only Phase 1 Studio preview. Never connects to the desktop agent."""
+"""Local, read-only Studio previews. Never connect to the desktop agent."""
 
 import json
 from pathlib import Path
@@ -8,6 +8,8 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from taskdive.hud.examples import SAMPLES as FRAME_SAMPLES
+
 ROOT = Path(__file__).resolve().parent
 SAMPLES = ROOT / "prototypes"
 RUNS = json.loads((SAMPLES / "runs.json").read_text(encoding="utf-8"))
@@ -15,6 +17,7 @@ PAGES = {
     "workflows": ("Workflows", "grid"),
     "audit": ("Audit inspector", "list"),
     "sandbox": ("Judge replay", "play"),
+    "privacy": ("Frame comparison", "shield"),
 }
 RISKS = {
     "SAFE_READ": "Read only",
@@ -67,6 +70,7 @@ def studio(request: Request, page: str, run: str = "invoice", step: int | None =
         context={
             "page": page,
             "pages": PAGES,
+            "samples": FRAME_SAMPLES if page == "privacy" else (),
             "runs": RUNS,
             "key": run,
             "run": selected,

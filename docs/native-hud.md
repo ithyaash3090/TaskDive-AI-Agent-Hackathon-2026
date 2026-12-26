@@ -3,7 +3,7 @@
 From the repository root, run the following with Python 3.11 or newer.
 
 ```powershell
-python -m pip install "PyQt5>=5.15.10" "pydantic>=2.8"
+python -m pip install "PyQt5>=5.15.10" "pydantic>=2.8" numpy mss opencv-python
 python -m taskdive.hud
 ```
 
@@ -69,3 +69,37 @@ the way when the opposite edge is clear. The outline expires after five seconds
 without a fresh target and clears on invalid data, step changes, verification,
 recovery, interruption or hiding Spotlight. Re-publish updated geometry after
 moving a target. This view never clicks the control or grants approval.
+
+## Frame comparison
+
+Press **Ctrl+I** or choose **Compare frames**. The standalone HUD renders three
+fictional invoices and passes each through `PIIEnclave.process_frame` with known
+word boxes. This exercises detection, tokenization and OpenCV masking without
+starting OCR or taking screenshots. Each example has its own temporary vault.
+Use **Pause** to inspect the reference, recipient and unchanged amount.
+
+The embedded HUD (`demo=False`) accepts the enclave’s synchronized frame output.
+Run capture and OCR outside the GUI thread. Deliver the masked result to the
+widget on the GUI thread, for example with a queued Qt signal.
+
+```python
+# Connect once during setup, before starting the worker
+# frame_ready = pyqtSignal(str, object, object, object) on the worker class
+worker.frame_ready.connect(window.preview.display_enclave_frame, Qt.QueuedConnection)
+
+# In the worker, with an existing CapturedFrame and PIIEnclave instance
+masked_bgr, metadata = enclave.process_frame(captured, run_id=run_id)
+self.frame_ready.emit(run_id, masked_bgr, metadata, enclave.vault)
+```
+
+The widget accepts only the active run while open. Raw pixels stay in the vault
+until **Hold to reveal** is pressed and a new frame arrives. The lookup uses that
+frame’s ID. Releasing, losing focus or reaching six seconds hides the raw view.
+Closing the panel, ending the run or four seconds without an update clears both
+thumbnails. The session owner remains responsible for clearing the vault.
+Keep image buffers off the event bus. The preview relies on the enclave’s output
+and cannot guarantee every sensitive field was detected.
+
+Studio’s [frame comparison](http://127.0.0.1:8765/privacy) uses fictional records
+only. Both example values and tokens are in the page. The visibility control is
+for reviewing the layout and must never be used to protect real data.

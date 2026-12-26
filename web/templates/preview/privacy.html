@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block assets %}
+<link rel="stylesheet" href="/static/frames.css">
+<script defer src="/static/frames.js"></script>
+{% endblock %}
+{% block content %}
+<section class="panel comparison" aria-label="Synchronized invoice frames">
+  <div class="section-head">
+    <div class="stack">
+      <h2>Invoice preview</h2>
+      <span class="badge" id="play-state">Paused</span>
+    </div>
+    <div class="stack">
+      <button class="btn" id="toggle-raw" aria-pressed="true">Show raw</button>
+      <button class="btn primary" id="toggle-stream">Play</button>
+    </div>
+  </div>
+  <div class="pair" id="pair">
+    {% for side in ("raw", "masked") %}
+    <section class="view {{ side }}-view">
+      <div class="stack">
+        {% if side == 'raw' %}
+        {{ icon("windows") }}<h3>Raw frame</h3>
+        {% else %}
+        {{ icon("shield") }}<h3>Token-masked frame</h3>
+        {% endif %}
+      </div>
+      <div class="scene">
+        {% for item in samples %}
+        <div class="document" data-index="{{ loop.index }}" {% if not loop.first %}hidden{% endif %}>
+          <div class="doc-title">{{ icon("sheet") }}Invoice summary</div>
+          <dl>
+            <div>
+              <dt>Reference</dt>
+              <dd>{% if side == "raw" %}{{ item.invoice }}{% else %}<code>[INVOICE_ID_1]</code>{% endif %}</dd>
+            </div>
+            <div>
+              <dt>Recipient</dt>
+              <dd>{% if side == "raw" %}{{ item.email }}{% else %}<code>[EMAIL_1]</code>{% endif %}</dd>
+            </div>
+            <div><dt>Amount</dt><dd>{{ item.amount }}</dd></div>
+          </dl>
+        </div>
+        {% endfor %}
+        {% if side == "raw" %}<span class="curtain" hidden>Raw frame hidden</span>{% endif %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  <div class="controls">
+    <button class="btn" id="earlier" aria-label="Previous frame">{{ icon("back") }}</button>
+    <button class="btn" id="later" aria-label="Next frame">{{ icon("chevron") }}</button>
+    <input type="range" min="1" max="{{ samples|length }}" value="1" id="frame" aria-label="Frame number">
+    <output for="frame" aria-live="off">Frame 1 of {{ samples|length }}</output>
+  </div>
+</section>
+<section class="panel fields">
+  <div>{{ icon("shield") }}<h2>Two fields masked</h2></div>
+  <p>The reference and recipient become typed tokens. The balance stays visible so the planner can still compare totals.</p>
+  <p class="muted caption">Fictional invoices only. Both views advance together every three seconds. No desktop frames are sent to Studio.</p>
+</section>
+{% endblock %}

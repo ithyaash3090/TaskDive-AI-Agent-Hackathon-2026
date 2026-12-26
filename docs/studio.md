@@ -17,6 +17,7 @@ Open [Studio](http://127.0.0.1:8765/workflows). Press Ctrl+C in the terminal to 
 | [Workflows](http://127.0.0.1:8765/workflows) | What needs attention? | Choose a sample command, open Spotlight or filter the run queue by status. | Inspect the selected run's steps and latest checkpoint. Continue into Audit or replay from the start. |
 | [Audit inspector](http://127.0.0.1:8765/audit) | What happened at this step? | Compare total step time, routing counts and egress availability. Select a step in the timeline. | Inspect its risk, target, masked value, timing and any recovery. Open the matching frame. |
 | [Judge replay](http://127.0.0.1:8765/sandbox) | What did the agent see? | Play, pause, step or scrub through synthetic frames. Compare example and tokenized text. | Select a step, read the decision and return to the corresponding Audit entry. |
+| [Frame comparison](http://127.0.0.1:8765/privacy) | Which fields change after masking? | Play or step through matched sample invoices. Hide the raw side at any time. | Compare the reference and recipient tokens against the unchanged total. |
 | [Spotlight](http://127.0.0.1:8765/hud) | What would I approve? | Follow the [HUD walkthrough](spotlight.md) with sample inputs. | Review the actual target outline in the simulated mail window. |
 | [Design system](http://127.0.0.1:8765/design) | How are decisions presented? | Review type, color, depth and spacing. | Compare the three risk tiers in the [design guide](design-system.md). |
 
@@ -39,8 +40,8 @@ replay links preserve the selected step. Samples include the following paths.
 
 `web.preview:app` serves GET-only prototypes independently of the future runtime.
 The server renders [sample records](../web/prototypes/runs.json) into
-[preview templates](../web/templates/preview). Only the replay needs both forms of
-the synthetic text. Hiding a value with CSS provides no privacy protection. Never put
+[preview templates](../web/templates/preview). Replay and frame comparison include
+both forms of synthetic text. Hiding a value with CSS provides no privacy protection. Never put
 real traces, raw screenshots or secrets in these fixtures. Audit only renders masked
 values. Egress remains unmeasured and all times are illustrative.
 
