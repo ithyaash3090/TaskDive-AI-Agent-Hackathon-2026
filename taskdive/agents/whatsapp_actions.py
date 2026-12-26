@@ -61,18 +61,37 @@ _END_CALL_LABELS = (
     "End call",
     "Leave call",
     "Hang up",
+    "Hangup",
+    "Finish call",
+    "End voice call",
+    "End video call",
     "Cancel call",
     "Disconnect",
     "Leave",
     "End",
 )
+_STRONG_END_CALL = (
+    "end call",
+    "leave call",
+    "hang up",
+    "hangup",
+    "finish call",
+    "end voice call",
+    "end video call",
+    "cancel call",
+)
 _DECLINE_CALL_LABELS = ("Decline", "Reject", "Ignore", "Dismiss")
 _BARE_END_CALL = re.compile(
-    r"^(?:cut|end|stop|hang ?up|disconnect|cancel|quit|drop)(?: (?:the|this|my|current|ongoing))? call$|^hang ?up$",
+    r"^(?:cut|end|stop|hang ?up|disconnect|cancel|quit|drop|close)"
+    r"(?: (?:the|this|my|current|ongoing))?"
+    r"(?: (?:voice|video|audio|phone))? call"
+    r"(?: (?:with|to|from|for) [\w .'’\-]{1,80})?$"
+    r"|^hang ?up$",
     re.I,
 )
 _BARE_DECLINE_CALL = re.compile(
-    r"^(?:decline|reject|ignore)(?: (?:the|this|incoming))? call$",
+    r"^(?:decline|reject|ignore)(?: (?:the|this|incoming))?(?: (?:voice|video|audio|phone))? call"
+    r"(?: (?:with|from) [\w .'’\-]{1,80})?$",
     re.I,
 )
 _DELETE = {"delete_everyone": "Delete for everyone", "delete_me": "Delete for me"}
@@ -158,11 +177,22 @@ def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
     ):
         app, text = match[2], (match[1] or match[3] or "") + "call " + match[4]
     elif match := re.fullmatch(
-        rf"(cut|end|stop|hang ?up|disconnect|cancel|decline|reject|ignore) (?:(?:the|my|this|current|ongoing) )?(?:(voice|video|audio) )?({_APP}) call",
+        rf"(close|cut|end|stop|hang ?up|disconnect|cancel|decline|reject|ignore) "
+        rf"(?:(?:the|my|this|current|ongoing) )?(?:(voice|video|audio|phone) )?"
+        rf"({_APP}) call(?: (?:with|to|from|for) [\w .'’\-]{{1,80}})?",
         text,
         re.I,
     ):
         app, text = match[3], f"{match[1]} call"
+    elif match := re.fullmatch(
+        rf"(close|cut|end|stop|hang ?up|disconnect|cancel|decline|reject|ignore)"
+        rf"(?: (?:the|my|this|current|ongoing))?(?: (?:voice|video|audio|phone))? call"
+        rf"(?: (?:with|to|from|for) [\w .'’\-]{{1,80}})? "
+        rf"(?:in|on|via|using) (?:the )?({_APP})(?: (?:with|to|from|for) [\w .'’\-]{{1,80}})?",
+        text,
+        re.I,
+    ):
+        app, text = match[2], f"{match[1]} call"
     else:
         return None
     web = app.casefold().endswith(" web")
@@ -183,13 +213,16 @@ def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
         return WhatsAppAction(_TABS[label], web=web)
 
     if re.fullmatch(
-        r"(?:cut|end|stop|hang ?up|disconnect|cancel|quit|drop)(?: (?:the|this|my|current|ongoing))?(?: (?:voice|video|audio))? call|^hang ?up$",
+        r"(?:close|cut|end|stop|hang ?up|disconnect|cancel|quit|drop)"
+        r"(?: (?:the|this|my|current|ongoing))?(?: (?:voice|video|audio|phone))? call"
+        r"(?: (?:with|to|from|for) [\w .'’\-]{1,80})?|^hang ?up$",
         text,
         re.I,
     ):
         return WhatsAppAction("end_call", web=web)
     if re.fullmatch(
-        r"(?:decline|reject|ignore)(?: (?:the|this|incoming))?(?: (?:voice|video|audio))? call",
+        r"(?:decline|reject|ignore)(?: (?:the|this|incoming))?"
+        r"(?: (?:voice|video|audio|phone))? call(?: (?:with|from) [\w .'’\-]{1,80})?",
         text,
         re.I,
     ):
@@ -443,86 +476,6 @@ class WhatsAppController(WhatsAppSender):
                 self._invoke(start)
         return f"WhatsApp · {label} requested"
 
-    def _find_call_button(self, labels):
-        wanted = {item.casefold() for item in labels}
-        roots = []
-        if hasattr(self, "document") and self.document is not None:
-            roots.append(self.document)
-        get_root = getattr(self.auto, "GetRootControl", None)
-        get_procs = getattr(self.auto, "GetProcesses", None)
-        wa_pids = set()
-        if callable(get_procs):
-            wa_names = {
-                "whatsapp.root.exe",
-                "whatsapp.exe",
-                "whatsappdesktop.exe",
-                "applicationframehost.exe",
-            }
-            wa_pids = {
-                p.pid
-                for p in get_procs(False)
-                if getattr(p, "exeName", "").lower() in wa_names
-            }
-        if callable(get_root):
-            root_ctrl = get_root()
-            if root_ctrl is not None:
-                for win in root_ctrl.GetChildren():
-                    if not getattr(win, "NativeWindowHandle", 0) or win.IsOffscreen:
-                        continue
-                    title = (getattr(win, "Name", "") or "").lower()
-                    if win.ProcessId in wa_pids or "whatsapp" in title:
-                        roots.append((win, win.NativeWindowHandle))
-
-        seen_handles = set()
-        for entry in roots:
-            node_root, win_hwnd = (
-                entry if isinstance(entry, tuple) else (entry, getattr(self.desktop, "hwnd", 0))
-            )
-            if win_hwnd and win_hwnd in seen_handles and isinstance(entry, tuple):
-                continue
-            if win_hwnd:
-                seen_handles.add(win_hwnd)
-            for ctrl in _walk(node_root, 18):
-                if ctrl.ControlTypeName not in {"ButtonControl", "MenuItemControl"}:
-                    continue
-                if not _visible(ctrl):
-                    continue
-                name_low = (ctrl.Name or "").strip().casefold()
-                aid_low = (getattr(ctrl, "AutomationId", "") or "").strip().casefold()
-                if (
-                    name_low in wanted
-                    or any(name_low.startswith(w + " ") for w in wanted)
-                    or any(tok in aid_low for tok in ("endcall", "end_call", "hangup", "leavecall"))
-                ):
-                    return ctrl, win_hwnd
-        return None, 0
-
-    def _end_call(self, *, web=False, decline=False):
-        labels = _DECLINE_CALL_LABELS if decline else _END_CALL_LABELS
-        button, win_hwnd = self._find_call_button(labels)
-        if button is None:
-            self._open(web)
-            button, win_hwnd = self.desktop.wait(
-                lambda: self._find_call_button(labels)
-                if self._find_call_button(labels)[0] is not None
-                else None,
-                "No active WhatsApp call button found to end.",
-                4,
-            )
-        if win_hwnd and getattr(self.desktop, "hwnd", 0) != win_hwnd:
-            set_fg = getattr(self.auto, "SetForegroundWindow", None)
-            if callable(set_fg):
-                set_fg(win_hwnd)
-            self.desktop.hwnd = win_hwnd
-        self.desktop.check()
-        pattern = button.GetPattern(self.auto.PatternId.InvokePattern)
-        if pattern:
-            pattern.Invoke()
-        else:
-            box = button.BoundingRectangle
-            self.auto.Click((box.left + box.right) // 2, (box.top + box.bottom) // 2, waitTime=0.3)
-        return "WhatsApp · Call declined" if decline else "WhatsApp · Call ended"
-
     def _menu(self, label=None):
         self._check()
         menus = [
@@ -640,7 +593,7 @@ class WhatsAppController(WhatsAppSender):
         )
         return f"WhatsApp · {label} requested"
 
-    def _find_call_button(self, labels):
+    def _find_call_button(self, labels, *, decline=False):
         wanted = {item.casefold() for item in labels}
         roots = []
         if hasattr(self, "document") and self.document is not None:
@@ -671,6 +624,7 @@ class WhatsAppController(WhatsAppSender):
                         roots.append((win, win.NativeWindowHandle))
 
         seen_handles = set()
+        weak_match = None
         for entry in roots:
             node_root, win_hwnd = (
                 entry if isinstance(entry, tuple) else (entry, getattr(self.desktop, "hwnd", 0))
@@ -686,22 +640,40 @@ class WhatsAppController(WhatsAppSender):
                     continue
                 name_low = (ctrl.Name or "").strip().casefold()
                 aid_low = (getattr(ctrl, "AutomationId", "") or "").strip().casefold()
-                if (
-                    name_low in wanted
-                    or any(name_low.startswith(w + " ") for w in wanted)
-                    or any(tok in aid_low for tok in ("endcall", "end_call", "hangup", "leavecall"))
+                if any(
+                    bad in name_low
+                    for bad in ("close", "minimize", "maximize", "restore", "fullscreen", "full screen")
                 ):
+                    continue
+                is_aid = (not decline) and any(
+                    tok in aid_low
+                    for tok in ("endcall", "end_call", "hangup", "leavecall", "callend", "call_end")
+                )
+                matches_wanted = name_low in wanted or any(
+                    name_low.startswith(w + " ") for w in wanted
+                )
+                is_strong = is_aid or (
+                    matches_wanted
+                    and (
+                        decline
+                        or name_low in _STRONG_END_CALL
+                        or any(name_low.startswith(w + " ") for w in _STRONG_END_CALL)
+                    )
+                )
+                if is_strong:
                     return ctrl, win_hwnd
-        return None, 0
+                if matches_wanted and weak_match is None:
+                    weak_match = (ctrl, win_hwnd)
+        return weak_match or (None, 0)
 
     def _end_call(self, *, web=False, decline=False):
         labels = _DECLINE_CALL_LABELS if decline else _END_CALL_LABELS
-        button, win_hwnd = self._find_call_button(labels)
+        button, win_hwnd = self._find_call_button(labels, decline=decline)
         if button is None:
             self._open(web)
             button, win_hwnd = self.desktop.wait(
-                lambda: self._find_call_button(labels)
-                if self._find_call_button(labels)[0] is not None
+                lambda: res
+                if (res := self._find_call_button(labels, decline=decline))[0] is not None
                 else None,
                 "No active WhatsApp call button found to end.",
                 4,

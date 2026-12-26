@@ -488,3 +488,60 @@ def test_conversational_typos_and_direct_desktop_pdf_or_close(tmp_path) -> None:
     assert parse_direct_desktop_action(
         "open whatsapp web", resolver=browser_resolver
     ) == Action(action="open", value="whatsapp web")
+
+
+def test_excel_and_word_blank_workbook_compile_and_execute(monkeypatch) -> None:
+    from taskdive.agents.in_app import desktop_steps
+    from taskdive.agents.windows_desktop import WindowsDesktop
+
+    enclave = PIIEnclave()
+    assert desktop_steps("open a new blank workbook in excel", enclave) == [
+        Action(action="open", value="excel"),
+        Action(action="new_tab", value=""),
+    ]
+    assert desktop_steps("create a new blank workbook in excel", enclave) == [
+        Action(action="open", value="excel"),
+        Action(action="new_tab", value=""),
+    ]
+    assert desktop_steps("open a new blank document in word", enclave) == [
+        Action(action="open", value="word"),
+        Action(action="new_tab", value=""),
+    ]
+
+    # When Excel Start screen shows Blank workbook, invoke it; otherwise ctrl+n.
+    dispatched: list[tuple[str, str]] = []
+    invoked: list[str] = []
+
+    class FakeBtn:
+        ControlTypeName = "ListItemControl"
+        IsOffscreen = False
+        IsEnabled = True
+        Name = "Blank workbook"
+
+        def GetInvokePattern(self):
+            return SimpleNamespace(Invoke=lambda: invoked.append("blank_workbook"))
+
+    fake_auto = SimpleNamespace(
+        ControlFromHandle=lambda _hwnd: "root",
+        WalkControl=lambda _root, maxDepth=10: [(FakeBtn(), 1)],
+    )
+    desk = WindowsDesktop(fake_auto, SimpleNamespace(is_set=lambda: False), enclave)
+    desk.app = "excel"
+    desk.hwnd = 101
+    desk.check = lambda: None
+    desk.frame = lambda: "frame"
+    desk.window_target = lambda: SimpleNamespace(bounds=None)
+    desk.wait = lambda fn, _msg="": fn()
+    desk.dispatch = lambda kind, _target, val: dispatched.append((kind, val))
+    monkeypatch.setattr(
+        "taskdive.agents.windows_desktop.changed", lambda _before, _after: True
+    )
+
+    assert desk.perform(Action(action="new_tab", value="")) == "Excel · new tab"
+    assert invoked == ["blank_workbook"]
+    assert dispatched == []
+
+    # Without Start-screen tile (already in a workbook), fall back to ctrl+n.
+    fake_auto.WalkControl = lambda _root, maxDepth=10: []
+    assert desk.perform(Action(action="new_tab", value="")) == "Excel · new tab"
+    assert dispatched == [("hotkey", "ctrl+n")]
