@@ -1,0 +1,250 @@
+/* TaskDive • HITL Approval Pill Risk-Tier Visuals, Keycaps & Edit Validation
+ * Reuses Phase 1 tokens (tokens.css) and badge styles (badges.css).
+ */
+@import url("./tokens.css");
+@import url("./badges.css");
+
+.approval-pill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 680px;
+  padding: var(--space-4) var(--space-6);
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: var(--r-hud);
+  box-shadow: var(--elevation-3);
+  transition:
+    border-color var(--settle) ease,
+    box-shadow var(--settle) ease,
+    background-color var(--quick) ease;
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .approval-pill {
+    background: var(--hud-fill);
+    backdrop-filter: blur(var(--hud-blur));
+  }
+}
+
+/* Risk-Tier Visual Framing */
+.approval-pill[data-risk-tier="SAFE_READ"] {
+  border-color: var(--read);
+  box-shadow: var(--elevation-3), 0 0 0 3px var(--read-bg);
+}
+
+.approval-pill[data-risk-tier="REVERSIBLE_UI"] {
+  border-color: var(--change);
+  box-shadow: var(--elevation-3), 0 0 0 3px var(--change-bg);
+}
+
+.approval-pill[data-risk-tier="EXTERNAL_COMMIT"] {
+  border-color: var(--commit);
+  box-shadow: var(--elevation-3), 0 0 0 3px var(--commit-bg);
+}
+
+.approval-pill__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.approval-pill__title {
+  margin: 0;
+  font-size: var(--heading);
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.approval-pill__consequence {
+  margin: 0;
+  font-size: var(--body);
+  color: var(--muted);
+}
+
+.approval-pill__payload {
+  padding: var(--space-3);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  font: 400 var(--body)/1.5 var(--mono);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Inline Edit Validation Drawer */
+.approval-pill__editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.approval-pill__editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--caption);
+}
+
+.approval-pill__editor-label {
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.approval-pill__counter {
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+.approval-pill__textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: var(--space-3);
+  background: var(--surface);
+  color: var(--ink);
+  border: 2px solid var(--control);
+  border-radius: var(--r-control);
+  font: 400 var(--body)/1.5 var(--mono);
+  resize: vertical;
+  transition: border-color var(--quick) ease, background-color var(--quick) ease;
+}
+
+.approval-pill__textarea:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Validation Indicator States: editing, valid, invalid */
+.approval-pill__editor[data-validation="editing"] .approval-pill__textarea {
+  border-color: var(--accent);
+}
+
+.approval-pill__editor[data-validation="valid"] .approval-pill__textarea {
+  border-color: var(--read);
+}
+
+.approval-pill__editor[data-validation="invalid"] .approval-pill__textarea {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.validation-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--r-control);
+  font-size: var(--caption);
+  font-weight: 600;
+}
+
+.validation-indicator--valid {
+  color: var(--read);
+  background: var(--read-bg);
+}
+
+.validation-indicator--invalid {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.validation-indicator--editing {
+  color: var(--muted);
+  background: var(--inset);
+}
+
+/* Action Bar & Keyboard Shortcut Keycaps (Enter, Esc, E) */
+.approval-pill__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+
+.approval-pill__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--ink);
+  font: 600 var(--body)/1 var(--sans);
+  cursor: pointer;
+  transition:
+    background-color var(--quick) ease,
+    border-color var(--quick) ease,
+    transform var(--quick) ease;
+}
+
+.approval-pill__btn:hover:not(:disabled) {
+  background: var(--inset);
+}
+
+.approval-pill__btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.approval-pill__btn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.approval-pill__btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.approval-pill__btn--abort {
+  margin-right: auto;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-bg);
+}
+
+.approval-pill__btn--approve {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+
+.approval-pill__btn--approve:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.approval-pill__btn--approve .keycap {
+  background: rgb(255 255 255 / 18%);
+  border-color: rgb(255 255 255 / 35%);
+  color: var(--surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .approval-pill,
+  .approval-pill__textarea,
+  .approval-pill__btn {
+    transition-duration: 0ms;
+  }
+
+  .approval-pill__btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .approval-pill,
+  .approval-pill__btn,
+  .approval-pill__textarea,
+  .validation-indicator {
+    border: 1px solid ButtonText;
+  }
+}
