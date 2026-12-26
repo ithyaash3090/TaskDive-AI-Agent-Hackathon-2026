@@ -3,14 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Workflows · TaskDive</title>
   <link rel="icon" href="/static/workspace/mark.svg">
   <link rel="preload" href="/static/workspace/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/static/workspace/theme.js"></script>
   <link rel="stylesheet" href="/static/workspace/app.css">
   <script type="module" src="/static/workspace/app.js"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.8 14A9.1 9.1 0 0 1 10 3.2 9.1 9.1 0 1 0 20.8 14Z"/></symbol>
+    <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2.5"/><path d="M12 17.5v3m-4 0h8"/></symbol>
+    <symbol id="completed" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.8 2.8L16 9.5"/></symbol>
+    <symbol id="failed" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></symbol>
+    <symbol id="stopped" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 12h6"/></symbol>
+    <symbol id="running" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9m4 .95a9 9 0 0 1 4.05 4.05"/></symbol>
     <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
@@ -27,10 +36,24 @@
   <header class="top">
     <div class="bar">
       <div class="brand"><img src="/static/workspace/mark.svg" width="33" height="33" alt="">TaskDive</div>
-      <button id="spotlight" aria-label="Open Spotlight" title="Open Spotlight">
+      <button id="spotlight" title="Open Spotlight">
         <span class="light"></span><span id="connection">Spotlight</span>
         <span class="keys" hidden><kbd>Ctrl</kbd><kbd>Space</kbd></span>
       </button>
+      <div class="themes" role="radiogroup" aria-label="Appearance">
+        <label title="Light theme">
+          <input type="radio" name="theme" value="light" aria-label="Light theme">
+          <svg aria-hidden="true"><use href="#sun"/></svg>
+        </label>
+        <label title="System theme">
+          <input type="radio" name="theme" value="system" aria-label="System theme" checked>
+          <svg aria-hidden="true"><use href="#monitor"/></svg>
+        </label>
+        <label title="Dark theme">
+          <input type="radio" name="theme" value="dark" aria-label="Dark theme">
+          <svg aria-hidden="true"><use href="#moon"/></svg>
+        </label>
+      </div>
     </div>
   </header>
   <main>
@@ -40,19 +63,19 @@
     </div>
     <section class="shortcuts" aria-label="Quick workflows">
       <button class="tile note" data-kind="note">
-        <img src="/static/workspace/note.svg" alt="">
+        <span class="art"><img src="/static/workspace/note.svg" alt=""></span>
         <span class="launch"><svg><use href="#arrow"/></svg></span>
         <strong>Quick note</strong><span>Write in Notepad</span>
       </button>
       <button class="tile calc" data-kind="calc">
-        <img src="/static/workspace/calc.svg" alt="">
+        <span class="art"><img src="/static/workspace/calc.svg" alt=""></span>
         <span class="launch"><svg><use href="#arrow"/></svg></span>
         <strong>Calculate</strong><span>Use Calculator</span>
       </button>
       <button class="tile windows" data-kind="windows">
-        <img src="/static/workspace/windows.svg" alt="">
+        <span class="art"><img src="/static/workspace/windows.svg" alt=""></span>
         <span class="launch"><svg><use href="#arrow"/></svg></span>
-        <strong>Arrange windows</strong><span>Position an app</span>
+        <strong>Arrange windows</strong><span>Move or resize an app</span>
       </button>
     </section>
     <section class="tasks" aria-label="Tasks">
@@ -93,7 +116,7 @@
     </header>
     <form id="editor">
       <label id="prompt" for="command">Task</label>
-      <textarea id="command" rows="3" required autocomplete="off" spellcheck="false"></textarea>
+      <textarea id="command" rows="3" required autocomplete="off" spellcheck="false" aria-describedby="hint"></textarea>
       <div id="arrange" hidden>
         <label>Open app<select id="application">
           <option>Notepad</option><option>Calculator</option><option>File Explorer</option>

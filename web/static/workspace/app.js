@@ -70,6 +70,12 @@ function status(task) {
   if (state === "AWAITING_APPROVAL") return ["Needs approval", "running"];
   return [state.charAt(0) + state.slice(1).toLowerCase().replaceAll("_", " "), "running"];
 }
+function badge(task) {
+  const [label, tone] = status(task);
+  const el = node("span", label, "badge " + tone);
+  el.prepend(icon(task.status === "AWAITING_APPROVAL" ? "clock" : tone));
+  return el;
+}
 function stamp(created) {
   const date = new Date(created), today = new Date(), yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
@@ -91,10 +97,7 @@ function row(task) {
   const title = node("span", "", "title");
   title.append(node("span", task.name), stamp(task.created));
   el.append(app, title);
-  if (!isSaved) {
-    const [label, tone] = status(task);
-    el.append(node("span", label, "badge " + tone));
-  }
+  if (!isSaved) el.append(badge(task));
   el.append(icon("next"));
   return el;
 }
@@ -243,13 +246,15 @@ async function present(value = "") {
     refresh();
   }
 }
+function duration(ms) {
+  return node("span", ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(2) + " s", "caption");
+}
 async function inspect(task) {
   selected = task;
   show("Task details", taskType(task.name));
   const panel = $("#details");
-  const [label, tone] = status(task);
   const meta = node("div", "", "metadata");
-  meta.append(stamp(task.created), node("span", label, "badge " + tone));
+  meta.append(stamp(task.created), badge(task));
   const name = node("p", task.name);
   panel.append(meta, name);
   if (task.live) {
@@ -265,13 +270,18 @@ async function inspect(task) {
     if (detail.steps.length) {
       const steps = node("ol");
       for (const step of detail.steps) {
-        const item = node("li", step.name);
-        if (step.ms) item.append(node("div", step.ms + " ms", "caption"));
+        const item = node("li");
+        item.append(node("span", step.name));
+        if (step.ms) item.append(duration(step.ms));
         steps.append(item);
       }
       info.append(steps);
     }
-    if (detail.elapsed_ms) info.append(node("p", "Duration · " + detail.elapsed_ms + " ms", "caption"));
+    if (detail.elapsed_ms) {
+      const total = node("div", "Duration", "duration");
+      total.append(duration(detail.elapsed_ms));
+      info.append(total);
+    }
   } catch {
     info.append(node("p", "Couldn’t load task details."), button("Retry", () => inspect(task)));
   }
@@ -324,7 +334,9 @@ document.addEventListener("keydown", (event) => {
     present();
   }
 });
-window.addEventListener("storage", () => { readSaved(); render(); });
+window.addEventListener("storage", event => {
+  if (event.key === storageKey || event.key === null) { readSaved(); render(); }
+});
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 readSaved();
 refresh();

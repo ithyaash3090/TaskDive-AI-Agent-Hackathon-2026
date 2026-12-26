@@ -6,8 +6,18 @@ from playwright.sync_api import expect
 
 from taskdive.memory.store import AuditRunRecord, AuditStepRecord, TaskDiveMemoryStore
 from tests.test_studio import serve_studio
+from web import __main__ as launcher
 from web.app import app, create_studio_app
 from web.preview import app as preview
+
+
+def test_spotlight_reuses_existing_origin_after_default_port_is_free(monkeypatch):
+    opened = []
+    monkeypatch.setattr(launcher, "running", lambda port: port == 8769)
+    monkeypatch.setattr(launcher.webbrowser, "open", opened.append)
+    monkeypatch.setattr(launcher.uvicorn.Server, "run", lambda *a, **kw: pytest.fail())
+    assert launcher.main(["--open"]) == 0
+    assert opened == ["http://127.0.0.1:8769/workflows"]
 
 
 def test_one_workflow_site_and_no_showcase_pages():
@@ -67,14 +77,79 @@ def test_reject_cross_site_or_invalid_drafts(page, site):
     assert not drafts
 
 
-@pytest.mark.parametrize("width", [320, 390, 768, 1024, 1440])
-def test_shortcuts_and_local_assets(page, site, width):
+def test_theme_follows_system_or_remembers_override(page, site):
     root, _, drafts, _ = site
+    page.emulate_media(color_scheme="dark")
+    page.goto(root)
+    html = page.locator("html")
+    system = page.get_by_role("radio", name="System theme")
+    dark = page.get_by_role("radio", name="Dark theme")
+    expect(system).to_be_checked()
+    expect(html).to_have_css("color-scheme", "dark")
+    page.emulate_media(color_scheme="light")
+    expect(html).to_have_css("color-scheme", "light")
+
+    system.focus()
+    page.keyboard.press("ArrowRight")
+    expect(dark).to_be_checked()
+    expect(html).to_have_css("color-scheme", "dark")
+    page.reload()
+    expect(dark).to_be_checked()
+    expect(html).to_have_css("color-scheme", "dark")
+    page.locator(".tile.windows").click()
+    expect(page.locator("dialog")).to_have_css("color-scheme", "dark")
+    expect(page.locator("#position")).to_have_css("color-scheme", "dark")
+    page.keyboard.press("Escape")
+
+    page.get_by_role("radio", name="Light theme").check()
+    page.emulate_media(color_scheme="dark")
+    page.reload()
+    expect(html).to_have_css("color-scheme", "light")
+    system.check()
+    expect(html).to_have_css("color-scheme", "dark")
+    page.reload()
+    expect(system).to_be_checked()
+    assert drafts == []
+
+
+def test_theme_sync_keeps_task_and_search_intact(page, site):
+    root, _, _, _ = site
+    page.emulate_media(color_scheme="light")
+    page.goto(root)
+    page.locator("#query").fill("example")
+    page.locator("#new").click()
+    page.locator("#command").fill("Open Calculator")
+    other = page.context.new_page()
+    other.goto(root)
+    other.get_by_role("radio", name="Dark theme").check()
+    expect(page.locator("#command")).to_have_css("color-scheme", "dark")
+    expect(page.locator("#command")).to_have_value("Open Calculator")
+    expect(page.locator("#query")).to_have_value("example")
+
+
+def test_theme_works_when_storage_is_blocked(page, site):
+    root, _, _, _ = site
+    page.add_init_script("""Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException("Blocked", "SecurityError"); }
+    })""")
+    page.emulate_media(color_scheme="light")
+    page.goto(root)
+    page.get_by_role("radio", name="Dark theme").check()
+    expect(page.locator("html")).to_have_css("color-scheme", "dark")
+    expect(page.get_by_text("No tasks yet")).to_be_visible()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("width", [320, 390, 768, 1024, 1440])
+def test_shortcuts_and_local_assets(page, site, width, theme):
+    root, _, drafts, _ = site
+    page.emulate_media(color_scheme=theme)
     page.set_viewport_size({"width": width, "height": 800})
     requests = []
     page.on("request", lambda request: requests.append(request.url))
     page.goto(root)
     expect(page.get_by_text("No tasks yet")).to_be_visible()
+    expect(page.locator("html")).to_have_css("color-scheme", theme)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.evaluate("[...document.images].every(img => img.naturalWidth)")
     page.locator(".tile.note").click()
@@ -109,6 +184,7 @@ def test_saved_work_is_explicit_and_reusable_when_offline(page, site):
     root, _, drafts, state = site
     state["connected"] = False
     page.goto(root)
+    expect(page.get_by_role("button", name="Spotlight offline")).to_be_visible()
     page.locator("#new").click()
     page.locator("#command").fill("Launch Paint")
     page.locator("#editor .primary").click()

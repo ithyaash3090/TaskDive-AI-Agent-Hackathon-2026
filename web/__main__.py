@@ -40,6 +40,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     ports = (args.port,) if args.port is not None else DEFAULT_PORTS
 
+    # Reuse the existing origin even if the preferred port has since become free.
+    # Theme and saved tasks are both scoped to that origin by the browser.
+    for port in ports:
+        if running(port):
+            url = f"http://{HOST}:{port}/workflows"
+            if args.open:
+                webbrowser.open(url)
+            print(f"Workflows is running at {url}")
+            return 0
+
     with socket.socket() as listener:
         for port in ports:
             url = f"http://{HOST}:{port}/workflows"
@@ -47,11 +57,7 @@ def main(argv: list[str] | None = None) -> int:
                 listener.bind((HOST, port))
                 break
             except OSError:
-                if running(port):
-                    if args.open:
-                        webbrowser.open(url)
-                    print(f"Workflows is running at {url}")
-                    return 0
+                continue
         else:
             parser.error("Workflows could not start. Choose a free port with --port.")
 

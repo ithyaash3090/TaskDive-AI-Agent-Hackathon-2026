@@ -6,6 +6,8 @@ After [Windows setup](../SETUP.md), click **Workflows** in the Ctrl+Space bar or
 
 The main address is [127.0.0.1:8765/workflows](http://127.0.0.1:8765/workflows). If an older server occupies that port, the launcher uses [port 8769](http://127.0.0.1:8769/workflows). Use the same address to access saved tasks. The older `web.app:app` and `web.preview:app` launch commands now serve the same page. Use the project environment and keep the server on loopback.
 
+The **sun**, **monitor** and **moon** buttons in the header select Light, System and Dark. System follows your device and is the default. Workflows remembers your selection in the browser for this address.
+
 ## Workflow console
 
 | Choose | Enter |
