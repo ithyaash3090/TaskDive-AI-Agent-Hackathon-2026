@@ -1,0 +1,23 @@
+# TaskDive VLM Prompt & ROI Coordinate-Grid Specification
+
+This specification defines how TaskDive's Tier-2 vision path encodes cropped desktop Regions of Interest (ROIs) and prompts the local `Qwen3-VL-4B-Instruct` server (`127.0.0.1`).
+
+---
+
+## 1. ROI Cropping & Coordinate Grid (`taskdive/graph/roi_grid.py`)
+
+1. **Tight ROI Bounds:** Rather than sending full desktop frames, `compute_roi_crop_box()` builds a padded crop around candidate regions (`padding_px = 96` default) clamped to the screen and capped at `max_roi_crop_px = 1024` (matching `budget.json`).
+2. **Coordinate Grid Overlay:** `encode_roi_with_grid()` overlays an `8x8` semi-transparent coordinate grid labeled `A1` through `H8` (columns `A..H`, rows `1..8`) and encodes the tile as PNG bytes.
+3. **Normalized `[0, 1000]` Return Coordinates:** The VLM reports `bbox_1000 = [x1, y1, x2, y2]` inside `[0, 1000]` relative to the cropped image (plus `grid_cell` fallback). `normalized_box_to_screen()` translates normalized boxes accurately back into desktop screen pixels regardless of crop scale or display DPI.
+
+---
+
+## 2. Prompt Templates (`taskdive/graph/prompts.py`)
+
+All prompts request strict JSON objects paired with `response_format={"type": "json_object"}`:
+
+| Prompt Builder | Purpose | Key Invariants |
+| :--- | :--- | :--- |
+| `build_grounding_prompt` | Tier-2 ROI control localization | Outputs `found`, `label`, `control_type`, `bbox_1000`, `grid_cell`, `confidence`, `reason` |
+| `build_planning_prompt` | Natural language to action graph | Preserves PII placeholders (`[EMAIL_1]`, `[CARD_LAST4]`) verbatim; assigns `SAFE_READ` / `REVERSIBLE_UI` / `EXTERNAL_COMMIT` |
+| `build_recovery_prompt` | Blocker classification & healing | Classifies strictly into `MODAL_POPUP`, `SPINNER_WAIT`, `FOCUS_LOSS`, `LAYOUT_SHIFT`, or `UNKNOWN` |

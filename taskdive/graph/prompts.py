@@ -1,0 +1,134 @@
+"""Structured prompt templates for local Qwen3-VL-4B-Instruct agents."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from pydantic import BaseModel
+
+from taskdive.graph.roi_grid import ROICropSpec
+from taskdive.schemas import BlockerClass, RiskTier, UIElementNode
+
+
+class PromptBundle(BaseModel):
+    """Pair of system and user prompts paired with required JSON output keys."""
+
+    system_prompt: str
+    user_prompt: str
+    expected_keys: tuple[str, ...]
+
+
+def build_grounding_prompt(
+    target_description: str,
+    spec: ROICropSpec,
+    window_title: str = "",
+    hints: Sequence[str] = (),
+) -> PromptBundle:
+    """Build Tier-2 cropped ROI grounding prompt using 0..1000 and grid coordinates."""
+    system_prompt = (
+        "You are TaskDive's Tier-2 Vision Grounding Agent running locally. "
+        "Locate the requested UI control inside the cropped screenshot. "
+        f"The image overlays an {spec.grid_cols}x{spec.grid_rows} coordinate grid "
+        "(columns A.., rows 1..). Output coordinates normalized to [0, 1000] "
+        "for both axes: bbox_1000 = [x1, y1, x2, y2]. "
+        "Respond strictly with valid JSON matching keys: "
+        "found (bool), label (str), control_type (str), bbox_1000 ([x1,y1,x2,y2]), "
+        "grid_cell (str), confidence (float 0..1), reason (str). "
+        "If not visible, set found=false and confidence=0.0."
+    )
+    hint_line = "; ".join(hints) if hints else "none"
+    win_label = window_title or "unknown window"
+    user_prompt = (
+        f"Active window: {win_label}\n"
+        f"Crop dimensions: {spec.encoded_width}x{spec.encoded_height} px\n"
+        f"Target to locate: {target_description}\n"
+        f"Context hints: {hint_line}\n"
+        "Return strict JSON only."
+    )
+    return PromptBundle(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        expected_keys=(
+            "found",
+            "label",
+            "control_type",
+            "bbox_1000",
+            "grid_cell",
+            "confidence",
+            "reason",
+        ),
+    )
+
+
+def build_planning_prompt(
+    user_command: str,
+    tokenized_elements: Sequence[UIElementNode],
+    window_title: str = "",
+) -> PromptBundle:
+    """Build Planner prompt over tokenized UI controls preserving PII placeholders."""
+    tiers = ", ".join(tier.value for tier in RiskTier)
+    system_prompt = (
+        "You are TaskDive's Local Planner Agent. Compile the user command into a "
+        "minimal ordered JSON list under key 'steps'. Preserve masked PII tokens "
+        "(such as [EMAIL_1], [INVOICE_ID_1], [CARD_LAST4]) verbatim without guessing "
+        "raw values. Classify every step's risk_tier strictly as one of: "
+        f"{tiers}. Tag irreversible actions (Send, Pay, Delete, Submit, Approve) "
+        f"as {RiskTier.EXTERNAL_COMMIT.value}. Each step object must contain keys: "
+        "intent, action_type, target_element_id, sanitized_payload, risk_tier, "
+        "rationale. Respond strictly with valid JSON."
+    )
+    controls = [
+        {
+            "id": el.element_id,
+            "name": el.name,
+            "type": el.control_type,
+            "source": el.source.value,
+        }
+        for el in tokenized_elements
+    ]
+    win_label = window_title or "active desktop"
+    user_prompt = (
+        f"Window: {win_label}\n"
+        f"Command: {user_command}\n"
+        f"Visible tokenized controls: {controls}\n"
+        "Return strict JSON with key 'steps'."
+    )
+    return PromptBundle(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        expected_keys=("steps",),
+    )
+
+
+def build_recovery_prompt(
+    failed_intent: str,
+    blocker_hint: str = "",
+    active_window: str = "",
+) -> PromptBundle:
+    """Build Recovery Agent prompt for blocker classification and single-step healing."""
+    blockers = ", ".join(b.value for b in BlockerClass)
+    tiers = ", ".join(t.value for t in RiskTier)
+    system_prompt = (
+        "You are TaskDive's Episodic Recovery Agent. Inspect the UI state and "
+        "classify the blocker strictly into one of: "
+        f"{blockers}. Propose a single deterministic recovery step with risk_tier "
+        f"in [{tiers}]. Respond strictly with valid JSON containing keys: "
+        "blocker_class, recovery_action, target_description, risk_tier, rationale."
+    )
+    user_prompt = (
+        f"Active window: {active_window or 'unknown'}\n"
+        f"Interrupted intent: {failed_intent}\n"
+        f"Observed blocker hint: {blocker_hint or 'none'}\n"
+        "Return strict JSON only."
+    )
+    return PromptBundle(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        expected_keys=(
+            "blocker_class",
+            "recovery_action",
+            "target_description",
+            "risk_tier",
+            "rationale",
+        ),
+    )
