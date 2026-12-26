@@ -154,6 +154,32 @@ def test_replay_stops_and_restarts_without_approving(page, studio):
     expect(page.locator("#seek")).to_have_value("1")
 
 
+def test_sandbox_scrub_keeps_grounding_and_audit_in_sync(page, studio):
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.goto(studio + "/sandbox?run=invoice&step=1")
+    surface = page.locator(".sample-window:visible")
+    expect(surface.locator(".grounding-label")).to_have_text("UIA element")
+    expect(surface.locator(".outline span")).to_have_text("AR target")
+    page.locator("#seek").press("ArrowRight")
+    expect(surface.locator(".grounding-label")).to_have_text("VLM crop")
+    expect(page.locator("#grounding-route")).to_have_text("Tier 2 · VLM crop")
+    expect(page.locator("#grounding-target")).to_have_text("PDF viewer / Balance due")
+    expect(page.locator("#seek")).to_have_attribute(
+        "aria-valuetext", "Step 2 of 4 · Read invoice total"
+    )
+    assert (
+        surface.locator(".grounding-region").evaluate(
+            "(el) => getComputedStyle(el).borderTopStyle"
+        )
+        == "dashed"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.reload()
+    expect(page.locator("#seek")).to_have_value("2")
+    page.get_by_role("link", name="Inspect step").click()
+    expect(page.locator("#step-title")).to_have_text("Read invoice total")
+
+
 def test_recorded_recovery_repeat_and_seek(page, studio):
     page.clock.install(time="2026-01-01T10:00:00Z")
     page.clock.pause_at("2026-01-01T10:01:00Z")
