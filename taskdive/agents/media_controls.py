@@ -44,6 +44,18 @@ _TRANSPORT = {
 _VERB = r"(?:play|watch|start playing|resume|pause|skip|next|previous|mute|unmute|shuffle|turn (?:on|off) shuffle)"
 _SPOTIFY = "open.spotify.com"
 _YOUTUBE = "www.youtube.com"
+_FOREGROUND_APPS = frozenset(
+    {
+        "this app",
+        "this window",
+        "the current app",
+        "the current window",
+        "current app",
+        "current window",
+        "this tab",
+        "app",
+    }
+)
 
 
 @dataclass(frozen=True, repr=False)
@@ -52,9 +64,10 @@ class MediaRequest:
     action: str
     title: str = ""
     artist: str = ""
+    hwnd: int | None = None
 
 
-def parse_media(command):
+def parse_media(command, *, foreground=None):
     text = POLITE.sub("", command.strip())
     # Preserve a final playback instruction instead of treating it as query text.
     text = re.sub(
@@ -81,13 +94,22 @@ def parse_media(command):
     app = app.strip(" .!?")
     if re.fullmatch(r"whats\s?app?(?: web)?", app, re.I):
         return None
-    if (
+    hwnd = None
+    if app.casefold() in _FOREGROUND_APPS:
+        if not foreground:
+            raise RejectedCommand("Focus the application before opening TaskDive.")
+        hwnd = foreground
+    elif (
         not command.isprintable()
         or len(command) > 800
         or not is_safe_app_launch_target(app)
         or NON_REQUEST.search(app)
         or re.search(r"\b(?:and|then)\b", app, re.I)
         or re.match(r"^(?:can|could|should) i\b", command.strip(), re.I)
+    ):
+        raise RejectedCommand("Specify one installed media app.")
+    if not command.isprintable() or len(command) > 800 or re.match(
+        r"^(?:can|could|should) i\b", command.strip(), re.I
     ):
         raise RejectedCommand("Specify one installed media app.")
     task = re.sub(r" +please[.!?]?$", "", task, flags=re.I)
@@ -109,7 +131,7 @@ def parse_media(command):
         "turn off shuffle": "unshuffle",
     }.get(simple, simple)
     if simple in _TRANSPORT:
-        return MediaRequest(app, simple)
+        return MediaRequest(app, simple, hwnd=hwnd)
     play = re.fullmatch(
         r'(?:play|watch|start playing) (?:(?:(?:the|a) )?(?:song|track|video) (?:called |named )?)?(?:"([^"]+)"|“([^”]+)”|(.+?))(?: by (.+))?',
         task,
@@ -123,7 +145,7 @@ def parse_media(command):
     artist = (play[4] or "").strip(' "')
     if not title or len(title) > 240 or len(artist) > 150 or '"' in title:
         raise RejectedCommand("Specify one song title and artist.")
-    return MediaRequest(app, "track", title, artist)
+    return MediaRequest(app, "track", title, artist, hwnd=hwnd)
 
 
 def _usable(c):
@@ -361,16 +383,46 @@ class MediaPlayer:
         self.auto.SendKeys("{Enter}", waitTime=0.05)
 
     def _open(self, req):
+        query = " ".join(part for part in (req.title, req.artist) if part)
+        self.origin = None
+        if req.hwnd is not None or req.app.casefold() in _FOREGROUND_APPS:
+            self.desktop.check()
+            window = (
+                self.auto.ControlFromHandle(req.hwnd)
+                if req.hwnd is not None
+                else self.auto.GetForegroundControl()
+            )
+            if not window or not getattr(window, "NativeWindowHandle", 0):
+                raise DesktopError("Focus the player window before retrying.")
+            self.desktop.hwnd = window.NativeWindowHandle
+            if doc := _document(window, _YOUTUBE):
+                self.origin = _YOUTUBE
+                self.root = doc
+            elif doc := _document(window, _SPOTIFY):
+                self.origin = _SPOTIFY
+                self.root = doc
+            else:
+                self.root = window
+            self.check()
+            self.memory = _memory(self.desktop, self.origin)
+            if query:
+                if (
+                    self.origin == _YOUTUBE
+                    and _video_link(self.root, req, self.desktop.check)[0] is not None
+                ):
+                    return
+                self._search(query)
+            return
         name = req.app.casefold()
+        if name == "yt":
+            name = "youtube"
         if name == "youtube" and req.action == "track":
             # A YouTube app shortcut may resolve to an unscoped browser window.
             name = "youtube.com"
-        query = " ".join(part for part in (req.title, req.artist) if part)
         try:
             plan = DesktopAppResolver().resolve_launch_plan(name)
         except AppLaunchError as exc:
             raise DesktopError("Install the player or sign in to its web app.") from exc
-        self.origin = None
         if plan.kind == "browser_url":
             self.origin = _origin(plan.url)
             if self.origin == _YOUTUBE and query:

@@ -183,21 +183,28 @@ def desktop_steps(command, enclave, *, foreground=None):
     if not req:
         text = re.sub(r"^click on ", "click ", text, flags=re.I)
         direct = (
-            parse_media(command)
+            parse_media(command, foreground=foreground)
             or parse_control(text, foreground=foreground)
             or parse_direct_desktop_action(command)
         )
-        if not direct and foreground and re.match(
-            r"^(?:click|tap|toggle|enable|disable|expand|collapse) ", text, re.I
-        ) and not re.search(r"\b(?:in|inside|on) \w", text, re.I):
-            direct = parse_control(f"In this app, {text}", foreground=foreground)
+        if not direct and foreground:
+            if re.match(
+                r"^(?:click|tap|toggle|enable|disable|expand|collapse) ", text, re.I
+            ) and not re.search(r"\b(?:in|inside|on) \w", text, re.I):
+                direct = parse_control(f"In this app, {text}", foreground=foreground)
+            elif re.match(
+                r"^(?:play|watch|start playing|resume|pause|skip|next|previous|mute|unmute)\b",
+                text,
+                re.I,
+            ) and not re.search(r"\b(?:in|inside|on|using|with|via) \w", text, re.I):
+                direct = parse_media(f"In this app, {text}", foreground=foreground)
         return [direct] if direct else compile_command(command, None, enclave).steps
 
     normalized = f"Open {req.app} and {req.task}"
     match = re.fullmatch(r"(?:open|switch to) (.+)", req.task, re.I)
     if match and any(match[1].lower() in names for names in APPS.values()):
         return compile_command(normalized, None, enclave).steps
-    direct = parse_media(normalized)
+    direct = parse_media(normalized, foreground=foreground)
     if direct:
         return [direct]
     # Keep quoted Notepad content opaque, even when it contains command words.

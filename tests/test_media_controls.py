@@ -242,3 +242,42 @@ def test_video_requires_advancing_time_and_dispatches_once(
             p._play_video(request)
     activate.assert_called_once()
     assert activate.call_args.args[1] is link
+
+
+def test_in_app_media_uses_foreground_without_app_resolver(monkeypatch):
+    enclave = PIIEnclave()
+    assert desktop_steps("in this app play aeroplane", enclave, foreground=42) == [
+        MediaRequest("this app", "track", "aeroplane", "", hwnd=42)
+    ]
+    assert desktop_steps("play aeroplane in app", enclave, foreground=42) == [
+        MediaRequest("app", "track", "aeroplane", "", hwnd=42)
+    ]
+    assert desktop_steps("play aeroplane", enclave, foreground=42) == [
+        MediaRequest("this app", "track", "aeroplane", "", hwnd=42)
+    ]
+
+    link = video_link("Paal Dabba - Aeroplane", "https://www.youtube.com/watch?v=abcdefghijk")
+    doc = node("Document", "", link)
+    doc.GetValuePattern = lambda: SimpleNamespace(Value="https://www.youtube.com/")
+    win = node("Window", "YouTube - Chrome", doc)
+    win.NativeWindowHandle = 42
+    desktop = SimpleNamespace(
+        auto=SimpleNamespace(ControlFromHandle=lambda hwnd: win if hwnd == 42 else None),
+        hwnd=0,
+        check=lambda: None,
+    )
+    monkeypatch.setattr(
+        media_controls,
+        "_document",
+        lambda w, origin: doc if w is win and origin == "www.youtube.com" else None,
+    )
+    monkeypatch.setattr(
+        media_controls.DesktopAppResolver,
+        "resolve_launch_plan",
+        Mock(side_effect=AssertionError("Should not look up launcher for foreground app")),
+    )
+    player = MediaPlayer(desktop)
+    player._open(MediaRequest("this app", "track", "aeroplane", "", hwnd=42))
+    assert player.root is doc
+    assert player.origin == "www.youtube.com"
+    assert desktop.hwnd == 42

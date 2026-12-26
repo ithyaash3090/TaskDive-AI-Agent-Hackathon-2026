@@ -53,6 +53,7 @@ PROGRAMS = {
     "code": ("code.exe",),
     "word": ("winword.exe",),
     "excel": ("excel.exe",),
+    "powerpoint": ("powerpnt.exe",),
 }
 SHORTCUTS = {
     "select_all": "ctrl+a",
@@ -746,6 +747,7 @@ class WindowsDesktop:
                 "paint",
                 "word",
                 "excel",
+                "powerpoint",
             }:
                 raise DesktopError(
                     "Choose a supported app menu, such as File, Edit or View."
@@ -790,12 +792,9 @@ class WindowsDesktop:
                         "Couldn’t verify the copy.",
                     )
                     return "Selection copied"
-            elif action == "new_tab" and self.app in {"excel", "word"}:
+            elif action == "new_tab" and self.app in {"excel", "word", "powerpoint"}:
                 if self._office_new_blank():
-                    self.wait(
-                        lambda: changed(before, self.frame()),
-                        "No visible change detected.",
-                    )
+                    self.wait_for_change(before, "No visible change detected.")
                     return f"{self.app.title()} · {action.replace('_', ' ')}"
             elif self.app not in BROWSERS | {"notepad", "explorer"}:
                 raise DesktopError(
@@ -803,7 +802,8 @@ class WindowsDesktop:
                 )
             key = (
                 "ctrl+n"
-                if self.app in {"notepad", "excel", "word"} and action == "new_tab"
+                if self.app in {"notepad", "excel", "word", "powerpoint"}
+                and action == "new_tab"
                 else SHORTCUTS[action]
             )
             self.dispatch("hotkey", target, key)
@@ -813,8 +813,12 @@ class WindowsDesktop:
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
     def _office_new_blank(self) -> bool:
-        """Click the Start-screen Blank workbook/document tile when visible."""
-        wanted = "blank workbook" if self.app == "excel" else "blank document"
+        """Click the Start-screen Blank workbook/document/presentation tile when visible."""
+        wanted = {
+            "excel": "blank workbook",
+            "word": "blank document",
+            "powerpoint": "blank presentation",
+        }[self.app]
         root = self.auto.ControlFromHandle(self.hwnd) if self.hwnd else None
         if root is None:
             return False
