@@ -478,13 +478,57 @@ class ClosedLoopRuntime:
                     post_bgr = _to_bgr(post_frame)
                     post_uia = uia_provider() if uia_provider is not None else uia_snap
 
+                    action_lower = active_step.action_type.strip().lower()
+                    focus_transition = action_lower in {
+                        "launch",
+                        "open",
+                        "open_app",
+                        "hotkey",
+                        "key",
+                    }
+                    b_focus = (
+                        f"{pre_uia.window.hwnd}:{pre_uia.window.title}"
+                        if focus_transition and pre_uia is not None
+                        else None
+                    )
+                    a_focus = (
+                        f"{post_uia.window.hwnd}:{post_uia.window.title}"
+                        if focus_transition and post_uia is not None
+                        else None
+                    )
+                    b_node = _find_matching_node(pre_uia, active_step.target)
+                    a_node = _find_matching_node(post_uia, active_step.target)
+                    roi_box = None
+                    if (
+                        active_step.target is not None
+                        and active_step.target.element_id == "focused_window"
+                        and post_uia is not None
+                    ):
+                        edit_after = next(
+                            (
+                                n
+                                for n in post_uia.nodes
+                                if any(
+                                    k in n.control_type
+                                    for k in ("Document", "Edit")
+                                )
+                            ),
+                            None,
+                        )
+                        if edit_after is not None:
+                            roi_box = edit_after.bounds
+                            a_node = edit_after
+                            b_node = _find_matching_node(pre_uia, edit_after)
+
                     verif = self.verifier.verify_step(
                         active_step,
                         pre_bgr,
                         post_bgr,
-                        before_node=_find_matching_node(pre_uia, active_step.target)
-                        or active_step.target,
-                        after_node=_find_matching_node(post_uia, active_step.target),
+                        before_node=b_node or active_step.target,
+                        after_node=a_node,
+                        before_focus_id=b_focus,
+                        after_focus_id=a_focus,
+                        roi_override=roi_box,
                         run_id=None,
                     )
                     last_ssim = verif.roi_ssim
@@ -567,7 +611,8 @@ class ClosedLoopRuntime:
                         detail=last_detail,
                     )
 
-                masked_bgr, _ = self.enclave.process_frame(frame_provider())
+                if idx + 1 < len(plan.steps):
+                    masked_bgr, _ = self.enclave.process_frame(frame_provider())
 
         return self._finish(
             run_id=eff_run_id,

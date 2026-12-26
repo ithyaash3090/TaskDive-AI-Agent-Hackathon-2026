@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +63,7 @@ def create_studio_app(
     memory_store: TaskDiveMemoryStore | None = None,
     bus: InMemoryEventBus | None = None,
     traces_dir: Path | str | None = PROTOTYPES_DIR / "traces",
+    extra_traces_dirs: Sequence[Path | str] = (),
 ) -> FastAPI:
     """Create the FastAPI Studio application wired to TaskDiveMemoryStore."""
     store = memory_store or TaskDiveMemoryStore(":memory:")
@@ -73,10 +75,15 @@ def create_studio_app(
     exporter = TraceExporter()
     trace_cache: dict[str, SandboxTraceBundle] = {}
     traces_root = Path(traces_dir) if traces_dir is not None else None
-    if traces_root is not None and traces_root.is_dir():
-        for p in sorted(traces_root.glob("*.json")):
-            bundle = exporter.load_bundle(p)
-            trace_cache[bundle.bundle_id] = bundle
+    all_trace_dirs: list[Path] = []
+    if traces_root is not None:
+        all_trace_dirs.append(traces_root)
+    all_trace_dirs.extend(Path(p) for p in extra_traces_dirs)
+    for tdir in all_trace_dirs:
+        if tdir.is_dir():
+            for p in sorted(tdir.glob("*.json")):
+                bundle = exporter.load_bundle(p)
+                trace_cache[bundle.bundle_id] = bundle
 
     app = FastAPI(title="TaskDive Studio", openapi_url=None)
     app.state.memory_store = store

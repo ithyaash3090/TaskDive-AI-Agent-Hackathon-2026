@@ -7,9 +7,7 @@ python -m pip install "PyQt5>=5.15.10" "pydantic>=2.8" numpy mss opencv-python
 python -m taskdive.hud
 ```
 
-The standalone window is a simulation. **Send reminder** starts the approval
-example. Commands beginning with the word Send follow that path. Other nonblank
-inputs start an inspection. Neither path captures the desktop or performs an OS action.
+When local `llama-server` (`127.0.0.1:8080`) or `Qwen3-VL-4B-Instruct` weights exist under `.taskdive/`, `python -m taskdive.hud` launches in **Live Desktop Mode** (`--live` forces live mode and auto-starts `llama-server` if stopped). Pass `--demo` to run the offline UI simulation where **Send reminder** opens the sample `$1,240.00` approval flow without performing OS actions.
 
 - On Windows, **Ctrl+Space** brings Spotlight to the active screen or hides it
   if focused. Hiding preserves the current run. Use `--no-hotkey` to leave the

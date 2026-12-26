@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes
+import shutil
+import subprocess
+import sys
 import time
 from typing import Any, Protocol
 
@@ -16,6 +20,22 @@ from taskdive.schemas import (
     ExecutionEvent,
     PlannedStep,
 )
+
+
+SAFE_WINDOWS_EXES: dict[str, str] = {
+    "notepad": "notepad.exe",
+    "notepad.exe": "notepad.exe",
+    "calc": "calc.exe",
+    "calc.exe": "calc.exe",
+    "calculator": "calc.exe",
+    "mspaint": "mspaint.exe",
+    "mspaint.exe": "mspaint.exe",
+    "paint": "mspaint.exe",
+    "explorer": "explorer.exe",
+    "explorer.exe": "explorer.exe",
+    "wordpad": "write.exe",
+    "write.exe": "write.exe",
+}
 
 
 class OSBackend(Protocol):
@@ -69,6 +89,28 @@ class PyAutoGUIBackend:
     def scroll(self, clicks: int, x: int | None = None, y: int | None = None) -> None:
         self._get_pag().scroll(clicks, x=x, y=y)
 
+    def launch_app(self, app_name: str) -> None:
+        """Launch a benign standalone desktop application without invoking a shell."""
+        cleaned = app_name.strip().lower()
+        if not cleaned or any(ch in cleaned for ch in (" ", "&", "|", ";", ">", "<")):
+            raise ValueError(f"Unsupported desktop launch target '{app_name}'.")
+        exe_name = SAFE_WINDOWS_EXES.get(cleaned, cleaned)
+        resolved = shutil.which(exe_name) or exe_name
+        before_fg = 0
+        if sys.platform == "win32":
+            before_fg = int(ctypes.windll.user32.GetForegroundWindow())
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+            subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+        )
+        subprocess.Popen([resolved], shell=False, creationflags=flags)
+        if sys.platform == "win32":
+            deadline = time.monotonic() + 2.2
+            while time.monotonic() < deadline:
+                if int(ctypes.windll.user32.GetForegroundWindow()) not in (0, before_fg):
+                    time.sleep(0.25)
+                    return
+                time.sleep(0.1)
+
 
 class ExecutionOutcome(BaseModel):
     """Sanitized result of executing a single PlannedStep (never stores raw PII)."""
@@ -93,6 +135,7 @@ class OSKinematicsExecutor:
         bus: InMemoryEventBus | None = None,
         move_duration_s: float = 0.12,
         keystroke_interval_s: float = 0.01,
+        post_action_delay_s: float = 0.0,
     ) -> None:
         self.vault = vault or EphemeralTokenVault()
         self.policy_gate = policy_gate or PolicyGate(bus=bus)
@@ -100,6 +143,7 @@ class OSKinematicsExecutor:
         self._bus = bus
         self.move_duration_s = move_duration_s
         self.keystroke_interval_s = keystroke_interval_s
+        self.post_action_delay_s = max(0.0, post_action_delay_s)
 
     def execute_step(
         self,
@@ -150,23 +194,43 @@ class OSKinematicsExecutor:
         elif action in {"hover", "move"}:
             self.backend.move_to(tx, ty, duration=self.move_duration_s)
         elif action in {"type", "input", "fill", "enter_text"}:
-            self.backend.move_to(tx, ty, duration=self.move_duration_s)
-            self.backend.click(tx, ty, button="left", clicks=1)
+            if step.target.element_id != "focused_window":
+                self.backend.move_to(tx, ty, duration=self.move_duration_s)
+                self.backend.click(tx, ty, button="left", clicks=1)
             payload = gate.effective_payload or ""
             # Keystroke-time only re-hydration; raw_text stays local to this scope.
             raw_text = self.vault.detokenize(payload)
             rehydrated_chars = len(raw_text)
             if raw_text:
                 self.backend.write_text(raw_text, interval=self.keystroke_interval_s)
+            if self.post_action_delay_s > 0.0:
+                time.sleep(self.post_action_delay_s * 0.5)
+        elif action in {"launch", "open", "open_app"}:
+            app_name = self.vault.detokenize(gate.effective_payload or "").strip()
+            launch_fn = getattr(self.backend, "launch_app", None)
+            if callable(launch_fn):
+                launch_fn(app_name)
+            else:
+                self.backend.hotkey("win", "r")
+                if self.post_action_delay_s > 0.0:
+                    time.sleep(0.15)
+                self.backend.write_text(app_name, interval=self.keystroke_interval_s)
+                self.backend.press_key("enter")
+            if self.post_action_delay_s > 0.0:
+                time.sleep(max(self.post_action_delay_s, 0.7))
         elif action == "key":
             if gate.effective_payload:
                 self.backend.press_key(gate.effective_payload)
+            if self.post_action_delay_s > 0.0:
+                time.sleep(self.post_action_delay_s)
         elif action == "hotkey":
             if gate.effective_payload:
                 keys = [
                     k.strip() for k in gate.effective_payload.split("+") if k.strip()
                 ]
                 self.backend.hotkey(*keys)
+            if self.post_action_delay_s > 0.0:
+                time.sleep(self.post_action_delay_s)
         elif action == "scroll":
             amount = int(gate.effective_payload or -3)
             self.backend.scroll(amount, x=tx, y=ty)
