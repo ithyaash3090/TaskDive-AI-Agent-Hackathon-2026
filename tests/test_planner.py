@@ -174,3 +174,53 @@ def test_llama_vlm_grounder_compat_with_complete_json() -> None:
         grounder = LlamaVLMGrounder(client)
         out = grounder("Button", b"\x89PNG", spec, "App", ())
     assert out["found"] is True
+
+
+def test_planner_retries_once_without_noisy_controls_on_empty_steps() -> None:
+    calls = {"count": 0}
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        steps = (
+            []
+            if calls["count"] == 1
+            else [
+                {
+                    "intent": "Open Spotify",
+                    "action_type": "launch",
+                    "target_element_id": "active_screen",
+                    "sanitized_payload": "spotify",
+                    "risk_tier": "REVERSIBLE_UI",
+                },
+                {
+                    "intent": "Click Play button",
+                    "action_type": "click",
+                    "target_element_id": "focused_window",
+                    "sanitized_payload": None,
+                    "risk_tier": "REVERSIBLE_UI",
+                },
+            ]
+        )
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": json.dumps({"steps": steps})}}]}
+        )
+
+    noisy_controls = [
+        UIElementNode(
+            element_id=f"pane_{i}",
+            name=f"Container {i}",
+            control_type="PaneControl",
+            bounds=BoundingBox(x=0, y=0, width=100, height=40),
+            source=GroundSource.UIA_FAST_PATH,
+        )
+        for i in range(40)
+    ]
+    client = LlamaServerClient(VLMConfig(), transport=httpx.MockTransport(handler))
+    with client, PlannerAgent(client=client) as planner:
+        plan = planner.compile_plan("open spotify and play music", noisy_controls)
+
+    assert calls["count"] == 2
+    assert len(plan.steps) == 2
+    assert plan.steps[0].action_type == "launch"
+    # Pointer click must stay ungrounded (not blind screen center) until runtime grounds the opened window.
+    assert plan.steps[1].target is None

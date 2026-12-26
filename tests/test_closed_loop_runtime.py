@@ -298,3 +298,78 @@ def test_closed_loop_recovers_after_modal_and_bounds_retries() -> None:
     assert exhausted.recovery_attempts == 2
     assert exhausted.cached_recoveries == 0
     assert "retry bound" in exhausted.detail.lower()
+
+
+def test_runtime_refreshes_uia_snapshot_after_step_to_ground_newly_opened_app() -> None:
+    steps = [
+        {
+            "intent": "Launch Chrome",
+            "action_type": "launch",
+            "target_element_id": "active_screen",
+            "sanitized_payload": "chrome",
+            "risk_tier": "REVERSIBLE_UI",
+        },
+        {
+            "intent": "Play video",
+            "action_type": "click",
+            "target_element_id": "Play button",
+            "sanitized_payload": None,
+            "risk_tier": "REVERSIBLE_UI",
+        },
+    ]
+    launched = {"done": False}
+    frame = np.full((480, 640, 3), 245, dtype=np.uint8)
+
+    class _LaunchAndClickBackend(_StubBackend):
+        def launch_app(self, app_name: str) -> None:
+            self.calls.append(("launch_app", app_name))
+            launched["done"] = True
+            cv2.rectangle(frame, (100, 100), (220, 150), (30, 120, 220), -1)
+
+    def on_action(op: str) -> None:
+        if op == "click":
+            cv2.rectangle(frame, (124, 114), (196, 136), (255, 255, 255), 3)
+            cv2.putText(
+                frame, "PLAYING", (130, 131), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (15, 15, 15), 2
+            )
+
+    def make_uia() -> UIATreeSnapshot:
+        if not launched["done"]:
+            return UIATreeSnapshot(
+                window=WindowGeometry(
+                    hwnd=1, title="Desktop", class_name="Progman",
+                    bounds=BoundingBox(x=0, y=0, width=640, height=480),
+                ),
+                nodes=[],
+                build_time_ms=1.0,
+            )
+        return UIATreeSnapshot(
+            window=WindowGeometry(
+                hwnd=2, title="YouTube - Chrome", class_name="Chrome",
+                bounds=BoundingBox(x=0, y=0, width=640, height=480),
+            ),
+            nodes=[
+                UIElementNode(
+                    element_id="btn_play",
+                    name="Play video",
+                    control_type="Button",
+                    bounds=BoundingBox(x=120, y=110, width=80, height=30),
+                    source=GroundSource.UIA_FAST_PATH,
+                )
+            ],
+            build_time_ms=2.0,
+        )
+
+    backend = _LaunchAndClickBackend(on_action=on_action)
+    client, planner, runtime, _ = _make_runtime(steps, backend)
+    with client, planner, runtime:
+        res = runtime.run(
+            command="open chrome and play video",
+            frame_provider=lambda: frame,
+            uia_provider=make_uia,
+            run_id="run-reground-1",
+        )
+
+    assert res.final_state == AgentState.COMPLETED
+    assert ("launch_app", "chrome") in backend.calls
+    assert ("click", (160, 125)) in backend.calls
