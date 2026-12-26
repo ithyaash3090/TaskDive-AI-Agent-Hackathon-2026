@@ -25,6 +25,7 @@ from taskdive.agents.app_launcher import (
 )
 from taskdive.agents.desktop_plan import MENUS, Action, DesktopError
 from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend, _focus_win32_window
+from taskdive.agents.gmail import GmailMessage, GmailSender
 from taskdive.agents.in_app import BackgroundRequest, ControlSequence, ViewCommand, _VIEW
 from taskdive.agents.media_controls import MediaPlayer, MediaRequest
 from taskdive.agents.paint import Drawing, draw
@@ -693,7 +694,9 @@ class WindowsDesktop:
             )
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
-    def perform(self, step: Action | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand):
+    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand):
+        if isinstance(step, GmailMessage):
+            return GmailSender(self).send(step)
         if isinstance(step, ViewCommand):
             self.hwnd = step.hwnd
             self.check()

@@ -92,6 +92,23 @@ Keep the window in front until the command finishes. If submission is
 unconfirmed, check the chat before retrying. A cleared composer confirms
 submission in the app and does not guarantee delivery.
 
+### Sending email in Gmail
+
+Sign in to Gmail in the browser TaskDive opens. Use the English Gmail interface
+and check which account is the default. Pressing Enter on a send command
+authorizes an immediate send from that account.
+
+- `Open Gmail and send hi to alex@example.com`
+- `Send "Are you free today?" to alex@example.com with subject "Lunch" via Gmail`
+- `In Gmail, send an email to alex@example.com saying Thanks for your help`
+
+TaskDive opens a separate compose tab, fills one literal address and a
+single-line message, and leaves the subject blank unless specified. It stops
+if the draft already contains text, including automatic signatures, or if
+Gmail only shows a contact name and the exact address cannot be verified.
+Keep the tab in front. If Gmail closes the tab before TaskDive can confirm
+submission, check **Sent** before trying again. TaskDive never retries Send.
+
 ### Cross-app commands
 
 Pressing Enter starts supported live commands without another TaskDive

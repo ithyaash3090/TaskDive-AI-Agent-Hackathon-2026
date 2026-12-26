@@ -20,6 +20,7 @@ from taskdive.agents.desktop_language import (
     UNSAFE,
 )
 from taskdive.agents.desktop_plan import APPS, compile_command, parse_direct_desktop_action
+from taskdive.agents.gmail import parse_gmail
 from taskdive.agents.media_controls import parse_media
 from taskdive.agents.paint import parse_drawing
 from taskdive.agents.whatsapp import parse_whatsapp
@@ -162,7 +163,8 @@ def desktop_steps(command, enclave, *, foreground=None):
             raise RejectedCommand("Name an open app and a switch, selection or empty field.")
         return [BackgroundRequest(control)]
     direct = (
-        parse_whatsapp(command)
+        parse_gmail(command)
+        or parse_whatsapp(command)
         or parse_whatsapp_action(command)
         or parse_drawing(command)
     )
