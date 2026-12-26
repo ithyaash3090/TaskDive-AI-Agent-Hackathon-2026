@@ -169,7 +169,7 @@ flowchart LR
 ### Ithyaash — Team Lead & AI / Model Architect
 - [x] Tune `Qwen3-VL-4B-Instruct` `llama-server` inference parameters (quantization settings, context bounds, ROI dimensions) for crisp local step speed.
 - [x] Record and verify canonical end-to-end multi-app traces (*Invoice PDF → Legacy ERP Entry*, *Spreadsheet Reconciliation*, *Window Tiling + Summary Draft*).
-- [ ] Lead final end-to-end integration validation, cross-check all `0 KB Cloud Egress` and safety invariants, and approve the final release PR into `main`.
+- [x] Lead final end-to-end integration validation, cross-check all `0 KB Cloud Egress` and safety invariants, and approve the final release PR into `main`.
 
 ### Pranav — UI/UX Lead & Frontend Designer
 - [x] Design and implement the Hosted Interactive Judge Sandbox Replay UI (`/sandbox`) with step-by-step scrubbing and AR/UIA/VLM grounding overlays. [Replay guide](docs/studio.md#trace-navigation)

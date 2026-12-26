@@ -18,11 +18,13 @@ from taskdive.sandbox.exporter import (
     decode_frame_b64,
     encode_frame_b64,
 )
+from taskdive.sandbox.release_audit import ReleaseAuditReport, run_release_audit
 
 __all__ = [
     "CANONICAL_TRACE_IDS",
     "DEFAULT_TRACES_DIR",
     "ROITelemetry",
+    "ReleaseAuditReport",
     "SQLiteAuditLedgerAdapter",
     "SandboxTraceBundle",
     "TraceExporter",
@@ -33,5 +35,6 @@ __all__ = [
     "encode_frame_b64",
     "record_all_canonical_traces",
     "record_canonical_trace",
+    "run_release_audit",
     "verify_canonical_trace",
 ]

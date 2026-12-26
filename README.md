@@ -3,7 +3,7 @@
 > **TaskDive | AI Agent Hackathon 2026 (Phase-Based Build)**  
 > **100% Local · Privacy-First · Hybrid UIA + Vision Grounding · Human-in-the-Loop Safe Execution**
 
-> **Repository status** · See the [team roadmap](roadmap.md) for completed items. The architecture and performance targets below describe the planned agent.
+> **Repository status** · See [roadmap.md](roadmap.md) for component status, [SETUP.md](SETUP.md) for local model setup, and run `python scripts/verify_release.py` to validate release invariants.
 
 ---
 
@@ -18,6 +18,12 @@ The [Studio comparison](http://127.0.0.1:8765/privacy) uses the same fictional i
 ## Phase 1 design previews
 
 Start the [Studio preview](docs/studio.md) from the repository root.
+
+```powershell
+python -m uvicorn web.app:app --host 127.0.0.1 --port 8765
+```
+
+Or run the static preview showcase independently:
 
 ```powershell
 python -m pip install fastapi uvicorn jinja2 "pillow>=10.4.0" "scikit-image>=0.24.0"
@@ -165,11 +171,11 @@ TaskDive-AI-Agent-Hackathon-2026/
 
 See [roadmap.md](roadmap.md) for detailed team role assignments, per-phase deliverables, and PR/merge CI gate policies.
 
-- [ ] **Phase 1 · Core Architecture, Design System & Privacy Enclave:** Repo contracts, local `llama-server` VLM wrapper, `mss` + OpenCV capture, offline PII token vault, and complete UI/UX design system & wireframes.
-- [ ] **Phase 2 · Hybrid Grounding Graph & Core HUD:** Tier-1 Windows UIA resolver, Tier-2 cropped `Qwen3-VL-4B-Instruct` VLM grounder, Cross-Modal Anchor Fusion, `Ctrl+Space` Spotlight HUD, and AR bounding-box overlay.
-- [ ] **Phase 3 · Policy Safety Guard, HITL Approval Pill & OS Executor:** `SAFE_READ` / `REVERSIBLE_UI` / `EXTERNAL_COMMIT` risk gating, `0 KB Cloud Egress` monitor, keystroke-time token re-hydration, Approval Pill HUD (`Enter` / `Esc` / `E`), and Workflow Studio (`/workflows`).
-- [ ] **Phase 4 · ROI-SSIM State Verifier, Episodic Recovery & Audit Studio:** ROI-scoped SSIM + UIA delta verification, SQLite episodic recovery memory, and FastAPI Audit Inspector (`/audit`).
-- [ ] **Phase 5 · Hosted Judge Sandbox Replay, Benchmarks & Release:** Scrubbed trace exporter, interactive Judge Sandbox Replay (`/sandbox`) with Raw vs. Redacted diff slider, VLM tuning, end-to-end integration validation, and release on `main`.
+- [x] **Phase 1 · Core Architecture, Design System & Privacy Enclave:** Repo contracts, local `llama-server` VLM wrapper, `mss` + OpenCV capture, offline PII token vault, and complete UI/UX design system & wireframes.
+- [x] **Phase 2 · Hybrid Grounding Graph & Core HUD:** Tier-1 Windows UIA resolver, Tier-2 cropped `Qwen3-VL-4B-Instruct` VLM grounder, Cross-Modal Anchor Fusion, `Ctrl+Space` Spotlight HUD, and AR bounding-box overlay.
+- [x] **Phase 3 · Policy Safety Guard, HITL Approval Pill & OS Executor:** `SAFE_READ` / `REVERSIBLE_UI` / `EXTERNAL_COMMIT` risk gating, `0 KB Cloud Egress` monitor, keystroke-time token re-hydration, Approval Pill HUD (`Enter` / `Esc` / `E`), and Workflow Studio (`/workflows`).
+- [x] **Phase 4 · ROI-SSIM State Verifier, Episodic Recovery & Audit Studio:** ROI-scoped SSIM + UIA delta verification, SQLite episodic recovery memory, and FastAPI Audit Inspector (`/audit`).
+- [x] **Phase 5 · Hosted Judge Sandbox Replay, Benchmarks & Release:** Scrubbed trace exporter, interactive Judge Sandbox Replay (`/sandbox`) with Raw vs. Redacted diff slider, VLM tuning, canonical end-to-end validation, and release on `main`.
 - [ ] **Post-Phase 5 · Optional Extra Features:** Offline local voice steering, multi-monitor DPI calibration, custom policy templates, and guided sandbox tour mode.
 
 ### CI & Merge Policy
