@@ -10,8 +10,19 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from taskdive.agents.app_launcher import catalog_app_aliases, is_safe_app_launch_target
-from taskdive.agents.desktop_language import DesktopError, normalize_request
+from taskdive.agents.app_launcher import (
+    DesktopAppResolver,
+    catalog_app_aliases,
+    is_safe_app_launch_target,
+)
+from taskdive.agents.desktop_language import (
+    ENDING,
+    NON_REQUEST,
+    POLITE,
+    QUESTION,
+    DesktopError,
+    normalize_request,
+)
 from taskdive.config import VLMConfig
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import LlamaServerClient, LlamaServerRunner
@@ -389,6 +400,83 @@ def _compile_library_nlp(safe: str) -> Plan:
         else:
             steps.append(Action(action="unsupported", value=""))
     return Plan(steps=steps)
+
+
+_DIRECT_OPEN_FILE_RE = re.compile(
+    r"^(?:open|launch|start|show|pull up|load|view)\s+(?P<target>.+)$",
+    re.IGNORECASE,
+)
+_DIRECT_CLOSE_WINDOW_RE = re.compile(
+    r"^(?:close|quit|exit|shut(?: down)?)\s+(?:(?:the|my|this|existing|exisiting|current|currently|open|opened|running|active)\s+)*(?P<target>.+?)(?:\s+(?:app|application|window|program))?$",
+    re.IGNORECASE,
+)
+_FILE_QUERY_HINTS = (
+    "pdf",
+    "doc",
+    "docx",
+    "xlsx",
+    "xls",
+    "csv",
+    "txt",
+    "pptx",
+    "ppt",
+    "desktop",
+    "downloads",
+    "documents",
+    "folder",
+    "spreadsheet",
+    "document",
+    "screenshot",
+    "image",
+    "file",
+)
+
+
+def parse_direct_desktop_action(
+    command: str,
+    resolver: DesktopAppResolver | None = None,
+) -> Action | None:
+    """Resolve direct desktop file/folder opens and open-window closes immediately."""
+    text = command.strip(" ,.?!").replace("’", "'")
+    if not text or len(text) > 200 or not text.isprintable():
+        return None
+    clean = ENDING.sub("", POLITE.sub("", text)).strip()
+    lower = clean.lower()
+    if (
+        not clean
+        or QUESTION.search(lower)
+        or NON_REQUEST.search(lower)
+        or re.search(r"^(?:can|could|may|should) i\b", lower)
+        or re.search(r"\b(?:and then|then|and)\b", lower)
+    ):
+        return None
+
+    open_match = _DIRECT_OPEN_FILE_RE.fullmatch(clean)
+    if open_match:
+        target = open_match.group("target").strip().strip('"\'“”')
+        target_words = set(re.findall(r"[a-z0-9]+", target.lower()))
+        has_hint = bool(target_words & set(_FILE_QUERY_HINTS)) or "." in target
+        if is_safe_app_launch_target(target):
+            app_resolver = resolver or DesktopAppResolver()
+            res = app_resolver.resolve_file_or_folder_launch(target)
+            if res is not None:
+                return Action(action="open", value=target)
+            if has_hint:
+                raise DesktopError(f"Could not find '{target}' on Desktop.")
+
+    close_match = _DIRECT_CLOSE_WINDOW_RE.fullmatch(clean)
+    if close_match:
+        target = close_match.group("target").strip().strip('"\'“”')
+        if is_safe_app_launch_target(target):
+            all_apps = _available_apps_map()
+            target_norm = target.lower()
+            is_catalog = any(
+                target_norm == k or target_norm in aliases
+                for k, aliases in all_apps.items()
+            )
+            if not is_catalog:
+                return Action(action="close", value=target)
+    return None
 
 
 def compile_command(

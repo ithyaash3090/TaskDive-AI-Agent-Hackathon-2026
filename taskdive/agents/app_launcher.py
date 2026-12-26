@@ -46,11 +46,11 @@ class AppLaunchError(ValueError):
 
 
 class LaunchResolution(BaseModel):
-    """Resolved native desktop app or browser web-app launch plan."""
+    """Resolved native desktop app, file/folder, or browser web-app launch plan."""
 
     query: str
     display_name: str
-    kind: Literal["exe", "lnk", "aumid", "browser_url"]
+    kind: Literal["exe", "lnk", "aumid", "browser_url", "file", "folder"]
     found_native: bool
     executable: str
     args: list[str] = Field(default_factory=list)
@@ -99,6 +99,76 @@ def is_safe_app_launch_target(app_name: str | None) -> bool:
         tok not in blocked and tok.removesuffix(".exe") not in blocked
         for tok in tokens
     )
+
+
+_FILE_CATEGORY_EXTS: dict[str, frozenset[str]] = {
+    "pdf": frozenset({".pdf"}),
+    "pdfs": frozenset({".pdf"}),
+    "doc": frozenset({".doc", ".docx", ".rtf", ".odt"}),
+    "docs": frozenset({".doc", ".docx", ".rtf", ".odt"}),
+    "word": frozenset({".doc", ".docx", ".rtf", ".odt"}),
+    "document": frozenset({".pdf", ".doc", ".docx", ".txt", ".rtf", ".odt"}),
+    "documents": frozenset({".pdf", ".doc", ".docx", ".txt", ".rtf", ".odt"}),
+    "excel": frozenset({".xlsx", ".xls", ".csv"}),
+    "spreadsheet": frozenset({".xlsx", ".xls", ".csv"}),
+    "csv": frozenset({".csv"}),
+    "text": frozenset({".txt", ".md", ".log"}),
+    "txt": frozenset({".txt", ".md", ".log"}),
+    "image": frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}),
+    "photo": frozenset({".png", ".jpg", ".jpeg", ".webp"}),
+    "screenshot": frozenset({".png", ".jpg", ".jpeg", ".webp"}),
+    "powerpoint": frozenset({".ppt", ".pptx"}),
+    "ppt": frozenset({".ppt", ".pptx"}),
+    "presentation": frozenset({".ppt", ".pptx"}),
+    "file": frozenset(),
+}
+
+_USER_FILE_EXTS = frozenset(
+    {
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".rtf",
+        ".odt",
+        ".txt",
+        ".md",
+        ".log",
+        ".csv",
+        ".xlsx",
+        ".xls",
+        ".ppt",
+        ".pptx",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".url",
+        ".lnk",
+    }
+)
+
+
+def _default_user_folder(kind: str) -> list[Path]:
+    home = Path.home()
+    profile = Path(os.environ.get("USERPROFILE", str(home)))
+    candidates: list[Path] = []
+    if kind == "desktop":
+        candidates.extend(
+            [
+                profile / "Desktop",
+                profile / "OneDrive" / "Desktop",
+                Path(os.environ.get("PUBLIC", "")) / "Desktop",
+            ]
+        )
+    elif kind == "downloads":
+        candidates.append(profile / "Downloads")
+    elif kind == "documents":
+        candidates.extend([profile / "Documents", profile / "OneDrive" / "Documents"])
+    seen: list[Path] = []
+    for path in candidates:
+        if str(path) and path.is_dir() and path not in seen:
+            seen.append(path)
+    return seen
 
 
 def _default_start_menu_dirs() -> tuple[Path, ...]:
@@ -225,6 +295,7 @@ class DesktopAppResolver:
         which_fn: Callable[[str], str | None] | None = None,
         registry_app_path_fn: Callable[[str], str | None] | None = None,
         start_apps_provider: Callable[[], dict[str, str]] | None = None,
+        user_dirs_fn: Callable[[str], list[Path]] | None = None,
     ) -> None:
         self._catalog = _load_catalog()
         self._start_menu_dirs = (
@@ -240,6 +311,7 @@ class DesktopAppResolver:
         self._which = which_fn or shutil.which
         self._registry_lookup = registry_app_path_fn or _default_registry_app_path
         self._start_apps_provider = start_apps_provider or _default_start_apps
+        self._user_dirs_fn = user_dirs_fn or _default_user_folder
         self._lnk_cache: dict[str, str] | None = None
         self._start_apps_cache: dict[str, str] | None = None
 
@@ -383,8 +455,138 @@ class DesktopAppResolver:
 
         return None
 
+    def resolve_file_or_folder_launch(self, query: str) -> LaunchResolution | None:
+        """Resolve a user folder (Desktop/Downloads/Documents) or file on Desktop."""
+        norm = _normalize_label(query)
+        if not norm:
+            return None
+
+        tokens = norm.split()
+        folder_kind: str | None = None
+        if "downloads" in tokens or "download" in tokens:
+            folder_kind = "downloads"
+        elif "documents" in tokens:
+            folder_kind = "documents"
+        elif "desktop" in tokens:
+            folder_kind = "desktop"
+
+        clean_tokens = [
+            t
+            for t in tokens
+            if t not in {"the", "a", "an", "any", "my", "on", "in", "from", "at", "latest", "recent", "first", "some"}
+        ]
+        # Pure folder launch ("desktop", "desktop folder", "downloads", "documents")
+        if folder_kind and set(clean_tokens) <= {folder_kind, folder_kind.rstrip("s"), "folder", "files"}:
+            dirs = self._user_dirs_fn(folder_kind)
+            if dirs:
+                return LaunchResolution(
+                    query=query,
+                    display_name=folder_kind.title(),
+                    kind="folder",
+                    found_native=True,
+                    executable=str(dirs[0]),
+                )
+
+        # Category launch ("any pdf in desktop", "a pdf", "text file on desktop", "any document")
+        category_hits = [t for t in clean_tokens if t in _FILE_CATEGORY_EXTS]
+        if category_hits:
+            cat = category_hits[0]
+            allowed_exts = _FILE_CATEGORY_EXTS[cat]
+            other_terms = [
+                t
+                for t in clean_tokens
+                if t not in _FILE_CATEGORY_EXTS and t not in {"desktop", "downloads", "documents", "folder"}
+            ]
+            search_kinds = [folder_kind] if folder_kind else ["desktop", "documents", "downloads"]
+            candidates: list[Path] = []
+            for k in search_kinds:
+                for directory in self._user_dirs_fn(k):
+                    if not directory.is_dir():
+                        continue
+                    for entry in directory.iterdir():
+                        if not entry.is_file():
+                            continue
+                        name_lower = entry.name.lower()
+                        if name_lower == "desktop.ini" or name_lower.startswith("~$"):
+                            continue
+                        if allowed_exts:
+                            if entry.suffix.lower() not in allowed_exts:
+                                continue
+                        elif entry.suffix.lower() not in _USER_FILE_EXTS:
+                            continue
+                        if other_terms and not all(
+                            term in _normalize_label(entry.stem) for term in other_terms
+                        ):
+                            continue
+                        candidates.append(entry)
+            if candidates:
+                candidates.sort(key=lambda p: (-p.stat().st_mtime, p.name.lower()))
+                chosen = candidates[0]
+                return LaunchResolution(
+                    query=query,
+                    display_name=chosen.name,
+                    kind="file",
+                    found_native=True,
+                    executable=str(chosen),
+                )
+            if folder_kind or "any" in tokens or "latest" in tokens or "file" in tokens:
+                loc = (folder_kind or "desktop").title()
+                raise AppLaunchError(f"No matching {cat.upper()} file found in {loc}.")
+
+        # Named file or .url shortcut on Desktop (plus Downloads/Documents if specified)
+        target_terms = [
+            t
+            for t in clean_tokens
+            if t not in {"desktop", "downloads", "documents", "folder"}
+        ]
+        if not target_terms:
+            return None
+        target_norm = " ".join(target_terms)
+        search_kinds = [folder_kind] if folder_kind else ["desktop"]
+        files: list[Path] = []
+        for k in search_kinds:
+            for directory in self._user_dirs_fn(k):
+                if not directory.is_dir():
+                    continue
+                for entry in directory.iterdir():
+                    if not entry.is_file():
+                        continue
+                    name_lower = entry.name.lower()
+                    if name_lower == "desktop.ini" or name_lower.startswith("~$"):
+                        continue
+                    if entry.suffix.lower() in _USER_FILE_EXTS:
+                        files.append(entry)
+
+        if not files:
+            return None
+
+        best_path: Path | None = None
+        best_score = 0.0
+        for entry in files:
+            stem_norm = _normalize_label(entry.stem)
+            full_norm = _normalize_label(entry.name)
+            if target_norm in {stem_norm, full_norm}:
+                best_path = entry
+                best_score = 100.0
+                break
+            score = float(fuzz.token_set_ratio(target_norm, stem_norm))
+            if target_norm in stem_norm:
+                score = max(score, 93.0)
+            if score >= 82.0 and score > best_score:
+                best_score = score
+                best_path = entry
+        if best_path is not None:
+            return LaunchResolution(
+                query=query,
+                display_name=best_path.name,
+                kind="file",
+                found_native=True,
+                executable=str(best_path),
+            )
+        return None
+
     def resolve_launch_plan(self, app_name: str) -> LaunchResolution:
-        """Resolve an app name to a native desktop launch or installed-browser web URL."""
+        """Resolve an app name, file, or folder to a native launch or browser fallback."""
         if not is_safe_app_launch_target(app_name):
             raise AppLaunchError(f"Unsupported desktop launch target '{app_name}'.")
 
@@ -400,6 +602,17 @@ class DesktopAppResolver:
                 preferred_browser = maybe_browser
 
         norm_target = _normalize_label(target_part)
+        target_words = norm_target.split()
+        is_explicit_file_query = (
+            bool({"desktop", "downloads", "documents", "folder", "any", "latest", "file", "files"} & set(target_words))
+            or "." in Path(target_part).name
+            or norm_target in {"pdf", "pdfs", "csv", "txt"}
+        )
+        if is_explicit_file_query:
+            file_res = self.resolve_file_or_folder_launch(target_part)
+            if file_res is not None:
+                return file_res
+
         web_fallbacks: dict[str, dict[str, Any]] = self._catalog.get("web_fallbacks", {})
         fallback = web_fallbacks.get(norm_target)
 
@@ -433,6 +646,10 @@ class DesktopAppResolver:
         if native is not None:
             return native
 
+        file_res = self.resolve_file_or_folder_launch(target_part)
+        if file_res is not None:
+            return file_res
+
         raise AppLaunchError(
             f"Desktop app '{raw_query}' is not installed on this machine and has "
             "no configured web fallback."
@@ -444,9 +661,18 @@ def execute_launch_resolution(resolution: LaunchResolution) -> None:
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
         subprocess, "CREATE_NEW_PROCESS_GROUP", 0
     )
-    if resolution.kind == "lnk":
+    if resolution.kind == "folder":
         if sys.platform != "win32":
-            raise AppLaunchError(".lnk shortcuts are only supported on Windows.")
+            raise AppLaunchError("Folder launching is only supported on Windows.")
+        subprocess.Popen(
+            ["explorer.exe", resolution.executable],
+            shell=False,
+            creationflags=flags,
+        )
+        return
+    if resolution.kind in {"lnk", "file"}:
+        if sys.platform != "win32":
+            raise AppLaunchError("Shortcut/file launching is only supported on Windows.")
         os.startfile(resolution.executable)
         return
     if resolution.kind == "aumid":
@@ -532,10 +758,26 @@ def _close_win32_hwnd(hwnd: int) -> bool:
         return False
     user32 = ctypes.windll.user32
     ok = bool(user32.PostMessageW(int(hwnd), 0x0010, 0, 0))
-    deadline = time.monotonic() + 1.2
-    while time.monotonic() < deadline and user32.IsWindow(int(hwnd)):
-        time.sleep(0.08)
-    return ok
+    if ok:
+        deadline = time.monotonic() + 1.4
+        while time.monotonic() < deadline:
+            if not user32.IsWindow(int(hwnd)) or not user32.IsWindowVisible(int(hwnd)):
+                return True
+            time.sleep(0.08)
+    # Fallback for elevated windows (e.g. Taskmgr.exe) where UIPI blocks WM_CLOSE.
+    pid = ctypes.c_ulong(0)
+    user32.GetWindowThreadProcessId(int(hwnd), ctypes.byref(pid))
+    if pid.value:
+        proc = subprocess.run(
+            ["taskkill", "/PID", str(pid.value)],
+            capture_output=True,
+            text=True,
+            shell=False,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return True
+    return False
 
 
 def close_desktop_app(
@@ -559,6 +801,12 @@ def close_desktop_app(
         alias_norm = _normalize_label(alias_val.removesuffix(".exe"))
         stems.add(alias_norm.replace(" ", ""))
         title_tokens.add(alias_norm)
+    for alias_k, alias_target in catalog.get("native_aliases", {}).items():
+        target_norm = _normalize_label(str(alias_target).removesuffix(".exe"))
+        if norm_query in {target_norm, _normalize_label(alias_k)}:
+            stems.add(target_norm.replace(" ", ""))
+            title_tokens.add(target_norm)
+            title_tokens.add(_normalize_label(alias_k))
     for browser in catalog.get("browsers", []):
         b_aliases = {_normalize_label(a) for a in browser.get("aliases", [])}
         if norm_query in b_aliases or norm_query == _normalize_label(browser.get("display", "")):
@@ -588,15 +836,26 @@ def close_desktop_app(
             continue
         stem_hit = bool(stem and stem in stems)
         title_hit = any(
-            tok and (tok == title_norm or tok in title_norm.split())
+            tok and (tok == title_norm or tok in title_norm or tok in title_norm.split())
             for tok in title_tokens
         )
-        if stem_hit or title_hit:
+        fuzzy_hit = (
+            bool(norm_query)
+            and len(norm_query) >= 4
+            and float(fuzz.token_sort_ratio(norm_query, title_norm)) >= 84.0
+        )
+        if stem_hit or title_hit or fuzzy_hit:
             matched.append((hwnd, title))
 
     if not matched:
         raise AppLaunchError(f"'{raw_query}' is not open.")
 
+    closed_any = False
     for hwnd, _ in matched:
-        closer(hwnd)
+        if closer(hwnd):
+            closed_any = True
+    if not closed_any:
+        raise AppLaunchError(
+            f"Windows prevented closing '{raw_query}' (likely elevated Administrator window)."
+        )
     return f"Closed {raw_query}"

@@ -13,6 +13,7 @@ from taskdive.agents.desktop_plan import (
     NLP_CONFIG,
     DesktopError,
     compile_command,
+    parse_direct_desktop_action,
     start_language_server,
 )
 from taskdive.agents.whatsapp import parse_whatsapp
@@ -123,6 +124,7 @@ class DesktopRunner(QObject):
                 or parse_control(
                     command, foreground=getattr(self.window, "last_external_hwnd", None)
                 )
+                or parse_direct_desktop_action(command)
             )
             steps = [direct] if direct else compile_command(command, None, enclave).steps
             if stop.is_set():
@@ -166,7 +168,7 @@ class DesktopRunner(QObject):
             if isinstance(exc, DesktopError):
                 message = str(exc)
             elif isinstance(exc, (VLMTimeoutError, VLMUnavailableError)):
-                message = "Qwen 3B did not respond on port 8081. Run the TaskDive setup check."
+                message = "Local Vision model did not respond on port 8080. Run setup_laptop.py --check."
             else:
                 message = (
                     "Qwen could not plan this request. Try one action and name the app."

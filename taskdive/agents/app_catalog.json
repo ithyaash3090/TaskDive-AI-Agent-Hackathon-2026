@@ -99,7 +99,11 @@
     "windows terminal": "Terminal",
     "snipping tool": "Snipping Tool",
     "task manager": "Taskmgr.exe",
-    "taskmgr": "Taskmgr.exe"
+    "taskmgr": "Taskmgr.exe",
+    "settings": "Settings",
+    "device manager": "devmgmt.msc",
+    "resource monitor": "perfmon.exe",
+    "character map": "charmap.exe"
   },
   "web_fallbacks": {
     "whatsapp": {
