@@ -48,7 +48,11 @@ def test_shell_css_variables_resolve_in_tokens_css() -> None:
 def test_base_template_renders_nav_shell_and_active_state(active_slug: str) -> None:
     """Verify base.html renders the navigation shell and marks active_nav."""
     templates = create_templates()
-    html = templates.env.get_template("base.html").render(active_nav=active_slug)
+    html = templates.env.get_template("base.html").render(
+        active_nav=active_slug,
+        egress_telemetry=True,
+        egress_kb=0,
+    )
     assert 'class="app-shell"' in html
     assert 'class="skip-link"' in html
     assert "0 KB Cloud Egress" in html
@@ -77,7 +81,7 @@ def test_jinja_macros_render_risk_state_and_egress_badges() -> None:
         '{{ risk_badge("REVERSIBLE_UI") }}'
         '{{ risk_badge("EXTERNAL_COMMIT") }}'
         '{{ state_badge("verified", "Verified") }}'
-        "{{ egress_badge() }}"
+        "{{ egress_badge(measured_kb=0, telemetry_available=True) }}"
     )
     rendered = template.render()
     for risk, label in RISK_LABELS.items():

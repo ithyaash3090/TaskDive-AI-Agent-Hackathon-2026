@@ -15,6 +15,14 @@
 <span class="badge" data-state="{{ state }}">{{ label or state }}</span>
 {%- endmacro %}
 
-{% macro egress_badge(text="0 KB Cloud Egress") -%}
-<span class="badge badge--egress-zero">{{ icon("egress-zero") }}{{ text }}</span>
+{% macro egress_badge(measured_kb=None, telemetry_available=False, label=None) -%}
+{%- if telemetry_available and measured_kb is not none -%}
+  {%- if measured_kb == 0 -%}
+  <span class="badge badge--egress-zero" data-egress="verified" role="status">{{ icon("egress-zero") }}{{ label or "0 KB Cloud Egress" }}</span>
+  {%- else -%}
+  <span class="badge badge--egress-alert" data-egress="alert" role="status">{{ icon("status-error") }}{{ label or (measured_kb ~ " KB Cloud Egress") }}</span>
+  {%- endif -%}
+{%- else -%}
+  <span class="badge badge--egress-unmeasured" data-egress="unmeasured" role="status">{{ icon("privacy-enclave") }}{{ label or "Egress unmeasured" }}</span>
+{%- endif -%}
 {%- endmacro %}

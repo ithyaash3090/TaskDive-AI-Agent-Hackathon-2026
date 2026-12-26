@@ -102,7 +102,7 @@ flowchart LR
 
 ### Prithiv — UI Designer
 - [x] Style Spotlight HUD visual states (listening, grounding, executing, interrupted) and smooth micro-transitions.
-- [ ] Implement reusable web UI cards, step timeline pills, and the `0 KB Cloud Egress` status badge component in `web/`.
+- [x] Implement reusable web UI cards, step timeline pills, and the `0 KB Cloud Egress` status badge component in `web/`.
 
 **Phase 2 Exit Gate:** Hybrid Graph resolves both native UIA controls and cropped VLM targets locally, and all Phase 2 PRs pass CI into `main`.
 
