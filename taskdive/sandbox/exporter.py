@@ -167,6 +167,10 @@ class TraceExporter:
                 recovery_branches.append(
                     {"step_id": step.step_id, "recovery": recovery_note}
                 )
+            raw_bounds = step.detail.get("target_bounds")
+            target_bounds = (
+                BoundingBox.model_validate(raw_bounds) if raw_bounds else None
+            )
             artifacts.append(
                 TraceStepArtifact(
                     step_index=idx,
@@ -176,6 +180,7 @@ class TraceExporter:
                     risk_tier=step.risk_tier or "REVERSIBLE_UI",
                     ground_source=step.ground_source or "UIA_FAST_PATH",
                     target_name=str(step.detail.get("target_name", "")),
+                    target_bounds=target_bounds,
                     sanitized_payload=step.detail.get("sanitized_payload"),
                     roi_ssim=step.roi_ssim,
                     passed=step.passed,

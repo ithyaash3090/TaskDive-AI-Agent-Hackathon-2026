@@ -21,8 +21,10 @@ from taskdive.config import TaskDiveConfig
 from taskdive.enclave.enclave import PIIEnclave
 from taskdive.graph.hybrid_router import HybridGroundingRouter
 from taskdive.graph.prompts import build_planning_prompt
+from taskdive.graph.uia_tree import UIATreeSnapshot, WindowGeometry
 from taskdive.graph.vlm_client import LlamaServerClient
 from taskdive.schemas import (
+    BoundingBox,
     EventTopic,
     ExecutionEvent,
     PlannedStep,
@@ -226,10 +228,25 @@ class PlannerAgent:
                 and masked_frame is not None
             ):
                 query = raw_step.target_element_id or raw_step.intent
+                fallback_snap = UIATreeSnapshot(
+                    window=WindowGeometry(
+                        hwnd=0,
+                        title=safe_window,
+                        class_name="",
+                        bounds=BoundingBox(
+                            x=0,
+                            y=0,
+                            width=int(masked_frame.shape[1]),
+                            height=int(masked_frame.shape[0]),
+                        ),
+                    ),
+                    nodes=list(safe_elements),
+                    build_time_ms=0.0,
+                )
                 routed = hybrid_router.ground(
                     query=query,
+                    snapshot=fallback_snap,
                     frame=masked_frame,
-                    window_title=safe_window,
                     run_id=eff_run_id,
                 )
                 target = routed.target
