@@ -20,6 +20,8 @@ from taskdive.sandbox.exporter import (
     decode_frame_b64,
 )
 
+from .audit_frames import FrameView, sample_frame_png
+from .replay_views import trace_replay
 from .workflow_views import ledger_workflow, sample_workflows
 
 ROOT = Path(__file__).resolve().parent
@@ -255,7 +257,49 @@ def create_studio_app(
     def sandbox_page(
         request: Request, run: str | None = None, step: int | None = None
     ) -> Any:
-        return _render_page(request, "sandbox", run_id=run, step=step or 1)
+        trace_cards = {key: trace_replay(bundle) for key, bundle in trace_cache.items()}
+        key = run or next(iter(trace_cards), "")
+        if key not in trace_cards and run:
+            # Resolve sample links and ledger run IDs against playable evidence.
+            if run in sample_runs:
+                trace_cards = sample_runs
+            else:
+                key = next(
+                    (ident for ident, bundle in trace_cache.items() if bundle.run_id == run),
+                    run,
+                )
+        selected = trace_cards.get(key)
+        steps = selected["steps"] if selected else []
+        cursor = min(max(step or 1, 1), len(steps)) if steps else 0
+        return templates.TemplateResponse(
+            request=request,
+            name="sandbox.html",
+            context={
+                "page": "sandbox",
+                "pages": {slug: item for slug, item in PAGES.items() if slug != "privacy"},
+                "run": selected,
+                "trace_cards": trace_cards,
+                "key": key,
+                "step": cursor,
+                "current": steps[cursor - 1] if cursor else {},
+                "risks": RISKS,
+                "ledger_view": True,
+                "total_ms": round(sum(item["ms"] for item in steps), 2),
+            },
+        )
+
+    @app.get("/audit/frame/{run}/{step}/{view}")
+    def sample_audit_frame(
+        run: str, step: int, view: FrameView
+    ) -> Response:
+        sample = sample_runs.get(run)
+        if sample is None or not 1 <= step <= len(sample["steps"]):
+            raise HTTPException(404, "Unknown sample frame")
+        return Response(
+            sample_frame_png(sample["steps"][step - 1], view),
+            media_type="image/png",
+            headers={"Cache-Control": "no-store"} if view == "raw" else {},
+        )
 
     @app.get("/api/sandbox/traces")
     def api_list_sandbox_traces() -> dict[str, Any]:

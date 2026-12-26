@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from io import BytesIO
+from typing import Literal
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -14,6 +15,7 @@ INK = "#171d30"
 MUTED = "#586278"
 ACCENT = "#4247da"
 CHANGE = "#b02843"
+FrameView = Literal["masked", "raw", "before", "delta"]
 
 
 def sample_frame(step: dict, *, before=False, raw=False) -> Image.Image:
@@ -62,3 +64,12 @@ def png(image: Image.Image) -> bytes:
     with BytesIO() as buffer:
         image.save(buffer, format="PNG")
         return buffer.getvalue()
+
+
+def sample_frame_png(step: dict, view: FrameView) -> bytes:
+    if view == "before":
+        return png(sample_frame(step, before=True))
+    after = sample_frame(step, raw=view == "raw")
+    if view == "delta":
+        after = compare_roi(sample_frame(step, before=True), after).heatmap
+    return png(after)

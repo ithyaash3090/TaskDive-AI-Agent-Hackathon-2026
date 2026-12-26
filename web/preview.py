@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -11,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 
 from taskdive.hud.examples import SAMPLES as FRAME_SAMPLES
 
-from .audit_frames import compare_roi, png, sample_frame
+from .audit_frames import FrameView, compare_roi, sample_frame, sample_frame_png
 from .scaffolding import create_templates
 from .workflow_views import sample_workflows
 
@@ -98,16 +97,11 @@ def approval_pill(request: Request, sample: str = "review"):
 
 
 @app.get("/audit/frame/{run}/{step}/{view}")
-def audit_frame(run: str, step: int, view: Literal["masked", "raw", "before", "delta"]):
+def audit_frame(run: str, step: int, view: FrameView):
     if run not in RUNS or not 1 <= step <= len(RUNS[run]["steps"]):
         raise HTTPException(404, "Unknown sample frame")
-    item = RUNS[run]["steps"][step - 1]
-    after = sample_frame(item, raw=view == "raw")
-    if view in ("before", "delta"):
-        before = sample_frame(item, before=True)
-        after = before if view == "before" else compare_roi(before, after).heatmap
     return Response(
-        png(after),
+        sample_frame_png(RUNS[run]["steps"][step - 1], view),
         media_type="image/png",
         headers={"Cache-Control": "no-store"} if view == "raw" else {},
     )
@@ -145,6 +139,7 @@ def studio(request: Request, page: str, run: str = "invoice", step: int | None =
             "roi_score": roi_score,
             "risks": RISKS,
             "total_ms": sum(item["ms"] for item in steps),
+            "trace_cards": RUNS if page == "sandbox" else None,
             "uia": sum(item["route"] == "UIA" for item in steps),
         },
     )

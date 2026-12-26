@@ -99,6 +99,19 @@ To regenerate and verify portable scrubbed JSON bundles directly from `ClosedLoo
 python scripts/record_canonical_traces.py
 ```
 
+## Judge replay controls
+
+Choose a trace card to open its first step. Use **Play**, **Pause**, the arrow
+buttons, or the step slider to navigate. **Speed** adjusts automatic playback
+from 0.5× to 2×. Use the **Grounding layers** checkboxes to show or hide the
+AR target, UIA element, and VLM layer independently while scrubbing.
+
+On the FastAPI Studio app, the cards come from the packaged scrubbed trace
+bundles. The player shows the scrubbed image and applies the recorded target
+bounds when they fit the frame. A bundle without steps opens an empty state.
+If a step has no image, its details remain available in the timeline. The raw
+comparison is available on fictional sample runs.
+
 ## Redaction and impact
 
 The **Redaction comparison** slider starts entirely token-masked for the selected

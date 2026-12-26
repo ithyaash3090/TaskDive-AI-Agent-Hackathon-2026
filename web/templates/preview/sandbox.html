@@ -1,22 +1,83 @@
 {% extends "base.html" %}
 {% block assets %}
 <link rel="stylesheet" href="/static/sandbox.css">
+{% if run and run.steps %}
 <script defer src="/static/sandbox.js"></script>
+{% if not run.scrubbed %}
 <link rel="stylesheet" href="/static/sandbox-impact.css">
 <script defer src="/static/sandbox-impact.js"></script>
+{% endif %}
+{% endif %}
 {% endblock %}
 {% block content %}
+{% set route_title = {"UIA": "Tier 1 · UIA element", "Vision": "Tier 2 · VLM crop", "Recovery": "Cached target", "Unknown": "Grounding unclassified"} %}
+{% set route_badge = {"UIA": "Tier 1 · UIA", "Vision": "Tier 2 · VLM", "Recovery": "Cache", "Unknown": "Unclassified"} %}
+{% if trace_cards %}
+<section class="trace-library" aria-labelledby="trace-library-title">
+  <h2 id="trace-library-title">Choose a trace</h2>
+  <ul class="trace-cards">
+    {% for slug, item in trace_cards.items() %}
+    <li>
+      <a class="panel trace-card" href="/sandbox?run={{ slug | urlencode }}&amp;step=1"
+         data-trace="{{ slug }}"{% if slug == key %} aria-current="true"{% endif %}>
+        <span class="tile {{ item.icon }}">{{ icon(item.icon) }}</span>
+        <div>
+          <h3>{{ item.name }}</h3>
+          <p class="caption muted">{{ item.apps }}</p>
+        </div>
+        <span class="caption trace-count">{{ item.steps | length }} {{ "step" if item.steps | length == 1 else "steps" }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if not run or not run.steps %}
+<section class="panel replay-empty" aria-labelledby="replay-empty-title">
+  <span class="tile">{{ icon("play") }}</span>
+  <h2 id="replay-empty-title">
+    {% if run %}No steps recorded{% elif key %}Trace unavailable{% else %}No replay traces{% endif %}
+  </h2>
+  <p class="muted">
+    {% if run %}This bundle has no replay steps yet.
+    {% elif trace_cards %}Choose an available trace above to start a replay.
+    {% else %}Export a scrubbed run to make it available in Judge Replay.{% endif %}
+  </p>
+  {% if not trace_cards %}<a class="btn" href="/workflows">Open Workflows</a>{% endif %}
+</section>
+{% else %}
 <div class="workspace replay">
   <section class="panel player" aria-labelledby="replay-frame-title">
     <div class="section-head">
       <div>
         <h2 id="replay-frame-title">Replay frame</h2>
-        <p class="caption muted">{{ run.name }} · {{ run.id }}</p>
+        <p class="caption muted">{{ run.name }} · {{ run.id }}{% if not run.scrubbed %} · {{ total_ms }} ms{% endif %}</p>
       </div>
+      {% if run.scrubbed %}
+      <span class="sample">{{ icon("shield") }}Scrubbed frames</span>
+      {% else %}
       <button class="btn" id="mask" aria-pressed="true">{{ icon("shield") }}Mask values</button>
+      {% endif %}
     </div>
-    <div class="stage replay-stage" id="frames">
+    <div class="stage replay-stage" id="frames" data-run="{{ key }}">
       {% for item in run.steps %}
+      {% if run.scrubbed %}
+      <div class="bundle-frame" data-route="{{ item.route }}" {% if loop.index != step %}hidden{% endif %}>
+        {% if item.image_url %}
+        <img src="{{ item.image_url }}" alt="Scrubbed frame for {{ item.name }}">
+        {% if item.bounds %}
+        <div class="bundle-target" aria-hidden="true" hidden
+             data-x="{{ item.bounds.x }}" data-y="{{ item.bounds.y }}"
+             data-width="{{ item.bounds.width }}" data-height="{{ item.bounds.height }}"></div>
+        {% endif %}
+        {% endif %}
+        <div class="frame-empty" {% if item.image_url %}hidden{% endif %}>
+          {{ icon("grid") }}
+          <p>Frame unavailable</p>
+          <span class="caption">Step details are available in the timeline.</span>
+        </div>
+      </div>
+      {% else %}
       {% set vision = item.route == "Vision" %}
       <div class="sample-window" data-route="{{ item.route }}"
            aria-label="{{ item.app }} sample frame" {% if loop.index != step %}hidden{% endif %}>
@@ -33,12 +94,13 @@
           </div>
         </div>
       </div>
+      {% endif %}
       {% endfor %}
     </div>
     <div class="grounding-legend">
-      <span class="legend-key">AR target</span>
+      <span class="legend-key" id="grounding-ar">AR target</span>
       <span id="grounding-route" class="legend-key" data-route="{{ current.route }}">
-        {{ "Tier 2 · VLM crop" if current.route == "Vision" else "Tier 1 · UIA element" }}
+        {{ route_badge[current.route] ~ " target" if run.scrubbed else route_title[current.route] }}
       </span>
       <span id="grounding-target" class="caption muted">{{ current.app }} / {{ current.field }}</span>
     </div>
@@ -46,22 +108,45 @@
       <button class="btn" id="prev" aria-label="Previous step">{{ icon("back") }}</button>
       <button class="btn primary" id="play">Play</button>
       <button class="btn" id="next" aria-label="Next step">{{ icon("chevron") }}</button>
+      <label class="speed-control" for="replay-speed">
+        <span>Speed</span>
+        <select id="replay-speed">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+        </select>
+      </label>
       <div class="seek-track">
         <input id="seek" type="range" aria-label="Step" min="1" max="{{ run.steps|length }}" value="{{ step }}">
         <output id="step-position" for="seek">{{ step }} / {{ run.steps|length }}</output>
       </div>
     </div>
+    <fieldset class="grounding-controls">
+      <legend>Grounding layers</legend>
+      <label><input type="checkbox" data-layer="ar" checked> AR target</label>
+      <label><input type="checkbox" data-layer="uia" checked> UIA</label>
+      <label><input type="checkbox" data-layer="vision" checked> VLM</label>
+    </fieldset>
   </section>
   <section class="panel events" aria-label="Replay events">
-    <div class="section-head"><h2>Replay steps</h2><span class="caption muted">{{ total_ms }} ms</span></div>
+    <div class="section-head">
+      <h2>Replay steps</h2>
+      {% if not run.scrubbed %}
+      <a class="btn" href="/audit?run={{ key | urlencode }}&amp;step={{ step }}" data-view="audit">{{ icon("list") }}Inspect step</a>
+      {% else %}
+      <span class="caption muted">{{ total_ms }} ms</span>
+      {% endif %}
+    </div>
     <ol class="timeline">
       {% for item in run.steps %}
       <li>
         <button class="run-row" data-step="{{ loop.index }}" data-route="{{ item.route }}"
+                data-route-label="{{ route_badge[item.route] ~ ' target' if run.scrubbed else route_title[item.route] }}"
                 data-target="{{ item.app }} / {{ item.field }}" {% if loop.index == step %}aria-current="step"{% endif %}>
           <span class="index">{{ loop.index }}</span>
           <span class="replay-step-name">{{ item.name }}</span>
-          <span class="route {{ item.route }}">{{ "Tier 2 · VLM" if item.route == "Vision" else "Tier 1 · UIA" }}</span>
+          <span class="route {{ item.route }}">{{ route_badge[item.route] }}</span>
         </button>
       </li>
       {% endfor %}
@@ -71,6 +156,8 @@
       <div {% if loop.index != step %}hidden{% endif %}>
         {{ risk(item) }}
         <p>{{ item.detail }}</p>
+        {% if run.scrubbed and item.masked %}<p class="masked-evidence"><code>{{ item.masked }}</code></p>{% endif %}
+        {% if item.recovery_note %}<p>{{ item.recovery_note }}</p>{% endif %}
         {% if item.recovery %}
         <div class="recovery-replay">
           <div class="stack">
@@ -96,6 +183,11 @@
     </div>
   </section>
 </div>
+{% if run.scrubbed %}
+<p class="muted replay-note">Playback shows scrubbed bundle evidence and stops on the final step.</p>
+{% else %}
 <p class="muted replay-note">This preview uses synthetic frames and sample timings. Playback pauses on the final step.</p>
 {% include "sandbox_impact.html" %}
+{% endif %}
+{% endif %}
 {% endblock %}
