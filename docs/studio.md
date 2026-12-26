@@ -78,6 +78,12 @@ browser-rendered and run on the Studio server without Windows UIA installed.
 - On the [recorded focus-loss step](http://127.0.0.1:8765/sandbox?run=ledger&step=2), choose **Replay recovery** to see the blocker and both attempts in order. Restart the sequence with the same button or move to the next step with the player controls.
 - [Arrange workspace](http://127.0.0.1:8765/audit?run=notes) illustrates a completed UIA-only trace with no external commit.
 
+To regenerate and verify portable scrubbed JSON bundles directly from `ClosedLoopRuntime` + SQLite memory (`invoice_pdf_to_erp`, `spreadsheet_reconciliation`, `window_tiling_summary_draft`) into `web/prototypes/traces/`, run:
+
+```powershell
+python scripts/record_canonical_traces.py
+```
+
 ## Redaction and impact
 
 The **Redaction comparison** slider starts entirely token-masked for the selected

@@ -45,9 +45,13 @@ class ClosedLoopStepRecord(BaseModel):
     """Per-step execution, verification, and bounded recovery metrics."""
 
     step_id: str
+    intent: str = ""
     action_type: str
     risk_tier: RiskTier
     ground_source: GroundSource
+    target_name: str = ""
+    target_bounds: BoundingBox | None = None
+    sanitized_payload: str | None = None
     verified: bool
     roi_ssim: float
     attempts: int = Field(ge=0)
@@ -356,6 +360,7 @@ class ClosedLoopRuntime:
                             ),
                         ),
                         nodes=[],
+                        build_time_ms=0.0,
                     )
                     routed = self.router.ground(
                         query=active_step.intent,
@@ -367,11 +372,13 @@ class ClosedLoopRuntime:
                         step_records.append(
                             ClosedLoopStepRecord(
                                 step_id=active_step.step_id,
+                                intent=active_step.intent,
                                 action_type=active_step.action_type,
                                 risk_tier=(
                                     active_step.risk_tier or RiskTier.REVERSIBLE_UI
                                 ),
                                 ground_source=routed.tier_used,
+                                sanitized_payload=active_step.sanitized_payload,
                                 verified=False,
                                 roi_ssim=1.0,
                                 attempts=0,
@@ -534,9 +541,13 @@ class ClosedLoopRuntime:
                 step_records.append(
                     ClosedLoopStepRecord(
                         step_id=active_step.step_id,
+                        intent=active_step.intent,
                         action_type=active_step.action_type,
                         risk_tier=active_step.risk_tier or RiskTier.REVERSIBLE_UI,
                         ground_source=active_step.target.source,
+                        target_name=active_step.target.name,
+                        target_bounds=active_step.target.bounds,
+                        sanitized_payload=active_step.sanitized_payload,
                         verified=verified,
                         roi_ssim=last_ssim,
                         attempts=attempts,

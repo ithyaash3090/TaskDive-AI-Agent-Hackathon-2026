@@ -518,6 +518,7 @@ class RecoveryAgent:
                     ),
                 ),
                 nodes=[],
+                build_time_ms=0.0,
             )
             routed = self.router.ground(
                 query=spec.target_description,
