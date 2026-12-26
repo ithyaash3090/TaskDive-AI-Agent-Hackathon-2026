@@ -14,6 +14,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from taskdive.agents.app_launcher import (
+    AppLaunchError,
+    DesktopAppResolver,
+    execute_launch_resolution,
+)
 from taskdive.agents.desktop_plan import APPS, MENUS, Action, DesktopError
 from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend
 from taskdive.enclave import PIIEnclave, ScreenCapturer
@@ -78,6 +83,8 @@ def installed_program(app: str) -> Path:
             code = base / "Microsoft VS Code/Code.exe"
             if code.is_file():
                 return code
+    if app not in PROGRAMS:
+        raise DesktopError(f"Couldn’t locate {app.title()} on this PC.")
     exe = PROGRAMS[app][0]
     key = rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{exe}"
     for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
@@ -322,6 +329,8 @@ class WindowsDesktop:
             self.input.verify_point = None
 
     def taskbar_button(self, app):
+        if app not in APPS:
+            return None
         shell = ctypes.windll.user32.FindWindowW("Shell_TrayWnd", None)
         if not shell:
             return None
@@ -341,6 +350,8 @@ class WindowsDesktop:
     def open_app(self, app, *, switch=False):
         self.hwnd = 0
         self.check()
+        if app not in PROGRAMS:
+            return self._open_catalog_app(app)
         current = self.auto.GetForegroundControl()
         if self.identify(current) == app:
             self.hwnd = current.NativeWindowHandle
@@ -372,6 +383,40 @@ class WindowsDesktop:
             "The app opened but its window is blank.",
         )
         return f"{app.title()} is open"
+
+    def _open_catalog_app(self, app: str) -> str:
+        try:
+            resolution = DesktopAppResolver().resolve_launch_plan(app)
+        except AppLaunchError as exc:
+            raise DesktopError(str(exc)) from exc
+
+        before_hwnd = self.auto.GetForegroundWindow()
+        self.check()
+        execute_launch_resolution(resolution)
+
+        def activated():
+            window = self.auto.GetForegroundControl()
+            if window is None or not window.NativeWindowHandle:
+                return None
+            if window.NativeWindowHandle != before_hwnd:
+                return window.NativeWindowHandle
+            if resolution.kind == "browser_url" and self.identify(window) in BROWSERS:
+                return window.NativeWindowHandle
+            return None
+
+        self.hwnd = self.wait(
+            activated, f"Couldn’t verify {resolution.display_name} in front.", 10
+        )
+        detected = self.identify(self.auto.ControlFromHandle(self.hwnd))
+        self.app = detected or app
+        self.fresh_document = False
+        self.wait(
+            lambda: visible_shape(self.frame()),
+            "The app opened but its window is blank.",
+        )
+        if resolution.kind == "browser_url" and resolution.browser_name:
+            return f"{resolution.display_name} opened in {resolution.browser_name}"
+        return f"{resolution.display_name} is open"
 
     def focus_existing(self, app, button):
         names = PROGRAMS[app]

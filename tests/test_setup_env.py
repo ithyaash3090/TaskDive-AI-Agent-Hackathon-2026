@@ -46,3 +46,23 @@ def test_select_llama_asset_names_matches_backend() -> None:
     assert setup_laptop.select_llama_asset_names("b13718", "cpu") == [
         "llama-b13718-bin-win-cpu-x64.zip"
     ]
+
+
+def test_resolve_hud_vlm_config_adapts_to_teammate_hardware(monkeypatch) -> None:
+    from taskdive.hud import live as hud_live
+
+    monkeypatch.setattr(hud_live, "_query_nvidia_vram_mb", lambda: 4096)
+    cuda_cfg = hud_live.resolve_hud_vlm_config()
+    assert cuda_cfg.gpu_layers == 99
+    assert cuda_cfg.timeout_seconds == 35.0
+
+    monkeypatch.setattr(hud_live, "_query_nvidia_vram_mb", lambda: None)
+    monkeypatch.setattr(hud_live, "_has_vulkan_runtime", lambda: True)
+    vulkan_cfg = hud_live.resolve_hud_vlm_config()
+    assert vulkan_cfg.gpu_layers == 99
+    assert vulkan_cfg.timeout_seconds == 60.0
+
+    monkeypatch.setattr(hud_live, "_has_vulkan_runtime", lambda: False)
+    cpu_cfg = hud_live.resolve_hud_vlm_config()
+    assert cpu_cfg.gpu_layers == 0
+    assert cpu_cfg.timeout_seconds == 90.0

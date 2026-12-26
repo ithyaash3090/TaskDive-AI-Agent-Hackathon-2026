@@ -74,7 +74,10 @@ def main(argv: list[str] | None = None) -> int:
         config=cfg,
     )
 
-    prewarmed_ocr = _prewarm_ocr_before_qt() if mode == "live" else None
+    vlm_ready = probe_local_vlm(cfg) or local_models_available(cfg)
+    prewarmed_ocr = (
+        _prewarm_ocr_before_qt() if (mode == "live" or (mode == "desktop" and vlm_ready)) else None
+    )
 
     owned_runner: LlamaServerRunner | None = None
     if mode == "live" and not probe_local_vlm(cfg):
@@ -116,9 +119,21 @@ def main(argv: list[str] | None = None) -> int:
     if mode == "desktop":
         from taskdive.hud.desktop import DesktopRunner
 
-        print("Launching Spotlight with the Qwen 3B Windows controller.")
         window = Spotlight(session, live=True)
-        window.controller = DesktopRunner(window)
+        if vlm_ready and not args.desktop:
+            print("Launching Spotlight in HYBRID mode (Qwen 3B NLP + Qwen3-VL-4B Vision fallback).")
+            live_runner = LiveHudRunner(
+                session,
+                window,
+                config=cfg,
+                ocr_fn=prewarmed_ocr,
+                connect_session=False,
+                auto_start_vlm=True,
+            )
+            window.controller = DesktopRunner(window, vision_fallback=live_runner)
+        else:
+            print("Launching Spotlight with the Qwen 3B Windows controller.")
+            window.controller = DesktopRunner(window)
         app.aboutToQuit.connect(window.controller.cancel)
     elif mode == "demo":
         print("Launching Spotlight in --demo simulation mode (no desktop actions).")
