@@ -1,0 +1,131 @@
+"""Exercise Studio over loopback with the same HTML, assets and CSP users receive."""
+
+import socket
+import threading
+import time
+from urllib.parse import urlsplit
+
+import pytest
+import uvicorn
+from playwright.sync_api import expect
+
+from web.preview import RUNS, app
+
+
+@pytest.fixture(scope="module")
+def studio():
+    config = uvicorn.Config(app, log_level="error", ws="none", lifespan="off")
+    server = uvicorn.Server(config)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        thread = threading.Thread(
+            target=server.run, kwargs={"sockets": [listener]}, daemon=True
+        )
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started:
+                assert thread.is_alive() and time.monotonic() < deadline
+                time.sleep(0.01)
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+
+
+@pytest.mark.parametrize("width", [360, 1024, 1440])
+def test_layouts_and_assets_stay_local(page, studio, width):
+    page.set_viewport_size({"width": width, "height": 800})
+    requests, failures = [], []
+    page.on("request", lambda request: requests.append(request.url))
+    page.on("requestfailed", lambda request: failures.append(request.url))
+    page.on(
+        "response",
+        lambda response: (
+            failures.append(response.url) if response.status >= 400 else None
+        ),
+    )
+    for path in ["/", "/audit", "/sandbox", "/design", "/hud"]:
+        response = page.goto(studio + path)
+        assert response.ok
+        assert "connect-src 'none'" in response.headers["content-security-policy"]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), path
+        expect(page.locator("h1")).to_be_visible()
+    assert all(url.startswith(studio + "/") for url in requests)
+    assert not failures
+
+
+def test_queue_selection_and_recovery_branch(page, studio):
+    page.goto(studio + "/workflows")
+    page.locator("#filter").select_option(label="Recovered")
+    expect(page.locator("#run-detail h2")).to_have_text("Expense reconciliation")
+    expect(page.locator(".run-row:visible")).to_have_count(1)
+    page.locator("#filter").select_option("")
+    expect(page.locator(".run-row:visible")).to_have_count(3)
+    page.get_by_text("Open audit").click()
+    page.get_by_text("Restore ledger focus").click()
+    expect(page.locator("#step-detail")).to_contain_text("FOCUS_LOSS")
+    page.get_by_text("View frame").click()
+    expect(page.locator("#seek")).to_have_value("2")
+    expect(page.locator(".sample-window:visible")).to_contain_text("Expenses")
+
+
+def test_command_preset_opens_the_matching_hud(page, studio):
+    page.goto(studio + "/workflows")
+    page.get_by_label("Sample command").select_option("draft")
+    page.keyboard.press("Control+Space")
+    expect(page.locator("#command")).to_have_value("Draft reminder for [INVOICE_ID_1]")
+
+
+def test_replay_seek_mask_and_audit_return(page, studio):
+    page.goto(studio + "/sandbox")
+    page.locator("#seek").press("End")
+    expect(page.locator(".masked:visible")).to_have_text("[EMAIL_1]")
+    expect(page.locator("#next")).to_be_disabled()
+    page.locator("#mask").click()
+    expect(page.locator(".original:visible")).to_have_text("billing@example.test")
+    page.locator("#mask").click()
+    page.locator("#prev").click()
+    page.get_by_text("Inspect step").click()
+    expect(page.locator("#step-detail h2")).to_have_text("Prepare reminder")
+    expect(page.locator("body")).not_to_contain_text("billing@example.test")
+    page.get_by_text("Replay step").click()
+    expect(page.locator("#seek")).to_have_value("3")
+
+
+def test_replay_stops_and_restarts_without_approving(page, studio):
+    page.clock.install()
+    page.goto(studio + "/sandbox?run=invoice&step=3")
+    page.locator("#play").click()
+    page.clock.fast_forward(2000)
+    expect(page.locator("#seek")).to_have_value("4")
+    expect(page.locator("#play")).to_have_text("Play")
+    expect(page.locator(".explanation .badge:visible")).to_have_text(
+        "Approval required"
+    )
+    page.locator("#play").click()
+    expect(page.locator("#seek")).to_have_value("1")
+    page.locator("#play").click()
+    page.clock.fast_forward(4000)
+    expect(page.locator("#seek")).to_have_value("1")
+
+
+@pytest.mark.parametrize("key", RUNS)
+def test_all_trace_links_have_matching_content(page, studio, key):
+    page.goto(studio + "/sandbox")
+    page.locator("#run").select_option(key)
+    page.get_by_text("Load", exact=True).click()
+    for index, step in enumerate(RUNS[key]["steps"], 1):
+        page.locator(f'[data-step="{index}"]').click()
+        expect(page.locator(".masked:visible")).to_have_text(step["masked"])
+        expect(page.locator(".explanation .badge:visible")).to_have_attribute(
+            "data-risk", step["risk"]
+        )
+        assert f"step={index}" in urlsplit(page.url).query
+
+
+def test_unknown_or_mutating_requests_are_rejected(page, studio):
+    for path in ["/missing", "/audit?run=unknown", "/audit?step=0", "/sandbox?step=99"]:
+        assert page.request.get(studio + path).status == 404
+    assert page.request.post(studio + "/workflows").status == 405

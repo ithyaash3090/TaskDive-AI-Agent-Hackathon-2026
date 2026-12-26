@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="workspace replay">
+  <section class="panel player" aria-label="Sample frames">
+    <div class="section-head">
+      <h2>Frame preview</h2>
+      <button class="btn" id="mask" aria-pressed="true">{{ icon("shield") }}Mask values</button>
+    </div>
+    <div class="stage" id="frames">
+      {% for item in run.steps %}
+      <div class="sample-window" {% if loop.index != step %}hidden{% endif %}>
+        <div class="app-title">{{ icon(run.icon) }}{{ item.app }}</div>
+        <div class="field">
+          <p class="muted">{{ item.field }}</p>
+          <div class="outline">
+            <code class="masked">{{ item.masked }}</code>
+            <code class="original">{{ item.original }}</code>
+            <span>{{ item.route }}</span>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="controls">
+      <button class="btn" id="prev" aria-label="Previous step">{{ icon("back") }}</button>
+      <button class="btn primary" id="play">Play</button>
+      <button class="btn" id="next" aria-label="Next step">{{ icon("chevron") }}</button>
+      <input id="seek" type="range" aria-label="Step" min="1" max="{{ run.steps|length }}" value="{{ step }}">
+      <output for="seek">{{ step }} / {{ run.steps|length }}</output>
+    </div>
+  </section>
+  <section class="panel events" aria-label="Replay events">
+    <div class="section-head"><h2>Replay steps</h2><span class="caption muted">{{ total_ms }} ms</span></div>
+    <ol class="timeline">
+      {% for item in run.steps %}
+      <li>
+        <button class="run-row" data-step="{{ loop.index }}" {% if loop.index == step %}aria-current="step"{% endif %}>
+          <span class="index">{{ loop.index }}</span>{{ item.name }}<span class="route {{ item.route }}">{{ item.route }}</span>
+        </button>
+      </li>
+      {% endfor %}
+    </ol>
+    <div class="explanation" aria-live="polite">
+      {% for item in run.steps %}
+      <div {% if loop.index != step %}hidden{% endif %}>
+        {{ risk(item) }}
+        <p>{{ item.detail }}</p>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+<p class="muted replay-note">Synthetic frames and sample timings only. Playback pauses at the final step. Nothing runs on your desktop.</p>
+{% endblock %}

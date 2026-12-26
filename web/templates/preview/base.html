@@ -1,0 +1,70 @@
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true"><use href="/static/studio-icons.svg#{{ name }}"/></svg>
+{%- endmacro %}
+{% macro risk(item) -%}
+<span class="badge" data-risk="{{ item.risk }}">{{ risks[item.risk] }}</span>
+{%- endmacro %}
+{% macro status(item) -%}
+<span class="status" data-state="{{ item.status }}">{{ item.status }}</span>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ pages[page][0] }} · TaskDive Studio</title>
+  <link rel="stylesheet" href="/static/studio.css">
+  <script defer src="/static/studio.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <aside class="sidebar">
+    <a class="brand" href="/workflows">TaskDive</a>
+    <nav aria-label="Studio">
+      <p class="eyebrow">Workspace</p>
+      {% for slug, (label, symbol) in pages.items() %}
+      <a href="/{{ slug }}?run={{ key }}&amp;step={{ step }}" data-view="{{ slug }}"
+         {% if page == slug %}aria-current="page"{% endif %}>{{ icon(symbol) }}{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <nav aria-label="Prototypes">
+      <p class="eyebrow">Prototypes</p>
+      <a href="/hud">{{ icon("spot") }}Spotlight HUD {{ icon("out") }}</a>
+      <a href="/design">{{ icon("palette") }}Design system {{ icon("out") }}</a>
+    </nav>
+    <div class="sidebar-foot">{{ icon("shield") }}<div>Local preview<p class="muted caption">No agent connected</p></div></div>
+  </aside>
+
+  <main id="content">
+    <header class="page-title">
+      <div>
+        <p class="eyebrow">TaskDive Studio</p>
+        <h1>{{ pages[page][0] }}</h1>
+      </div>
+      <span class="sample">{{ icon("flask") }}Sample data</span>
+    </header>
+    {% if page != 'workflows' %}
+    <div class="run-heading">
+      <div class="stack">
+        <form method="get" action="/{{ page }}">
+          <label for="run" class="muted">Run</label>
+          <select id="run" name="run">
+            {% for slug, sample in runs.items() %}
+            <option value="{{ slug }}" {% if slug == key %}selected{% endif %}>{{ sample.id }} · {{ sample.name }}</option>
+            {% endfor %}
+          </select>
+          <button class="btn">Load</button>
+        </form>
+        {{ status(run) }}
+      </div>
+      {% if page == 'audit' %}
+      <a class="btn" href="/sandbox?run={{ key }}&amp;step={{ step }}">{{ icon("play") }}Replay step</a>
+      {% else %}
+      <a class="btn" href="/audit?run={{ key }}&amp;step={{ step }}" data-view="audit">{{ icon("list") }}Inspect step</a>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

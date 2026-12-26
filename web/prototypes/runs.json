@@ -1,0 +1,162 @@
+{
+  "invoice": {
+    "name": "Invoice reminder",
+    "icon": "mail",
+    "id": "TD-104",
+    "apps": "PDF viewer → Mail",
+    "status": "Needs approval",
+    "steps": [
+      {
+        "name": "Locate attachment",
+        "app": "PDF viewer",
+        "field": "Document",
+        "original": "Invoice statement",
+        "masked": "Invoice statement",
+        "route": "UIA",
+        "ms": 13,
+        "risk": "SAFE_READ",
+        "detail": "The accessibility tree identifies a single attached statement."
+      },
+      {
+        "name": "Read invoice total",
+        "app": "PDF viewer",
+        "field": "Balance due",
+        "original": "$1,240.00",
+        "masked": "$1,240.00",
+        "route": "Vision",
+        "ms": 872,
+        "risk": "SAFE_READ",
+        "detail": "The amount is inside the highlighted crop. The rest of the page stays outside the vision input."
+      },
+      {
+        "name": "Prepare reminder",
+        "app": "Mail",
+        "field": "Subject",
+        "original": "Payment for INV-104",
+        "masked": "Payment for [INVOICE_ID_1]",
+        "route": "UIA",
+        "ms": 22,
+        "risk": "REVERSIBLE_UI",
+        "detail": "The reminder is still a draft. The invoice reference is masked."
+      },
+      {
+        "name": "Review send",
+        "app": "Mail",
+        "field": "Send to",
+        "original": "billing@example.test",
+        "masked": "[EMAIL_1]",
+        "route": "UIA",
+        "ms": 16,
+        "risk": "EXTERNAL_COMMIT",
+        "detail": "Waiting for the operator to review the recipient and message. Nothing has been sent."
+      }
+    ]
+  },
+  "ledger": {
+    "name": "Expense reconciliation",
+    "icon": "sheet",
+    "id": "TD-103",
+    "apps": "Spreadsheet → Ledger",
+    "status": "Recovered",
+    "steps": [
+      {
+        "name": "Read expense row",
+        "app": "Spreadsheet",
+        "field": "Row 14",
+        "original": "Invoice INV-078",
+        "masked": "Invoice [INVOICE_ID_1]",
+        "route": "UIA",
+        "ms": 11,
+        "risk": "SAFE_READ",
+        "detail": "The selected row has a corresponding ledger entry."
+      },
+      {
+        "name": "Restore ledger focus",
+        "app": "Ledger",
+        "field": "Active window",
+        "original": "Expenses",
+        "masked": "Expenses",
+        "route": "UIA",
+        "ms": 36,
+        "risk": "REVERSIBLE_UI",
+        "detail": "Focus moved to a notification. The workflow returned to the ledger before comparing totals.",
+        "blocker": "FOCUS_LOSS"
+      },
+      {
+        "name": "Compare amounts",
+        "app": "Ledger",
+        "field": "Amount",
+        "original": "$258.40",
+        "masked": "$258.40",
+        "route": "Vision",
+        "ms": 695,
+        "risk": "SAFE_READ",
+        "detail": "The canvas field differs from the spreadsheet amount by $2.00."
+      },
+      {
+        "name": "Flag discrepancy",
+        "app": "Spreadsheet",
+        "field": "Review column",
+        "original": "Check amount",
+        "masked": "Check amount",
+        "route": "UIA",
+        "ms": 19,
+        "risk": "REVERSIBLE_UI",
+        "detail": "The row is flagged for review. Neither source amount changed."
+      }
+    ]
+  },
+  "notes": {
+    "name": "Arrange workspace",
+    "icon": "windows",
+    "id": "TD-102",
+    "apps": "Browser → Notes",
+    "status": "Completed",
+    "steps": [
+      {
+        "name": "Find source window",
+        "app": "Browser",
+        "field": "Tab",
+        "original": "Order details",
+        "masked": "Order details",
+        "route": "UIA",
+        "ms": 9,
+        "risk": "SAFE_READ",
+        "detail": "The active tab contains the order summary."
+      },
+      {
+        "name": "Position browser",
+        "app": "Browser",
+        "field": "Position",
+        "original": "Left half",
+        "masked": "Left half",
+        "route": "UIA",
+        "ms": 24,
+        "risk": "REVERSIBLE_UI",
+        "detail": "The browser occupies the left half of the desktop."
+      },
+      {
+        "name": "Position notes",
+        "app": "Notes",
+        "field": "Position",
+        "original": "Right half",
+        "masked": "Right half",
+        "route": "UIA",
+        "ms": 21,
+        "risk": "REVERSIBLE_UI",
+        "detail": "The notes window is aligned beside the browser."
+      },
+      {
+        "name": "Draft follow-up",
+        "app": "Notes",
+        "field": "Customer",
+        "original": "casey@example.test",
+        "masked": "[EMAIL_1]",
+        "route": "UIA",
+        "ms": 18,
+        "risk": "REVERSIBLE_UI",
+        "detail": "The note is ready for local review. No external action was requested."
+      }
+    ]
+  }
+}

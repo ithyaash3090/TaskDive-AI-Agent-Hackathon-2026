@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="composer">
+  <h2>Try a command in Spotlight</h2>
+  <p>Step through a simulated task using the desktop HUD.</p>
+  <form action="/hud" method="get">
+    {{ icon("spot") }}
+    <select name="mode" aria-label="Sample command">
+      <option value="send">Send reminder for [INVOICE_ID_1]</option>
+      <option value="draft">Draft reminder for [INVOICE_ID_1]</option>
+      <option value="read">Read invoice total</option>
+    </select>
+    <button class="btn primary" aria-keyshortcuts="Control+Space">Open Spotlight <kbd>Ctrl + Space</kbd></button>
+  </form>
+</section>
+<div class="workspace">
+  <section class="panel queue">
+    <div class="section-head">
+      <h2>Run queue <span class="badge" aria-live="polite">{{ runs|length }}</span></h2>
+      <select id="filter" aria-label="Filter runs">
+        <option value="">All statuses</option>
+        {% for state in runs.values()|map(attribute="status")|unique %}<option>{{ state }}</option>{% endfor %}
+      </select>
+    </div>
+    {% for slug, item in runs.items() %}
+    <a class="run-row" href="/workflows?run={{ slug }}#run-detail" data-status="{{ item.status }}"
+       {% if slug == key %}aria-current="true"{% endif %}>
+      <span class="tile {{ item.icon }}">{{ icon(item.icon) }}</span>
+      <div>
+        <h3>{{ item.name }}</h3>
+        <p class="muted caption">{{ item.apps }}</p>
+      </div>
+      {{ status(item) }}
+      {{ icon("chevron") }}
+    </a>
+    {% endfor %}
+  </section>
+  <section class="panel run-card" id="run-detail" aria-label="Selected run">
+    <p class="eyebrow">Run {{ run.id }}</p>
+    <h2>{{ run.name }}</h2>
+    <ol class="checklist">
+      {% for item in run.steps %}
+      <li>
+        {% if item.risk == "EXTERNAL_COMMIT" %}{{ icon("pause") }}{% else %}{{ icon("check") }}{% endif %}
+        {{ item.name }}
+        <span class="caption muted">{{ item.app }}</span>
+      </li>
+      {% endfor %}
+    </ol>
+    {% set last = run.steps[-1] %}
+    <div class="checkpoint">
+      {{ risk(last) }}
+      <p>{{ last.detail }}</p>
+      {% if last.risk == 'EXTERNAL_COMMIT' %}<code>{{ last.masked }}</code>{% endif %}
+    </div>
+    <div class="stack">
+      <a class="btn primary" href="/audit?run={{ key }}&amp;step={{ step }}">{{ icon("list") }}Open audit</a>
+      <a class="btn" href="/sandbox?run={{ key }}">{{ icon("play") }}Replay</a>
+    </div>
+  </section>
+</div>
+{% endblock %}
