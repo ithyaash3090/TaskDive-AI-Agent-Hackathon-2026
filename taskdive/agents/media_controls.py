@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import re
-from collections import deque
 from dataclasses import dataclass
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from taskdive.agents.app_controls import (
+    _activate,
     _bind,
     _bind_web,
     _check_root,
+    _document,
     _memory,
     _name,
     _origin,
+    _refreshable,
+    _scan,
+    _search_page,
 )
 from taskdive.agents.app_launcher import (
     AppLaunchError,
@@ -37,8 +41,9 @@ _TRANSPORT = {
     "shuffle": ("enable shuffle", "turn on shuffle"),
     "unshuffle": ("disable shuffle", "turn off shuffle"),
 }
-_VERB = r"(?:play|start playing|resume|pause|skip|next|previous|mute|unmute|shuffle|turn (?:on|off) shuffle)"
+_VERB = r"(?:play|watch|start playing|resume|pause|skip|next|previous|mute|unmute|shuffle|turn (?:on|off) shuffle)"
 _SPOTIFY = "open.spotify.com"
+_YOUTUBE = "www.youtube.com"
 
 
 @dataclass(frozen=True, repr=False)
@@ -51,6 +56,15 @@ class MediaRequest:
 
 def parse_media(command):
     text = POLITE.sub("", command.strip())
+    # Preserve a final playback instruction instead of treating it as query text.
+    text = re.sub(
+        r"\b(?:search(?: for)?|find|look up) (.+?),? (?:and then|then|and) (?:play|watch)"
+        r"(?: it| that| the (?:song|track|video))?(?= (?:on|in|using|via) [\w .-]+$|[.!?]?$)",
+        r"play \1",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(r"\b(?:search|find) and play ", "play ", text, flags=re.I)
     m = re.fullmatch(
         rf"(?:open|start|launch) (.+?)(?:,? (?:and then|and|then) |, )({_VERB}\b.*)",
         text,
@@ -97,7 +111,7 @@ def parse_media(command):
     if simple in _TRANSPORT:
         return MediaRequest(app, simple)
     play = re.fullmatch(
-        r'(?:play|start playing) (?:(?:the )?(?:song|track) )?(?:"([^"]+)"|“([^”]+)”|(.+?))(?: by (.+))?',
+        r'(?:play|watch|start playing) (?:(?:(?:the|a) )?(?:song|track|video) (?:called |named )?)?(?:"([^"]+)"|“([^”]+)”|(.+?))(?: by (.+))?',
         task,
         re.I,
     )
@@ -112,31 +126,17 @@ def parse_media(command):
     return MediaRequest(app, "track", title, artist)
 
 
-def _scan(root, limit=800):
-    """Breadth first so a long library won't hide the toolbar or search box."""
-    queue = deque([root])
-    while queue and limit:
-        node = queue.popleft()
-        limit -= 1
-        yield node
-        if (
-            node is not root
-            and root.ControlTypeName == "DocumentControl"
-            and node.ControlTypeName == "DocumentControl"
-        ):
-            continue
-        if node.ControlTypeName not in {
-            "ImageControl",
-            "TextControl",
-            "EditControl",
-            "ButtonControl",
-            "HyperlinkControl",
-        }:
-            queue.extend(node.GetChildren())
-
-
 def _usable(c):
     return c.IsEnabled and not c.IsOffscreen
+
+
+def _transport_label(control):
+    # Accessible media labels often include the keyboard shortcut, e.g. Pause (k).
+    return re.sub(
+        r"\s+(?:\((?:[a-z]|shift\+[a-z]|space)\)|keyboard shortcut (?:shift\+)?[a-z])$",
+        "",
+        _name(control.Name),
+    )
 
 
 def _button(root, labels):
@@ -145,17 +145,137 @@ def _button(root, labels):
             c
             for c in _scan(root)
             if c.ControlTypeName == "ButtonControl"
-            and _name(c.Name) in labels
+            and _transport_label(c) in labels
             and _usable(c)
         ),
         None,
     )
 
 
+def _video_id(url):
+    if not url or _origin(url) != _YOUTUBE:
+        return None
+    parsed = urlsplit(url)
+    ids = parse_qs(parsed.query).get("v", [])
+    if parsed.path == "/watch" and len(ids) == 1 and re.fullmatch(r"[\w-]{11}", ids[0]):
+        return ids[0]
+    return None
+
+
+def _words(text):
+    return " ".join(re.findall(r"[^\W_]+", text.casefold()))
+
+
+def _video_score(label, req):
+    """Prefer the original release. Never pick an unrelated first result."""
+    title, artist = _words(req.title), _words(req.artist)
+    title = re.sub(r" (?:song|track|video)$", "", title)
+    label = re.sub(r"\s+\d+ (?:hours?|minutes?|seconds?)\b.*$", "", label, flags=re.I)
+    normalized = _words(label)
+    if not title or normalized.startswith(("mix ", "playlist ", "sponsored ")):
+        return 0
+    requested = f" {title} {artist} "
+    if any(
+        f" {word} " in f" {normalized} " and f" {word} " not in requested
+        for word in (
+            "cover",
+            "reaction",
+            "karaoke",
+            "tutorial",
+            "remix",
+            "sped up",
+            "slowed",
+        )
+    ):
+        return 0
+    if artist and f" {artist} " not in f" {normalized} ":
+        return 0
+    if f" {title} " not in f" {normalized} ":
+        return 0
+    core = re.sub(
+        r"\s+(?:(?:official )?(?:music )?(?:video|audio|lyrics?|lyric video)|hd|4k)$",
+        "",
+        normalized,
+    )
+    exact = core in {title, f"{artist} {title}", f"{title} {artist}"}
+    if not exact and len(title.split()) == 1:
+        # A single word should identify a title, not just appear in a longer one.
+        segments = re.split(r"\s+[-–—|]\s+|\s*[\[(]", label)
+        if title not in {_words(part) for part in segments} and not re.match(
+            rf"^{re.escape(title)} (?:song|lyrics?|official|music video|video)\b",
+            normalized,
+        ):
+            return 0
+    return (
+        1
+        + 4 * exact
+        + 2 * ("official" in normalized.split())
+        - int("live" in normalized.split())
+    )
+
+
+def _video_link(root, req, check):
+    best = None
+    score = 0
+    for node in _scan(root, check=check):
+        if node.ControlTypeName != "HyperlinkControl" or not _usable(node):
+            continue
+        value = node.GetValuePattern()
+        video = _video_id(value.Value) if value else None
+        if not video:
+            continue
+        rank = _video_score(node.Name, req)
+        if rank and getattr(node, "AutomationId", "") == "video-title":
+            rank += 10
+        if rank > score:
+            best, score = (node, video), rank
+    return best
+
+
+@_refreshable
+def _player_status(player):
+    """Return the play control and elapsed content time. An ad also shows Pause."""
+    classes = player.ClassName.split()
+    ad = "ad-showing" in classes or "ad-interrupting" in classes
+    button = None
+    elapsed = None
+    for node in _scan(player, 400):
+        if (
+            node.ControlTypeName == "ButtonControl"
+            and "ytp-play-button" in node.ClassName.split()
+        ):
+            if _usable(node):
+                button = node
+        elif (
+            not ad
+            and node.ControlTypeName == "SliderControl"
+            and "ytp-progress-bar" in node.ClassName.split()
+        ):
+            position = node.GetRangeValuePattern()
+            if position and position.Maximum > 0:
+                elapsed = position.Value
+    if button:
+        return button, _transport_label(button), elapsed
+    return None
+
+
 def _track_button(root, req):
     """Bind title, artist and play button to the same result, ignoring the global Play button."""
     title, artist = _name(req.title), _name(req.artist)
-    for row in _scan(root, 650):
+
+    def named_play(label):
+        prefix = "play " + title + " by "
+        if not label.startswith(prefix):
+            return False
+        credit = label[len(prefix) :]
+        return not artist or artist == credit or artist in re.split(r", | and ", credit)
+
+    for row in _scan(root):
+        if row.ControlTypeName == "ButtonControl" and _usable(row):
+            label = _name(row.Name)
+            if named_play(label) or (not artist and label == "play " + title):
+                return row
+            continue
         if (
             row.ControlTypeName not in {"DataItemControl", "ListItemControl"}
             or row.IsOffscreen
@@ -178,14 +298,8 @@ def _track_button(root, req):
             if button.ControlTypeName != "ButtonControl" or not _usable(button):
                 continue
             label = _name(button.Name)
-            if label.startswith("play " + title + " by "):
-                credit = label[len("play " + title + " by ") :]
-                if (
-                    not artist
-                    or artist in re.split(r", | & | and ", credit)
-                    or artist == credit
-                ):
-                    return button
+            if named_play(label):
+                return button
             if (
                 label in {"play", "play " + title}
                 and title in labels
@@ -204,13 +318,7 @@ class MediaPlayer:
         _check_root(self.desktop, self.root, self.origin)
 
     def _invoke(self, button):
-        self.check()
-        action = button.GetPattern(self.auto.PatternId.InvokePattern)
-        if not action or not _usable(button):
-            raise DesktopError("Player does not expose this control.")
-        self.check()
-        if action.Invoke() is False:
-            raise DesktopError("The player rejected the request.")
+        _activate(self.desktop, button, self.check)
 
     def _search(self, query):
         def search_field():
@@ -241,14 +349,22 @@ class MediaPlayer:
         if not v or v.IsReadOnly:
             raise DesktopError("No writable player search box.")
         self.check()
+        field.SetFocus()
+        self.check()
         v.SetValue(query)
         self.desktop.wait(
             lambda: v.Value == query, "Couldn’t verify player search text."
         )
         self.check()
+        if not field.HasKeyboardFocus or field.IsPassword or v.Value != query:
+            raise DesktopError("The player’s search field lost focus.")
+        self.auto.SendKeys("{Enter}", waitTime=0.05)
 
     def _open(self, req):
         name = req.app.casefold()
+        if name == "youtube" and req.action == "track":
+            # A YouTube app shortcut may resolve to an unscoped browser window.
+            name = "youtube.com"
         query = " ".join(part for part in (req.title, req.artist) if part)
         try:
             plan = DesktopAppResolver().resolve_launch_plan(name)
@@ -257,7 +373,9 @@ class MediaPlayer:
         self.origin = None
         if plan.kind == "browser_url":
             self.origin = _origin(plan.url)
-            if self.origin == _SPOTIFY and query:
+            if self.origin == _YOUTUBE and query:
+                self.root = _search_page(self.desktop, plan, query)
+            elif self.origin == _SPOTIFY and query:
                 url = (
                     plan.url.rstrip("/")
                     + "/search/"
@@ -283,12 +401,94 @@ class MediaPlayer:
             self.root = _bind(self.desktop, name, plan=plan)
         self.check()
         self.memory = _memory(self.desktop, self.origin)
-        if query and self.origin != _SPOTIFY:
+        if query and self.origin not in {_SPOTIFY, _YOUTUBE}:
             self._search(query)
+
+    def _play_video(self, req):
+        @_refreshable
+        def find():
+            self.check()
+            return _video_link(self.root, req, self.desktop.check)
+
+        link, video = self.desktop.wait(
+            find, "No matching video visible. Include the song and artist.", 10
+        )
+
+        def check_result():
+            self.check()
+            if _video_id(link.GetValuePattern().Value) != video:
+                raise DesktopError("The selected result changed.")
+
+        _activate(self.desktop, link, check_result)
+
+        @_refreshable
+        def watch_page():
+            self.desktop.check()
+            window = self.auto.ControlFromHandle(self.desktop.hwnd)
+            doc = _document(window, self.origin)
+            if doc and _video_id(doc.GetValuePattern().Value) == video:
+                return doc
+            return None
+
+        self.root = self.desktop.wait(
+            watch_page, "The requested video didn’t open.", 12
+        )
+
+        def verify_page():
+            self.check()
+            if _video_id(self.root.GetValuePattern().Value) != video:
+                raise DesktopError("Video changed before playback could be confirmed.")
+
+        message = "Video opened but playback unconfirmed. Check the player."
+
+        @_refreshable
+        def find_player():
+            verify_page()
+            return next(
+                (
+                    c
+                    for c in _scan(self.root, check=self.desktop.check)
+                    if c.AutomationId == "movie_player"
+                ),
+                None,
+            )
+
+        player = self.desktop.wait(find_player, message, 10)
+
+        def status():
+            verify_page()
+            return _player_status(player)
+
+        button, label, _ = self.desktop.wait(status, message, 10)
+        if label == "play":
+            _activate(self.desktop, button, verify_page)
+
+        first = None
+
+        def advancing():
+            nonlocal first
+            current = status()
+            if current is None:
+                return False
+            _, label, elapsed = current
+            if elapsed is None or label != "pause":
+                first = None
+            elif first is None or elapsed < first:
+                first = elapsed
+            elif elapsed > first:
+                verify_page()
+                return True
+            return False
+
+        self.desktop.wait(advancing, message, 65)
+        return "YouTube playback verified"
 
     def perform(self, req):
         self._open(req)
+        if self.origin == _YOUTUBE and req.action == "track":
+            return self._play_video(req)
 
+        @_refreshable
         def find():
             self.check()
             if self.origin == _SPOTIFY and _button(self.root, {"log in", "sign in"}):
@@ -301,9 +501,9 @@ class MediaPlayer:
                 if (
                     c.ControlTypeName == "ButtonControl"
                     and _usable(c)
-                    and _name(c.Name) in choices
+                    and _transport_label(c) in choices
                 ):
-                    buttons.setdefault(_name(c.Name), []).append(c)
+                    buttons.setdefault(_transport_label(c), []).append(c)
             for label in choices:
                 if label in buttons:
                     if len(buttons[label]) != 1:
@@ -316,11 +516,13 @@ class MediaPlayer:
             "No matching playable item or control. Check the title, artist and login.",
             10,
         )
-        label = _name(button.Name)
+        label = _transport_label(button)
         already_playing = req.action == "track" and bool(_button(self.root, {"pause"}))
+        before = self.desktop.frame() if req.action != "track" else None
         self._invoke(button)
         if req.action == "track":
 
+            @_refreshable
             def started():
                 self.check()
                 labels = (
@@ -334,5 +536,18 @@ class MediaPlayer:
                 started, "Playback unconfirmed. Check the player before retrying.", 6
             )
             return "Play requested · Player shows Pause"
+        inverse = {"pause": "play", "play": "pause", "mute": "unmute", "unmute": "mute"}
+        if req.action in inverse and label != "play/pause":
+
+            @_refreshable
+            def switched():
+                self.check()
+                return _button(self.root, _TRANSPORT[inverse[req.action]])
+
+            self.desktop.wait(switched, "Couldn’t confirm the new player state.")
+        else:
+            self.desktop.wait_for_change(
+                before, "Player control had no visible effect."
+            )
         self.memory.remember(req.action, label)
         return "Playback control invoked"

@@ -103,6 +103,8 @@ retrying. App and operating system permissions remain in effect.
 | --- | --- |
 | `Paint app draw a circle` | Chooses Paint's Oval tool, draws on clear white space and checks the outline. |
 | `Open YouTube website and search for jazz piano` | Checks the search URL for the requested site and query. |
+| `Open YouTube and search for Yellow by Coldplay and play` | Finds a matching video and checks that its timer advances outside ads. |
+| `Open Notes and search for Summer then open it` | Looks for a unique visible result named Summer with an accessible action. |
 | `Open Calculator and click Open Navigation then click Close Navigation` | Uses the current state of the same window for both actions. |
 | `In this app, click Settings` | Uses the foreground window captured before opening TaskDive. |
 | `In Paint, select Brushes` | Looks for a unique, enabled control with that label. |
@@ -118,6 +120,16 @@ selection or setting change after activation. These checks cannot guarantee
 that a remote service completed a request. In Hybrid mode, an unfamiliar
 follow-up can use local vision after the app opens. This path allows pointer
 actions and scrolling inside the requested window or page.
+
+Search alone leaves results open. Add “and play” to start playback in a
+supported player. On YouTube, include the artist to distinguish similar
+titles. TaskDive ranks visible matches and opens the highest-ranked one.
+Keep the tab in front during loading and ads. A login screen, an unavailable
+video or a missing timer can prevent confirmation.
+
+TaskDive checks for links nested inside headings. If an accessible control
+has no action method, it can click the visible target after checking the
+pointer position again. A covered or moved target stops the click.
 
 For Paint, show the Shapes toolbar and leave a blank white area visible.
 Supported shapes are circles, ovals, rectangles, squares, triangles and lines.

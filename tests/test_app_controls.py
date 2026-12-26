@@ -4,8 +4,16 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
 
-from taskdive.agents.app_controls import ControlRequest, control_action, control_sequence, parse_control
+from taskdive.agents.app_controls import (
+    ControlRequest,
+    control_action,
+    control_sequence,
+    parse_control,
+)
 from taskdive.agents.desktop_language import DesktopError, RejectedCommand
+from taskdive.agents.in_app import desktop_steps
+from taskdive.agents.windows_desktop import GuardedInput
+from taskdive.enclave import PIIEnclave
 
 
 @pytest.mark.parametrize(
@@ -99,8 +107,13 @@ def desktop(tmp_path, monkeypatch):
         return result
 
     return SimpleNamespace(
-        auto=auto, wait=wait, check=Mock(), root=root, target=target,
-        frame=Mock(), wait_for_change=Mock(),
+        auto=auto,
+        wait=wait,
+        check=Mock(),
+        root=root,
+        target=target,
+        frame=Mock(),
+        wait_for_change=Mock(),
     )
 
 
@@ -155,8 +168,13 @@ def test_requery_after_first_control_and_stop_when_result_unverified(desktop):
     new.Name = "New"
     new.patterns["invoke"] = Mock()
     second.patterns["invoke"] = Mock()
-    new.patterns["invoke"].Invoke.side_effect = lambda: desktop.root.children.append(second)
-    controls = (parse_control("click New in Notes"), parse_control("click Next in Notes"))
+    new.patterns["invoke"].Invoke.side_effect = lambda: desktop.root.children.append(
+        second
+    )
+    controls = (
+        parse_control("click New in Notes"),
+        parse_control("click Next in Notes"),
+    )
     control_sequence(desktop, controls)
     new.patterns["invoke"].Invoke.assert_called_once()
     second.patterns["invoke"].Invoke.assert_called_once()
@@ -184,3 +202,58 @@ def test_search_submits_only_in_the_verified_field(desktop):
     control_action(desktop, request)
     desktop.auto.SendKeys.assert_called_once_with("{Enter}", waitTime=0.05)
     desktop.wait_for_change.assert_called_once()
+
+
+def test_open_matching_result_after_search(desktop):
+    steps = desktop_steps("Open Notes and search for Summer then open it", PIIEnclave())
+    search, followup = steps[0].controls
+    assert search.value == followup.label == "Summer"
+    result = node("Hyperlink", "Summer")
+    invoke = Mock()
+    result.patterns["invoke"] = invoke
+    desktop.root.children = [
+        node(
+            "Text",
+            "Heading",
+        ),
+        node(name="Summer"),
+    ]
+    desktop.root.children[0].GetChildren = lambda: [result]
+    control_action(desktop, followup)
+    invoke.Invoke.assert_called_once()
+
+
+@pytest.mark.parametrize("covered", [True, False])
+def test_pointer_fallback_rechecks_target_after_moving(desktop, covered):
+    target = desktop.target
+    target.Name = "Library"
+    target.BoundingRectangle = SimpleNamespace(left=10, right=90, top=15, bottom=35)
+    desktop.input = GuardedInput(desktop.check)
+    desktop.input._pag = Mock()
+    text = node("Text", "Library")
+    text.GetParentControl = lambda: target
+    desktop.auto.ControlFromPoint = Mock(
+        side_effect=[text, node(name="Other") if covered else text]
+    )
+    request = parse_control("click Library in Notes")
+    if covered:
+        with pytest.raises(DesktopError, match="covers"):
+            control_action(desktop, request)
+        desktop.input._pag.click.assert_not_called()
+    else:
+        assert control_action(desktop, request) == "Control clicked"
+        desktop.input._pag.click.assert_called_once_with(
+            x=50, y=25, button="left", clicks=1
+        )
+    assert desktop.input.verify_point is None
+
+
+def test_stale_heading_retried_before_dispatch(desktop):
+    stale = Exception("Replaced")
+    stale.hresult = -2147220991
+    invoke = Mock()
+    desktop.target.patterns["invoke"] = invoke
+    desktop.root.GetChildren = Mock(side_effect=[stale, [desktop.target]])
+    desktop.wait = lambda predicate, *_: predicate() or predicate()
+    control_action(desktop, parse_control("click Save in Notes"))
+    invoke.Invoke.assert_called_once()

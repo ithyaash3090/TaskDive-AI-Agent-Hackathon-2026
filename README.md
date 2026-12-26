@@ -63,6 +63,7 @@ steps. Windows permissions, account sign-in and app restrictions still apply.
 | --- | --- |
 | `Open Paint and draw a circle` | Uses the Oval tool on a blank white part of the canvas and checks the outline. |
 | `Open GitHub.com and search for TaskDive` | Opens a search page and checks the site and query. |
+| `Open YouTube and search for Yellow by Coldplay and play it` | Opens a matching video and verifies that playback advances after any pre-roll. |
 | `Open Calculator and click Open Navigation then click Close Navigation` | Finds the second control after the menu opens. |
 | `Open Spotify and play Yellow by Coldplay` | Searches for a song and matches the title and artist. Sign in to the player first. |
 | `In Calculator, click Open Navigation` | Invokes a visible control by its accessibility label. |

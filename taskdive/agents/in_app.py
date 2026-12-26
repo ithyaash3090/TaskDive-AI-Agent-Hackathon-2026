@@ -39,7 +39,7 @@ class ControlSequence:
 
 _LAUNCH = r"(?:open|launch|start|pull up|bring up|go to|use|load|run)"
 _VERB = (
-    r"(?:draw|sketch|create|make|play|pause|search|find|look up|click|tap|press|"
+    r"(?:draw|sketch|create|make|play|watch|pause|search|find|look up|click|tap|press|"
     r"select|choose|pick|expand|collapse|toggle|enable|disable|turn on|turn off|"
     r"show|go to|navigate to|view|fill|set|type|write|enter|calculate|perform|scroll)"
 )
@@ -101,6 +101,15 @@ def _controls(request, foreground):
         raise RejectedCommand("Use up to eight controls at a time.")
     controls = []
     for part in parts:
+        if controls and controls[-1].operation == "search" and re.fullmatch(
+            r"(?:open|click|click on) (?:it|that|the result|the matching result)[.!?]?",
+            part, re.I,
+        ):
+            search = controls[-1]
+            controls.append(
+                ControlRequest(search.app, "open_result", search.value, hwnd=search.hwnd)
+            )
+            continue
         part = re.sub(
             r"^(?:show|view|navigate to|go to|open) (?:the )?",
             "open the ",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections import deque
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -166,6 +167,24 @@ def _window_matches(desktop, window, app, plan=None):
     return _ident(Path(exe).stem) == _ident(app.removesuffix(".exe"))
 
 
+def _refreshable(lookup):
+    """Retry a read when Windows UIA reports an element replaced during rendering."""
+
+    @wraps(lookup)
+    def read(*args, **kwargs):
+        try:
+            return lookup(*args, **kwargs)
+        except Exception as exc:
+            # COMError isn't available on non-Windows test hosts.
+            code = getattr(exc, "hresult", getattr(exc, "winerror", None))
+            if code != -2147220991:  # UIA_E_ELEMENTNOTAVAILABLE
+                raise
+        return None
+
+    return read
+
+
+@_refreshable
 def _document(window, origin):
     """Only match top-level visible documents of a catalog HTTPS origin."""
     queue = deque([window])
@@ -193,6 +212,7 @@ def _bind_web(desktop, plan, *, new_page=False, matches=None):
     if not origin:
         raise DesktopError("Invalid catalog site.")
 
+    @_refreshable
     def active():
         window = desktop.auto.GetForegroundControl()
         if not window or not window.NativeWindowHandle:
@@ -269,6 +289,8 @@ def _bind(desktop, app, *, plan=None, search=None):
         if search and _origin(plan.url) in _SEARCH_ROUTES:
             return _search_page(desktop, plan, search)
         return _bind_web(desktop, plan)
+    if plan.kind in {"file", "folder"}:
+        raise DesktopError("Open the file first, then use ‘in this app’.")
     if _ident(plan.display_name) != _ident(app.removesuffix(".exe")):
         raise DesktopError("Use the exact installed desktop app name.")
     desktop.check()
@@ -285,19 +307,106 @@ def _bind(desktop, app, *, plan=None, search=None):
     return window
 
 
-def _find(desktop, root, request):
+def _scan(root, limit=1400, *, check=None, exhaustive=False):
+    """Walk visible controls, including links nested inside accessible headings."""
     queue = deque([root])
-    seen = 0
+    while queue:
+        if not limit:
+            if exhaustive:
+                raise DesktopError(
+                    "Too many controls. Narrow the view before retrying."
+                )
+            return
+        limit -= 1
+        if check and limit % 16 == 0:
+            check()
+        control = queue.popleft()
+        kind = control.ControlTypeName
+        if (
+            kind == "DocumentControl"
+            and control is not root
+            and root.ControlTypeName == kind
+        ):
+            continue
+        if control.IsOffscreen and kind not in {"GroupControl", "PaneControl"}:
+            continue
+        yield control
+        if kind not in {
+            "EditControl",
+            "ImageControl",
+            "HyperlinkControl",
+            "ButtonControl",
+        }:
+            queue.extend(control.GetChildren())
+
+
+def _pointer_click(desktop, control, check):
+    """Click only if a fresh hit test still belongs to the same accessible target."""
+    check()
+    rect = control.BoundingRectangle
+    if rect.left >= rect.right or rect.top >= rect.bottom:
+        raise DesktopError("The control has no visible click target.")
+    x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
+
+    def verify(px, py):
+        check()
+        if (
+            control.BoundingRectangle != rect
+            or not control.IsEnabled
+            or control.IsOffscreen
+        ):
+            raise DesktopError("The control moved or became unavailable.")
+        node = desktop.auto.ControlFromPoint(px, py)
+        for _ in range(12):
+            if not node:
+                break
+            if desktop.auto.ControlsAreSame(node, control):
+                return
+            if node.ControlTypeName in _KINDS | {"DocumentControl", "WindowControl"}:
+                break
+            node = node.GetParentControl()
+        raise DesktopError("Another control covers the requested target.")
+
+    verify(x, y)
+    backend = desktop.input
+    previous = backend.verify_point
+    backend.verify_point = verify
+    try:
+        backend.move_to(x, y, duration=0.06)
+        backend.click(x, y)
+    finally:
+        backend.verify_point = previous
+
+
+def _activate(desktop, control, check):
+    """Use a single action. Never retry a dispatched click on a slow response."""
+    name = control.Name
+
+    def validate():
+        check()
+        if control.IsOffscreen or not control.IsEnabled or control.Name != name:
+            raise DesktopError("The requested control changed.")
+
+    pattern = control.GetPattern(desktop.auto.PatternId.InvokePattern)
+    validate()
+    if pattern:
+        if pattern.Invoke() is False:
+            raise DesktopError("The application rejected the action.")
+    else:
+        _pointer_click(desktop, control, validate)
+
+
+def _find(desktop, root, request):
     found = None
     kinds = {"EditControl"} if request.operation in {"fill", "search"} else _KINDS
-    while queue:
-        desktop.check()
-        control = queue.popleft()
-        seen += 1
-        if seen > 1100:
-            raise DesktopError("Too many controls. Narrow the view before retrying.")
-        if control.IsOffscreen:
-            continue
+    if request.operation == "open_result":
+        kinds = {
+            "HyperlinkControl",
+            "ListItemControl",
+            "DataItemControl",
+            "TreeItemControl",
+        }
+    for control in _scan(root, check=desktop.check, exhaustive=True):
         if (
             control.ControlTypeName in kinds
             and _matches(control, request)
@@ -308,18 +417,6 @@ def _find(desktop, root, request):
                     "Multiple controls match. Narrow the view and try again."
                 )
             found = control
-        if (
-            control is not root
-            and control.ControlTypeName == "DocumentControl"
-            and root.ControlTypeName == "DocumentControl"
-        ):
-            continue
-        if control.ControlTypeName not in {
-            "EditControl",
-            "TextControl",
-            "ImageControl",
-        }:
-            queue.extend(control.GetChildren())
     return found
 
 
@@ -370,7 +467,8 @@ def bind_controls(desktop, request):
         root = desktop.auto.ControlFromHandle(request.hwnd)
     else:
         root = _bind(
-            desktop, request.app,
+            desktop,
+            request.app,
             search=request.value if request.operation == "search" else None,
         )
     origin = (
@@ -398,7 +496,12 @@ def control_sequence(desktop, requests):
             root = desktop.wait(
                 lambda: _document(window, origin), "The website changed. Stopped."
             )
-        if not index and request.operation == "search" and origin in _SEARCH_ROUTES and not request.hwnd:
+        if (
+            not index
+            and request.operation == "search"
+            and origin in _SEARCH_ROUTES
+            and not request.hwnd
+        ):
             _check_root(desktop, root, origin)
             result = "Opened the requested search page"
         else:
@@ -407,6 +510,7 @@ def control_sequence(desktop, requests):
 
 
 def _perform_control(desktop, request, root, origin):
+    @_refreshable
     def locate():
         _check_root(desktop, root, origin)
         return _find(desktop, root, request)
@@ -429,6 +533,15 @@ def _perform_control(desktop, request, root, origin):
             raise DesktopError("The application or control changed. Stopped.")
 
     check()
+    if op == "open_result":
+        before = desktop.frame()
+        if control.ControlTypeName != "HyperlinkControl" and not control.GetPattern(
+            auto.PatternId.InvokePattern
+        ):
+            raise DesktopError("The item is visible but has no verified Open action.")
+        _activate(desktop, control, check)
+        desktop.wait_for_change(before, "Couldn’t verify the result opened.")
+        return "Opened the matching result"
     if op in {"fill", "search"}:
         if control.IsPassword:
             raise DesktopError("Password fields require manual entry.")
@@ -447,12 +560,9 @@ def _perform_control(desktop, request, root, origin):
             )
             before = desktop.frame()
             if button and button.ControlTypeName == "ButtonControl":
-                pattern = button.GetPattern(auto.PatternId.InvokePattern)
-                if not pattern or value.Value != request.value:
+                if value.Value != request.value:
                     raise DesktopError("Couldn’t confirm the search button.")
-                check()
-                if pattern.Invoke() is False:
-                    raise DesktopError("The search button did not respond.")
+                _activate(desktop, button, check)
             else:
                 control.SetFocus()
                 check()
@@ -485,7 +595,8 @@ def _perform_control(desktop, request, root, origin):
                 expand.Expand()
             expected = 0 if op == "collapse" else 1
             desktop.wait(
-                lambda: expand.ExpandCollapseState == expected, "Menu state unconfirmed."
+                lambda: expand.ExpandCollapseState == expected,
+                "Menu state unconfirmed.",
             )
             return "Control collapsed" if op == "collapse" else "Control expanded"
         if op != "open the":
@@ -497,7 +608,10 @@ def _perform_control(desktop, request, root, origin):
         "toggle": (auto.PatternId.TogglePattern, "Toggle", "Switch toggled"),
     }
     key = "activate/" + control.ControlTypeName
-    for method in memory.preferred(key, methods):
+    choices = memory.preferred(key, methods)
+    if op == "open the":
+        choices = ["invoke", "select"]
+    for method in choices:
         pattern_id, action, result = methods[method]
         pattern = control.GetPattern(pattern_id)
         if pattern:
@@ -507,11 +621,18 @@ def _perform_control(desktop, request, root, origin):
             if getattr(pattern, action)() is False:
                 raise DesktopError("Control action failed. Check the application.")
             if method == "invoke":
-                desktop.wait_for_change(before, "Control invoked but no visible result.")
+                desktop.wait_for_change(
+                    before, "Control invoked but no visible result."
+                )
             elif method == "select":
                 desktop.wait(lambda: pattern.IsSelected, "Selection unconfirmed.")
             else:
-                desktop.wait(lambda: pattern.ToggleState != previous, "Switch unchanged.")
+                desktop.wait(
+                    lambda: pattern.ToggleState != previous, "Switch unchanged."
+                )
             memory.remember(key, method)
             return result
-    raise DesktopError("This control does not expose an accessible action.")
+    before = desktop.frame()
+    _pointer_click(desktop, control, check)
+    desktop.wait_for_change(before, "Clicked the control but no visible result.")
+    return "Control clicked"
