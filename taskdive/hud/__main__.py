@@ -7,6 +7,8 @@ import os
 import sys
 from pathlib import Path
 
+# Installed tray launchers still check hud.MODEL before switching runtimes.
+from taskdive.agents.desktop_plan import MODEL as MODEL
 from taskdive.config import VLMConfig
 from taskdive.enclave.enclave import RapidOCRAdapter
 from taskdive.graph import LlamaServerRunner
@@ -83,7 +85,7 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
         config=cfg,
     )
 
-    # An explicit 3B session must work without probing port 8080 or loading OCR.
+    # An explicit desktop session must work without probing port 8080 or loading OCR.
     hybrid = mode == "desktop" and not args.desktop and (
         probe_local_vlm(cfg) or local_models_available(cfg)
     )
@@ -167,6 +169,17 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
             session, window, config=cfg, ocr_fn=prewarmed_ocr
         )
 
+    if mode != "demo":
+        import sqlite3
+
+        from taskdive.hud.workflows import WorkflowLink, open_workflows, state_dir
+
+        try:
+            window.workflow_link = WorkflowLink(window, state_dir())
+            window.enable_workflows(open_workflows)
+            app.aboutToQuit.connect(window.workflow_link.close)
+        except (OSError, sqlite3.Error):
+            print("Workflows unavailable. Check the local data folder.", file=sys.stderr)
     if not args.no_hotkey:
         window.enable_hotkey()
     if args.background and window.hotkey.hwnd:

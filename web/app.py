@@ -1,18 +1,19 @@
-"""Live FastAPI Studio backend (/workflows, /audit, and JSON telemetry APIs)."""
+"""The local workflow website, ledger APIs and optional inspection tools."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from taskdive.bus import InMemoryEventBus
 from taskdive.memory.store import AuditRunRecord, TaskDiveMemoryStore
@@ -25,7 +26,7 @@ from taskdive.sandbox.exporter import (
 from .audit_frames import FrameView, sample_frame_png
 from .audit_views import audit_context, audit_ledger_run, audit_samples
 from .replay_views import trace_replay
-from .workflow_views import ledger_workflow, sample_workflows
+from .workspace import workspace_routes
 
 ROOT = Path(__file__).resolve().parent
 PROTOTYPES_DIR = ROOT / "prototypes"
@@ -64,13 +65,15 @@ def create_studio_app(
     bus: InMemoryEventBus | None = None,
     traces_dir: Path | str | None = PROTOTYPES_DIR / "traces",
     extra_traces_dirs: Sequence[Path | str] = (),
+    *,
+    spotlight: Callable | None = None,
+    inspectors: bool = False,
 ) -> FastAPI:
     """Create the FastAPI Studio application wired to TaskDiveMemoryStore."""
     store = memory_store or TaskDiveMemoryStore(":memory:")
     event_bus = bus or InMemoryEventBus()
     templates = Jinja2Templates(directory=ROOT / "templates" / "preview")
-    sample_runs = _load_sample_runs()
-    workflow_samples = sample_workflows(sample_runs)
+    sample_runs = _load_sample_runs() if inspectors else {}
     recorded_audits = audit_samples(sample_runs)
     exporter = TraceExporter()
     trace_cache: dict[str, SandboxTraceBundle] = {}
@@ -85,7 +88,14 @@ def create_studio_app(
                 bundle = exporter.load_bundle(p)
                 trace_cache[bundle.bundle_id] = bundle
 
-    app = FastAPI(title="TaskDive Studio", openapi_url=None)
+    app = FastAPI(title="TaskDive", openapi_url=None)
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
+    )
+    tools = APIRouter()
+    app.include_router(workspace_routes(
+        store, spotlight or (lambda command=None: {"connected": False})
+    ))
     app.state.memory_store = store
     app.state.event_bus = event_bus
     app.state.trace_cache = trace_cache
@@ -97,6 +107,8 @@ def create_studio_app(
     @app.middleware("http")
     async def zero_egress_csp(request: Request, call_next: Any) -> Any:
         response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; connect-src 'self'; object-src 'none'; "
             "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
@@ -150,42 +162,7 @@ def create_studio_app(
         plans = [p.model_dump(mode="json") for p in store.list_recovery_plans()]
         return {"recovery_plans": plans, "count": len(plans)}
 
-    @app.get("/workflows")
-    def workflows_page(
-        request: Request, run: str | None = None, step: int | None = None
-    ) -> Any:
-        # Keep the ledger and recorded examples labeled even if their IDs overlap.
-        ledger = {}
-        for entry in store.list_runs(limit=20):
-            record, records = store.get_run_detail(entry.run_id)
-            if record is not None:
-                ledger[record.run_id] = ledger_workflow(record, records)
-        if run and run not in ledger:
-            record, records = store.get_run_detail(run)
-            if record is not None:
-                ledger[run] = ledger_workflow(record, records)
-
-        runs = {**ledger, **{key: item for key, item in workflow_samples.items() if key not in ledger}}
-        key = run if run in runs else next(iter(ledger), "")
-        selected = runs.get(key)
-        step_count = len(selected["steps"]) if selected else 0
-        current_step = step if step is not None and 1 <= step <= step_count else step_count
-        return templates.TemplateResponse(
-            request=request,
-            name="workflows.html",
-            context={
-                "page": "workflows",
-                "pages": {slug: item for slug, item in PAGES.items() if slug != "privacy"},
-                "key": key,
-                "step": current_step,
-                "risks": RISKS,
-                "ledger_view": True,
-                "workflow_runs": runs,
-            },
-            headers={"Cache-Control": "no-store"},
-        )
-
-    @app.get("/audit")
+    @tools.get("/audit")
     def audit_page(
         request: Request, run: str | None = None, step: int | None = None
     ) -> Any:
@@ -225,7 +202,7 @@ def create_studio_app(
             headers={"Cache-Control": "no-store"},
         )
 
-    @app.get("/sandbox")
+    @tools.get("/sandbox")
     def sandbox_page(
         request: Request, run: str | None = None, step: int | None = None
     ) -> Any:
@@ -260,7 +237,7 @@ def create_studio_app(
             },
         )
 
-    @app.get("/audit/frame/{run}/{step}/{view}")
+    @tools.get("/audit/frame/{run}/{step}/{view}")
     def sample_audit_frame(
         run: str, step: int, view: FrameView
     ) -> Response:
@@ -323,7 +300,22 @@ def create_studio_app(
             )
         return Response(content=png_bytes, media_type="image/png")
 
+    if inspectors:
+        app.include_router(tools)
     return app
 
 
-app = create_studio_app()
+def build_live_studio_app() -> FastAPI:
+    from functools import partial
+
+    from taskdive.hud.workflows import request_spotlight, state_dir
+
+    directory = state_dir()
+    return create_studio_app(
+        memory_store=TaskDiveMemoryStore(directory / "taskdive.sqlite3"),
+        extra_traces_dirs=(directory / "traces",),
+        spotlight=partial(request_spotlight, directory),
+    )
+
+
+app = build_live_studio_app()

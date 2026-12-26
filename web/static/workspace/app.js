@@ -1,0 +1,331 @@
+const $ = (selector) => document.querySelector(selector);
+const dialog = $("dialog"), prompt = $("#command"), editor = $("#editor");
+const storageKey = "taskdive.saved.v1";
+const types = {
+  task: ["New task", "What should TaskDive do?", "Open File Explorer"],
+  note: ["Quick note", "Note text", "Pick up the parcel after work"],
+  calc: ["Calculate", "Expression", "24 × 34"],
+  windows: ["Arrange windows"]
+};
+let tasks = [], saved = [], spotlight = {}, view = "recent", limit = 10;
+let kind, editing, selected, toastTimer, requestNumber = 0;
+
+function node(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS(svg.namespaceURI, "use");
+  use.setAttribute("href", "#" + name);
+  svg.setAttribute("aria-hidden", "true");
+  svg.append(use);
+  return svg;
+}
+function button(label, action, name = "secondary") {
+  const el = node("button", label, name);
+  el.onclick = action;
+  return el;
+}
+function message(selector, text = "") {
+  $(selector).textContent = text;
+  $(selector).hidden = !text;
+}
+function toast(text) {
+  clearTimeout(toastTimer);
+  message(".toast", text);
+  toastTimer = setTimeout(() => message(".toast"), 3900);
+}
+function readSaved() {
+  try {
+    const data = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    saved = data.filter(item => typeof item?.name === "string" && item.id);
+  } catch {
+    saved = [];
+  }
+}
+function persist(items) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(items));
+  } catch {
+    message("#error", "This browser could not save your changes. Check local storage.");
+    return false;
+  }
+  saved = items;
+  return true;
+}
+function taskType(name) {
+  if (/\b(snap|move|restore|left|right|maximize|minimize|arrange)\b/i.test(name)) return "windows";
+  if (/note ?pad|text editor/i.test(name)) return "note";
+  if (/calc|\d\s*[*/+×÷-]\s*\d/i.test(name)) return "calc";
+  return "task";
+}
+function status(task) {
+  const state = task.status.toUpperCase();
+  if (state === "COMPLETED") return ["Completed", "completed"];
+  if (state === "FAILED") return ["Failed", "failed"];
+  if (["INTERRUPTED", "CANCELLED", "CANCELED"].includes(state)) return ["Stopped", "stopped"];
+  if (state === "AWAITING_APPROVAL") return ["Needs approval", "running"];
+  return [state.charAt(0) + state.slice(1).toLowerCase().replaceAll("_", " "), "running"];
+}
+function stamp(created) {
+  const date = new Date(created), today = new Date(), yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  let day = date.toLocaleDateString(undefined, {
+    month: "short", day: "numeric", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric"
+  });
+  if (date.toDateString() === today.toDateString()) day = "Today";
+  if (date.toDateString() === yesterday.toDateString()) day = "Yesterday";
+  const time = node("time", day + " · " + date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+  time.dateTime = created;
+  return time;
+}
+function row(task) {
+  const isSaved = view === "saved";
+  const el = button("", () => isSaved ? compose("task", task) : inspect(task), "row");
+  const type = taskType(task.name);
+  const app = node("span", "", "app-icon " + type);
+  app.append(icon(type));
+  const title = node("span", "", "title");
+  title.append(node("span", task.name), stamp(task.created));
+  el.append(app, title);
+  if (!isSaved) {
+    const [label, tone] = status(task);
+    el.append(node("span", label, "badge " + tone));
+  }
+  el.append(icon("next"));
+  return el;
+}
+function render() {
+  const isSaved = view === "saved", query = $("#query").value.trim().toLowerCase();
+  const filter = $("#status").value;
+  message("#count", saved.length || "");
+  $(".filter").hidden = isSaved;
+  $(".filter").classList.toggle("active", !!filter);
+  $(".filter").title = filter ? $("#status").selectedOptions[0].text : "Filter by status";
+  const matches = (isSaved ? saved : tasks).filter(task =>
+    task.name.toLowerCase().includes(query) && (!filter || status(task)[1] === filter));
+  const focusIndex = [...$("#list").children].indexOf(document.activeElement);
+  $("#list").replaceChildren(...matches.slice(0, limit).map(row));
+  if (focusIndex >= 0) $("#list").children[focusIndex]?.focus({ preventScroll: true });
+  $("#more").hidden = matches.length <= limit;
+  $(".empty").hidden = matches.length > 0;
+  if (matches.length) return;
+  const filtered = query || filter;
+  $(".empty h2").textContent = filtered ? "No matching tasks" : isSaved ? "No saved tasks" : "No tasks yet";
+  $(".empty p").textContent = filtered ? "Try another search or clear the filters." : isSaved
+    ? "Save a task on this device to use it again." : "Choose a workflow or start with your own task.";
+  $(".empty button").textContent = filtered ? "Clear filters" : "New task";
+  $(".empty button").onclick = () => filtered ? switchView(view) : compose();
+}
+function switchView(next) {
+  view = next;
+  for (const el of document.querySelectorAll(".views button")) el.setAttribute("aria-pressed", el.id === view);
+  $("#query").value = $("#status").value = "";
+  limit = 10;
+  render();
+}
+
+async function refresh() {
+  const current = ++requestNumber;
+  try {
+    const response = await fetch("/api/workflows", { signal: AbortSignal.timeout(4500) });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (current !== requestNumber) return;
+    const changed = JSON.stringify(data.tasks) !== JSON.stringify(tasks);
+    tasks = data.tasks;
+    spotlight = data.spotlight;
+    message("#notice");
+    if (changed || !$("#list").children.length && $(".empty").hidden) render();
+    if (changed && selected && dialog.open) {
+      const currentTask = tasks.find(item => item.id === selected.id);
+      if (currentTask && currentTask.status !== selected.status) inspect(currentTask);
+    }
+  } catch {
+    if (current !== requestNumber) return;
+    spotlight = {};
+    message("#notice", "Can’t update tasks. Reconnecting to TaskDive…");
+  }
+  $("#spotlight").classList.toggle("online", !!spotlight.connected);
+  $(".keys").hidden = !spotlight.shortcut;
+  $("#connection").textContent = spotlight.connected ? "Spotlight" : "Spotlight offline";
+  $("#spotlight").title = spotlight.connected ? "Open Spotlight" : "How to connect Spotlight";
+}
+
+function show(title, type, form = false) {
+  message("#error");
+  $("#dialog-title").textContent = title;
+  $("dialog .app-icon").className = "app-icon " + type;
+  $("dialog .app-icon").replaceChildren(icon(type));
+  editor.hidden = !form;
+  $("#details").hidden = form;
+  $("#details").replaceChildren();
+  if (!dialog.open) dialog.showModal();
+}
+function compose(type = "task", task = null) {
+  kind = type;
+  editing = task;
+  const [title, label, example] = types[type];
+  editor.reset();
+  $("#save-info").open = false;
+  $("#remove").hidden = !editing;
+  $("#save").textContent = editing ? "Save changes" : "Save task";
+  const windows = type === "windows";
+  $("#arrange").hidden = !windows;
+  $("#prompt").hidden = prompt.hidden = prompt.disabled = windows;
+  $("#prompt").textContent = label || "";
+  prompt.placeholder = example || "";
+  prompt.value = task?.name || "";
+  $("#hint").textContent = windows ? "Choose an app that’s already open. Review the command in Spotlight."
+    : "Review the command in Spotlight and press Enter to start.";
+  show(task ? "Saved task" : title, type, true);
+  (windows ? $("#application") : prompt).focus();
+}
+function command() {
+  const text = prompt.value.trim();
+  let value = text;
+  if (kind !== "windows" && !text) throw new Error("Enter a task first.");
+  if (/[\r\n\t]/.test(text)) throw new Error("Use a single line of text for Spotlight.");
+  if (kind === "note") {
+    if (text.length > 512 || text.includes('"')) throw new Error("Use up to 512 characters without double quotes.");
+    value = 'Open Notepad and type "' + text + '"';
+  } else if (kind === "calc") {
+    const expression = text.replace(/[×x]/gi, "*").replaceAll("÷", "/").replace(/\s*([+*/-])\s*/g, "$1");
+    if (!/^\d{1,12}(?:\.\d{1,10})?(?:[+*/-]\d{1,12}(?:\.\d{1,10})?){1,5}$/.test(expression))
+      throw new Error("Enter a simple calculation such as 24 × 34.");
+    if (/\/0+(?:\.0+)?(?=[+*/-]|$)/.test(expression)) throw new Error("Can’t divide by zero.");
+    value = "Open Calculator and calculate " + expression;
+  } else if (kind === "windows") {
+    const app = $("#application").value, mode = $("#position").value;
+    value = ["left", "right"].includes(mode) ? "Move " + app + " to the " + mode
+      : (mode === "restore" ? "Restore " : "Maximize ") + app;
+  }
+  if (value.length > (spotlight.limit || 800)) throw new Error("Shorten the task to fit in Spotlight.");
+  return value;
+}
+
+async function present(value = "") {
+  const trigger = value ? $("#editor .primary") : $("#spotlight");
+  if (trigger.disabled) return;
+  trigger.disabled = true;
+  try {
+    const response = await fetch("/api/spotlight", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-TaskDive": "workflows" },
+      body: JSON.stringify({ command: value }), signal: AbortSignal.timeout(4800)
+    });
+    if (response.status === 503) {
+      if (!value) {
+        show("Connect Spotlight", "task");
+        $("#details").append(node("p", "Start TaskDive from the Windows tray. For first-time setup, run Setup-Spotlight.cmd in the TaskDive folder."),
+          button("Reconnect", () => present()));
+        return;
+      }
+      throw new Error("Spotlight is offline. Start it on this PC, then try again or save your task for later.");
+    }
+    if (!response.ok) {
+      const { detail } = await response.json();
+      throw new Error(typeof detail === "string" ? detail : "Check the task and try again.");
+    }
+    dialog.close();
+    if (value) {
+      switchView("recent");
+      toast("Review the task in Spotlight and press Enter to start.");
+    }
+  } catch (error) {
+    const text = error.name === "Error" ? error.message : "Can’t reach TaskDive. Check the local app and try again.";
+    if (dialog.open) message("#error", text);
+    else toast(text);
+  } finally {
+    trigger.disabled = false;
+    refresh();
+  }
+}
+async function inspect(task) {
+  selected = task;
+  show("Task details", taskType(task.name));
+  const panel = $("#details");
+  const [label, tone] = status(task);
+  const meta = node("div", "", "metadata");
+  meta.append(stamp(task.created), node("span", label, "badge " + tone));
+  const name = node("p", task.name);
+  panel.append(meta, name);
+  if (task.live) {
+    panel.append(button("Open Spotlight", () => present()));
+    return;
+  }
+  const info = node("div");
+  panel.append(info);
+  try {
+    const response = await fetch("/api/workflows/" + encodeURIComponent(task.id));
+    if (!response.ok) throw new Error();
+    const detail = await response.json();
+    if (detail.steps.length) {
+      const steps = node("ol");
+      for (const step of detail.steps) {
+        const item = node("li", step.name);
+        if (step.ms) item.append(node("div", step.ms + " ms", "caption"));
+        steps.append(item);
+      }
+      info.append(steps);
+    }
+    if (detail.elapsed_ms) info.append(node("p", "Duration · " + detail.elapsed_ms + " ms", "caption"));
+  } catch {
+    info.append(node("p", "Couldn’t load task details."), button("Retry", () => inspect(task)));
+  }
+}
+
+$("#new").onclick = () => compose();
+$("#spotlight").onclick = () => present();
+$("#dismiss").onclick = () => dialog.close();
+dialog.addEventListener("close", () => {
+  prompt.value = "";
+  $("#details").replaceChildren();
+  editing = selected = null;
+});
+for (const el of document.querySelectorAll(".tile")) el.onclick = () => compose(el.dataset.kind);
+for (const el of document.querySelectorAll(".views button")) el.onclick = () => switchView(el.id);
+for (const id of ["#query", "#status"]) $(id).oninput = () => { limit = 10; render(); };
+$("#more").onclick = () => { limit += 10; render(); };
+$("#save").onclick = () => {
+  try {
+    const item = { name: command(), id: editing?.id || crypto.randomUUID(), created: new Date().toISOString() };
+    if (!persist([item, ...saved.filter(task => task.id !== item.id)])) return;
+    dialog.close();
+    switchView("saved");
+    toast("Task saved on this device.");
+  } catch (error) {
+    message("#error", error.message);
+  }
+};
+$("#remove").onclick = () => {
+  if (!persist(saved.filter(item => item.id !== editing.id))) return;
+  dialog.close();
+  render();
+  toast("Saved task removed.");
+};
+editor.onsubmit = (event) => {
+  event.preventDefault();
+  message("#error");
+  try { present(command()); }
+  catch (error) { message("#error", error.message); }
+};
+prompt.onkeydown = (event) => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    editor.requestSubmit();
+  }
+};
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey && event.code === "Space" && !dialog.open && !event.repeat) {
+    event.preventDefault();
+    present();
+  }
+});
+window.addEventListener("storage", () => { readSaved(); render(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+readSaved();
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 2500);

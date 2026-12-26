@@ -214,7 +214,7 @@ def worker(version, signals, check):
     os.environ["TASKDIVE_STATE_DIR"] = str(ROOT / ".taskdive")
     from taskdive.hud import __main__ as hud
 
-    if not hud.MODEL.is_file() or not hud.local_models_available():
+    if not hud.local_models_available():
         raise RuntimeError("Hybrid model files missing. Run Setup-Spotlight.cmd.")
     if check:
         import inspect

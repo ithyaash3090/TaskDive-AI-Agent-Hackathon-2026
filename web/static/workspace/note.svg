@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 180" fill="none">
+  <defs>
+    <filter id="shadow" x="-55%" y="-55%" width="220%" height="240%">
+      <feDropShadow dx="2" dy="10" stdDeviation="7" flood-color="#302095" flood-opacity=".21"/>
+      <feDropShadow dx="1" dy="3" stdDeviation="2" flood-color="#302095" flood-opacity=".16"/>
+    </filter>
+    <filter id="lift" x="-50%" y="-50%" width="210%" height="230%">
+      <feDropShadow dx="1.5" dy="3" stdDeviation="1.6" flood-color="#302095" flood-opacity=".3"/>
+    </filter>
+    <linearGradient id="white" x2=".7" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>
+    <linearGradient id="cover" x2=".9" y2=".95"><stop stop-color="#b6b6ff"/><stop offset=".52" stop-color="#8777fa"/><stop offset="1" stop-color="#5c46db"/></linearGradient>
+    <linearGradient id="edge"><stop stop-color="#6e56db"/><stop offset=".04" stop-color="#4937ba"/><stop offset=".92" stop-color="#7058e2"/><stop offset="1" stop-color="#392696"/></linearGradient>
+    <linearGradient id="coil" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".25" stop-color="#f7f6ff"/><stop offset=".62" stop-color="#b1abd2"/><stop offset="1" stop-color="#7d79af"/></linearGradient>
+    <linearGradient id="gold"><stop stop-color="#f59825"/><stop offset=".25" stop-color="#ffcd5f"/><stop offset=".5" stop-color="#ffe58f"/><stop offset=".53" stop-color="#ffb337"/><stop offset="1" stop-color="#ed7921"/></linearGradient>
+    <g id="ring">
+      <circle cx="10" r="4.1" fill="#4e37b4" stroke="#ddd5ff" stroke-width=".8"/>
+      <path d="M-2 6c-10-2-7-10 0-10 6 0 10 1 11 4" stroke="#49429d" stroke-width="5.5" stroke-linecap="round"/>
+      <path d="M-2 5c-10-2-7-10 0-10 6 0 10 1 11 4" stroke="url(#coil)" stroke-width="5" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <g transform="rotate(13 100 90) skewX(-5)" filter="url(#shadow)">
+    <rect x="59" y="35" width="92" height="116" rx="11" fill="url(#edge)"/>
+    <rect x="62" y="35" width="87" height="112" rx="9" fill="#c6c5ed"/>
+    <rect x="63" y="33" width="86" height="112" rx="9" fill="white"/>
+    <path d="M75 142h66q6 0 6-7" stroke="#dedbf5" stroke-width="1.1"/>
+    <rect x="59" y="26" width="92" height="115" rx="10" fill="url(#edge)"/>
+    <rect x="59" y="24" width="92" height="114" rx="10" fill="url(#cover)" stroke="#7363ed"/>
+    <rect x="60" y="25" width="90" height="112" rx="9" stroke="url(#white)" stroke-width="1.6"/>
+    <path d="M77 25v112" stroke="#a9a2ff"/>
+    <path d="M76 25v112" stroke="#5643d1" opacity=".44"/>
+    <rect x="87" y="45" width="51" height="32" rx="5" fill="#5748c7" opacity=".55"/>
+    <rect x="87" y="43" width="51" height="32" rx="5" fill="#f8f8ff" stroke="#fff"/>
+    <path d="M95 53h35m-35 6h35m-35 6h20" stroke="#b6b2ea" stroke-width="2" stroke-linecap="round"/>
+    <use href="#ring" x="59" y="40"/>
+    <use href="#ring" x="59" y="54"/>
+    <use href="#ring" x="59" y="68"/>
+    <use href="#ring" x="59" y="82"/>
+    <use href="#ring" x="59" y="96"/>
+    <use href="#ring" x="59" y="110"/>
+    <use href="#ring" x="59" y="124"/>
+  </g>
+  <g transform="translate(168 59) rotate(33)" filter="url(#lift)">
+    <rect x="-7.5" width="15" height="24" rx="6" fill="#f56878"/>
+    <rect x="-6" y="1" width="12" height="14" rx="5" fill="url(#white)" opacity=".58"/>
+    <path d="M-7.5 15h15v72L0 104l-7.5-17Z" fill="#f9cd94"/>
+    <path d="M-7.5 15h15v73l-4-2-3 2-4-2-4 2Z" fill="url(#gold)"/>
+    <rect x="-7.8" y="11" width="15.6" height="9" rx="1.6" fill="url(#coil)"/>
+    <path d="M-3.4 97h6.8l-2.8 6q-.6 1.5-1.2 0Z" fill="#39374a"/>
+  </g>
+</svg>

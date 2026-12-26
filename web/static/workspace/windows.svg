@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 180" fill="none">
+  <defs>
+    <filter id="shadow" x="-55%" y="-55%" width="220%" height="240%">
+      <feDropShadow dx="2" dy="10" stdDeviation="7" flood-color="#086353" flood-opacity=".21"/>
+      <feDropShadow dx="1" dy="3" stdDeviation="2" flood-color="#086353" flood-opacity=".16"/>
+    </filter>
+    <filter id="lift" x="-50%" y="-50%" width="210%" height="230%">
+      <feDropShadow dx="1.5" dy="3" stdDeviation="1.6" flood-color="#086353" flood-opacity=".3"/>
+    </filter>
+    <linearGradient id="white" x2=".7" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>
+    <linearGradient id="sea" x2=".45" y2="1"><stop stop-color="#96ebda"/><stop offset=".45" stop-color="#47c5ae"/><stop offset="1" stop-color="#249780"/></linearGradient>
+    <linearGradient id="aqua" x2=".3" y2="1"><stop stop-color="#c8fff6"/><stop offset=".55" stop-color="#85e3d0"/><stop offset="1" stop-color="#56c8b2"/></linearGradient>
+    <linearGradient id="pane" x2=".2" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e2fff7"/></linearGradient>
+    <linearGradient id="pointer" x2=".5" y2="1"><stop stop-color="#5a6975"/><stop offset="1" stop-color="#1c2736"/></linearGradient>
+  </defs>
+  <g transform="translate(83 18) rotate(14) skewX(-5)" filter="url(#shadow)">
+    <rect y="5" width="105" height="78" rx="11" fill="#218b7f"/>
+    <rect width="105" height="78" rx="11" fill="url(#sea)" stroke="#4dc3ad"/>
+    <rect x="1" y="1" width="103" height="76" rx="10" stroke="url(#white)" stroke-width="1.6"/>
+    <path d="M1 21h103" stroke="#1c957b" opacity=".6"/>
+    <path d="M1 22h103" stroke="#acffed" opacity=".7"/>
+    <path d="M12 11h.1m8 0h.1m8 0h.1" stroke="white" stroke-width="4.5" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(46 66) rotate(-8) skewX(4)" filter="url(#shadow)">
+    <rect y="5" width="111" height="82" rx="11" fill="#39a692"/>
+    <rect width="111" height="83" rx="11" fill="url(#pane)" stroke="#c3fff4"/>
+    <path d="M0 22V11A11 11 0 0 1 11 0h89a11 11 0 0 1 11 11v11z" fill="url(#aqua)"/>
+    <path d="M12 11h.1m8 0h.1m8 0h.1" stroke="#278977" stroke-width="4.8" stroke-linecap="round"/>
+    <rect x="1" y="1" width="109" height="81" rx="10" stroke="url(#white)" stroke-width="1.6"/>
+    <rect x="8" y="30" width="28" height="45" rx="4" fill="#bbefe3"/>
+    <rect x="43" y="30" width="60" height="20" rx="4" fill="url(#aqua)"/>
+    <path d="M45 58h43m-43 7h30m-30 7h37" stroke="#a2dbd2" stroke-linecap="round" stroke-width="3.6"/>
+  </g>
+  <g filter="url(#lift)" transform="translate(135 103) rotate(-8)">
+    <path d="M0 2 35 26l-16 2-8 15Z" stroke="#f4fffa" stroke-width="4.5" stroke-linejoin="round" fill="#fff"/>
+    <path d="M0 2 35 26l-16 2-8 15Z" stroke="url(#pointer)" stroke-width="1.6" stroke-linejoin="round" fill="url(#pointer)"/>
+  </g>
+</svg>

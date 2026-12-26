@@ -56,28 +56,12 @@ For more diagnostics, see the [laptop checklist](SETUP.md#spotlight-on-another-w
 ## Approval demo
 
 Use `python -m taskdive.hud --demo` for the simulated event sequence and target outline. Try **Send reminder** to open the sample $1,240.00 [Approval Pill](docs/native-hud.md#approval-pill) without sending email. Press **Enter** to approve, **E** to edit or **Esc** to abort. Press **Ctrl+I** to compare fictional invoices with the privacy enclave’s token-masked output.
-The [Studio comparison](http://127.0.0.1:8765/privacy) uses the same fictional invoices with synchronized playback. Start Studio below to inspect live runs and recorded bundles.
 
-## Studio & Judge Sandbox UI
+## Workflows
 
-Start the live Studio connected to your local `.taskdive/taskdive.sqlite3` and trace directory:
+Choose **Workflows** in Spotlight or **Open Workflows** in its tray menu. To open the same site from the project folder, run `.\.venv\Scripts\python.exe -m web --open`.
 
-```powershell
-python -m web
-```
-
-Or run the static preview showcase independently:
-
-```powershell
-python -m pip install fastapi uvicorn jinja2 "pillow>=10.4.0" "scikit-image>=0.24.0"
-python -m uvicorn web.preview:app --host 127.0.0.1 --port 8765
-```
-
-Open [Workflows](http://127.0.0.1:8765/workflows) and choose **Add to queue**. The [workflow console](docs/studio.md#workflow-console) simulates an invoice task and pauses before sending. Edit, approve or abort the masked message. The queue stays in the tab and performs no desktop actions. [Audit inspector](http://127.0.0.1:8765/audit) and [Judge replay](http://127.0.0.1:8765/sandbox) use recorded examples.
-
-Open [the design system](web/prototypes/design.html) in a local browser after cloning the repository. The [design guide](docs/design-system.md) maps visual roles and interaction rules to the desktop HUD and Studio.
-
-Open [the Spotlight prototype](web/prototypes/hud.html) and follow the [HUD walkthrough](docs/spotlight.md) to try a simulated approval. All examples use sample data.
+The [Workflows page](http://127.0.0.1:8765/workflows) shows your local tasks. Choose **Quick note**, **Calculate**, **Arrange windows** or **New task**. Select **Open in Spotlight**, review the command on your PC and press **Enter** to run it. Use **Esc** to interrupt. See the [workflow guide](docs/studio.md) for saved tasks and troubleshooting.
 
 ## The Problem
 
@@ -151,7 +135,7 @@ Full-frame MSE checks fail constantly due to blinking carets, taskbar clocks, to
 - **Episodic Recovery Graph (SQLite):** When interrupted by unexpected modals, cookie banners, auth prompts, or slow-loading spinners, the Recovery Agent classifies the blocker (`MODAL_POPUP`, `SPINNER_WAIT`, `FOCUS_LOSS`, `LAYOUT_SHIFT`), resolves it, and stores `(app_signature, blocker_class) → recovery_plan` locally so future runs heal deterministically without re-planning.
 
 ### 5. Hosted "Interactive Sandbox Replay" (Judge Demo Mode)
-Local Windows GPU agents are hard for remote judges to verify live. TaskDive solves this with a deployable **FastAPI Interactive Sandbox Portal** (`/sandbox`):
+The optional inspection tools include a recorded replay viewer. The Workflows website keeps those pages disabled.
 - Scrub step-by-step through recorded multi-app desktop traces (e.g., *Invoice PDF → Legacy ERP Entry → Verification Summary*).
 - Drag an interactive **Before / After PII Redaction Diff Slider** (*Raw Frame ↔ Token-Masked Frame*).
 - Inspect live **Tier-1 UIA vs. Tier-2 VLM Crop** overlays, HITL Approval Pill checkpoints, recovery branches, `execution_time_ms`, and **ROI metrics** (cloud cost avoided + human hours saved) directly in any browser.

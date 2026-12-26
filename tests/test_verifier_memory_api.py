@@ -169,7 +169,7 @@ def test_sqlite_memory_store_audit_and_episodic_recovery_hits(tmp_path) -> None:
 def test_fastapi_studio_routes_and_telemetry_apis(tmp_path) -> None:
     store = TaskDiveMemoryStore(tmp_path / "studio.sqlite3")
     bus = InMemoryEventBus()
-    app = create_studio_app(memory_store=store, bus=bus)
+    app = create_studio_app(inspectors=True, memory_store=store, bus=bus)
     client = TestClient(app)
 
     try:

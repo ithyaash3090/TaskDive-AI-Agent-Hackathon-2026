@@ -16,6 +16,13 @@ from scripts import spotlight_launcher as launcher
 REV = "a" * 40
 
 
+def test_runtime_keeps_legacy_tray_model_check():
+    from taskdive.agents.desktop_plan import MODEL
+    from taskdive.hud import __main__ as hud
+
+    assert hud.MODEL == MODEL
+
+
 def test_latest_only_accepts_passing_main_pushes(monkeypatch):
     run = dict(
         head_repository={"full_name": launcher.REPO},

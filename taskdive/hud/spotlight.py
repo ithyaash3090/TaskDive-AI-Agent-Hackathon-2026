@@ -278,6 +278,25 @@ class Spotlight(QWidget):
         else:
             self.hint.setText("Shortcut unavailable   ·   Use this window")
 
+    def enable_workflows(self, callback):
+        def show_site():
+            if self.session.active:
+                return
+            try:
+                callback()
+            except OSError:
+                self.trail.setText("Could not open Workflows. Check the project folder.")
+                return
+            if self.hotkey.hwnd:
+                self.hide()
+
+        self.workflows = QPushButton("Workflows ↗")
+        self.workflows.setAccessibleName("Open Workflows")
+        self.workflows.setMouseTracking(True)
+        self.workflows.installEventFilter(self)
+        self.workflows.clicked.connect(show_site)
+        self.footer.addWidget(self.workflows)
+
     def enable_tray(self):
         """Keep the shortcut registered while the command bar is dismissed."""
         self.close_button.setAccessibleName("Hide Spotlight")
@@ -286,6 +305,8 @@ class Spotlight(QWidget):
         self.tray.setToolTip("TaskDive Spotlight · Ctrl+Space")
         menu = QMenu(self)
         menu.addAction("Show Spotlight", self.present)
+        if hasattr(self, "workflows"):
+            self.site_action = menu.addAction("Open Workflows", self.workflows.click)
         menu.addSeparator()
         menu.addAction("Quit TaskDive", self.quit_from_tray)
         self.tray.setContextMenu(menu)
@@ -388,6 +409,10 @@ class Spotlight(QWidget):
     def refresh(self):
         self._sync_idle_timer()
         active = self.session.active
+        if hasattr(self, "workflows"):
+            self.workflows.setVisible(not active)
+        if hasattr(self, "site_action"):
+            self.site_action.setEnabled(not active)
         label, tone = STATES[self.session.state]
         reviewing = self.session.pending is not None
         if self.session.awaiting_revision:

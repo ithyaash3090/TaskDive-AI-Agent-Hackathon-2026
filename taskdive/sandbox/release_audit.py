@@ -141,14 +141,14 @@ def _check_traces_and_studio(
     store = TaskDiveMemoryStore(":memory:")
     bus = InMemoryEventBus()
     try:
-        app = create_studio_app(memory_store=store, bus=bus, traces_dir=traces_dir)
+        app = create_studio_app(memory_store=store, bus=bus, traces_dir=traces_dir, inspectors=True)
         client = TestClient(app)
         if client.get("/api/health").json() != {"status": "ok", "zero_egress_kb": 0}:
             failures.append("Studio /api/health returned unexpected payload.")
         traces_resp = client.get("/api/sandbox/traces")
         if traces_resp.status_code != 200 or traces_resp.json()["count"] < 3:
             failures.append("Studio /api/sandbox/traces missing canonical bundles.")
-        for route in ("/workflows", "/audit", "/sandbox"):
+        for route in ("/workflows", "/api/workflows", "/audit", "/sandbox"):
             resp = client.get(route)
             if resp.status_code != 200 or "Content-Security-Policy" not in resp.headers:
                 failures.append(f"Studio route '{route}' failed smoke/CSP check.")

@@ -1,7 +1,7 @@
 """Check that Workflow Studio displays the telemetry its sources provide."""
 
 from taskdive.memory.store import AuditRunRecord, AuditStepRecord
-from web.preview import RUNS
+from tests.studio_samples import RUNS
 from web.workflow_views import ledger_workflow, sample_workflows
 
 

@@ -1,4 +1,4 @@
-"""FastAPI Studio, Audit Inspector, and Hosted Judge Sandbox web portal."""
+"""TaskDive Workflows."""
 
 from web.app import CreateRunRequest, app, create_studio_app
 

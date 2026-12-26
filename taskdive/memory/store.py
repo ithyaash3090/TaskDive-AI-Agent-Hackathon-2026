@@ -120,19 +120,22 @@ class TaskDiveMemoryStore:
             )
             self._conn.commit()
 
-    def record_run(self, run: AuditRunRecord) -> None:
+    def record_run(self, run: AuditRunRecord, *, only_if_new: bool = False) -> None:
         """Insert or update an execution run in the audit ledger."""
+        conflict = "DO NOTHING" if only_if_new else """
+            DO UPDATE SET
+                status = excluded.status,
+                cloud_egress_kb = excluded.cloud_egress_kb,
+                metadata_json = excluded.metadata_json
+        """
         with self._lock:
             self._conn.execute(
-                """
+                f"""
                 INSERT INTO runs (
                     run_id, command, window_title, status,
                     cloud_egress_kb, created_at_utc, metadata_json
                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(run_id) DO UPDATE SET
-                    status = excluded.status,
-                    cloud_egress_kb = excluded.cloud_egress_kb,
-                    metadata_json = excluded.metadata_json
+                ON CONFLICT(run_id) {conflict}
                 """,
                 (
                     run.run_id,

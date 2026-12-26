@@ -208,7 +208,7 @@ def test_e2e_local_pipeline_to_sandbox_replay_and_benchmarks(tmp_path) -> None:
         exporter.export_json(bundle, traces_dir / "bundle-e2e.json")
 
         # Deployment smoke check on FastAPI Studio & /sandbox endpoints
-        app = create_studio_app(memory_store=store, bus=bus, traces_dir=traces_dir)
+        app = create_studio_app(inspectors=True, memory_store=store, bus=bus, traces_dir=traces_dir)
         client = TestClient(app)
         assert client.get("/api/health").json() == {"status": "ok", "zero_egress_kb": 0}
         assert client.get("/workflows").status_code == 200

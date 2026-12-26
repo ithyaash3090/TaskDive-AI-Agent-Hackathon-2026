@@ -13,7 +13,7 @@ from playwright.sync_api import expect
 
 from taskdive.memory.store import AuditRunRecord, AuditStepRecord, TaskDiveMemoryStore
 from web.app import create_studio_app
-from web.preview import RUNS, app
+from tests.studio_samples import RUNS, app
 
 
 @contextmanager
@@ -146,61 +146,6 @@ def test_workflow_table_search_status_and_keyboard_selection(page, studio, width
     expect(detail.get_by_role("heading", name="Arrange workspace")).to_be_visible()
 
 
-def test_workflow_ledger_empty_refresh_and_retry(page):
-    store = TaskDiveMemoryStore(":memory:")
-    try:
-        with serve_studio(create_studio_app(memory_store=store, traces_dir=None)) as url:
-            page.goto(url + "/workflows")
-            page.set_viewport_size({"width": 360, "height": 800})
-            expect(page.get_by_text("No ledger runs yet")).to_be_visible()
-            expect(page.get_by_role("heading", name="Simulation queue")).to_have_count(0)
-            source = page.get_by_label("Source", exact=True)
-            source.select_option("sample")
-            expect(page.get_by_role("region", name="Selected run")).to_contain_text("Recorded example")
-            source.select_option("ledger")
-            expect(page.get_by_text("No ledger runs yet")).to_be_visible()
-            response = page.request.post(
-                url + "/api/runs",
-                data={"run_id": "LED-01", "command": "Check account", "status": "RUNNING"},
-            )
-            assert response.status == 201
-            refresh = page.get_by_role("button", name="Refresh runs")
-            refresh.click()
-            detail = page.get_by_role("region", name="Selected run")
-            expect(detail).to_contain_text("Running")
-            expect(detail).to_contain_text("No steps recorded")
-            expect(detail).to_contain_text("Unmeasured")
-            store.record_run(AuditRunRecord(
-                run_id="LED-01", command="Check account", status="COMPLETED",
-                metadata={"elapsed_ms": 47.5},
-            ))
-            store.record_step(AuditStepRecord(
-                run_id="LED-01", step_id="verify", intent="Read ledger total",
-                action_type="read", risk_tier="SAFE_READ", ground_source="UIA_FAST_PATH",
-                latency_ms=18,
-            ))
-
-            def abort_refresh(route):
-                expect(page.locator("#workflow-snapshot")).to_have_attribute("aria-busy", "true")
-                expect(page.locator("#workflow-refresh-message")).to_have_text("Refreshing runs…")
-                route.abort()
-
-            page.route("**/workflows?run=LED-01", abort_refresh, times=1)
-            refresh.click()
-            expect(page.locator("#workflow-refresh-message")).to_contain_text("last snapshot")
-            expect(detail).to_contain_text("Running")
-            refresh.click()
-            expect(page.locator("#workflow-refresh-message")).to_have_text("Runs updated.")
-            expect(detail).to_contain_text("Completed")
-            expect(detail).to_contain_text("47.5 ms")
-            expect(detail).to_contain_text("Read ledger total")
-            expect(detail).to_contain_text("Read only")
-            expect(detail).to_contain_text("UIA")
-            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    finally:
-        store.close()
-
-
 def test_audit_recovery_attempts_rejoin_the_timeline(page, studio):
     page.set_viewport_size({"width": 360, "height": 800})
     page.goto(studio + "/audit?run=ledger&step=1")
@@ -272,7 +217,7 @@ def test_ledger_audit_uses_recorded_telemetry_and_excludes_raw_detail(page):
             detail={"raw_payload": "payload@example.test", "recovery_attempts": 2,
                     "recovery_applied": "FOCUS_LOSS (secret@example.test)"},
         ))
-        with serve_studio(create_studio_app(memory_store=store, traces_dir=None)) as url:
+        with serve_studio(create_studio_app(inspectors=True, memory_store=store, traces_dir=None)) as url:
             page.goto(url + "/audit?run=LED-41")
             telemetry = page.get_by_role("term").all_text_contents()
             assert "Cloud egress" in telemetry
@@ -511,7 +456,7 @@ def test_replay_speed_and_independent_grounding_layers(page, studio):
 
 @pytest.fixture(scope="module")
 def hosted_replay():
-    with serve_studio(create_studio_app()) as url:
+    with serve_studio(create_studio_app(inspectors=True)) as url:
         yield url
 
 
@@ -549,7 +494,7 @@ def test_hosted_replay_cards_and_scrubbed_frames(page, hosted_replay, width):
 
 
 def test_hosted_replay_handles_empty_bundle_and_missing_frame(page):
-    with serve_studio(create_studio_app(traces_dir=None)) as url:
+    with serve_studio(create_studio_app(inspectors=True, traces_dir=None)) as url:
         page.goto(url + "/sandbox")
         expect(page.get_by_role("heading", name="No replay traces")).to_be_visible()
         expect(page.locator("#play")).to_have_count(0)
