@@ -8,7 +8,6 @@ import sys
 import unicodedata
 from collections import deque
 from dataclasses import dataclass
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from taskdive.agents.app_launcher import (
@@ -191,7 +190,7 @@ class WhatsAppSender:
             raise DesktopError("Install WhatsApp or a supported browser.") from exc
 
         processes = (
-            {Path(plan.executable).name.lower()}
+            {plan.executable.replace("\\", "/").rsplit("/", 1)[-1].lower()}
             if plan.kind == "browser_url"
             else {
                 "whatsapp.root.exe",
