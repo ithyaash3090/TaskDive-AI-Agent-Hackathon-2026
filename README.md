@@ -20,7 +20,7 @@ The [Studio comparison](http://127.0.0.1:8765/privacy) uses the same fictional i
 Start the [Studio preview](docs/studio.md) from the repository root.
 
 ```powershell
-python -m pip install fastapi uvicorn jinja2
+python -m pip install fastapi uvicorn jinja2 "pillow>=10.4.0" "scikit-image>=0.24.0"
 python -m uvicorn web.preview:app --host 127.0.0.1 --port 8765
 ```
 

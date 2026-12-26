@@ -4,7 +4,7 @@ Studio combines an interactive workflow queue with recorded examples. Start from
 root with Python 3.11+ and the web dependencies. No model files are needed.
 
 ```powershell
-python -m pip install fastapi uvicorn jinja2
+python -m pip install fastapi uvicorn jinja2 "pillow>=10.4.0" "scikit-image>=0.24.0"
 python -m uvicorn web.preview:app --host 127.0.0.1 --port 8765
 ```
 
@@ -46,6 +46,19 @@ Choose **Expense reconciliation** and open **Recovery branch** to inspect the
 cached attempt, the fallback and its verification. Select **Resume at step 3**
 to follow the recorded run after focus returns. This sample uses fictional
 attempts while the runtime ledger is being built.
+
+## Inspect frames
+
+On **Audit inspector**, select **Prepare reminder** and scroll to **Frame inspection**.
+The initial view compares two token-masked frames. **Raw comparison** places the
+masked result next to the same frame with fictional values. Press Esc or switch
+tabs to restore masking. Raw previews are loaded only when requested.
+
+**ROI delta** compares the masked before and after frames inside the outlined
+control. Stronger color indicates greater local structural change. The SSIM
+score describes similarity within that crop. A score of 1.000 means identical
+structure. For an unchanged comparison, select **Read invoice total**.
+These frames are synthetic and the score comes from their pixels.
 
 ## Trace navigation
 

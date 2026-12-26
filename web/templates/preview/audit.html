@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block assets %}
 <link rel="stylesheet" href="/static/audit.css">
+<script defer src="/static/audit-frames.js"></script>
 {% endblock %}
 {% macro route_badge(item) -%}
 <span class="route {{ item.route }}">{{ "Tier 1 · UIA" if item.route == "UIA" else "Tier 2 · Vision crop" }}</span>
@@ -78,4 +79,5 @@
     <a class="btn primary" href="/sandbox?run={{ key }}&amp;step={{ step }}">{{ icon("play") }}View frame</a>
   </section>
 </div>
+{% include "audit_frames.html" %}
 {% endblock %}
