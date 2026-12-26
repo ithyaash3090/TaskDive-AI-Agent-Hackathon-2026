@@ -1,4 +1,4 @@
-{% from "partials/macros.html" import icon %}
+{% from "partials/macros.html" import egress_badge, icon %}
 {%- set current_state = hud_state | default("listening") -%}
 {%- set state_labels = {
   "listening": "Listening",
@@ -51,6 +51,6 @@
 
   <div class="spotlight-hud__foot">
     <span>Press <kbd class="keycap">Esc</kbd> to interrupt</span>
-    <span class="badge badge--egress-zero">{{ icon("egress-zero") }}0 KB Cloud Egress</span>
+    {{ egress_badge(measured_kb=egress_kb | default(none), telemetry_available=egress_telemetry | default(false)) }}
   </div>
 </section>

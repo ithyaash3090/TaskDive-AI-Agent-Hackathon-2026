@@ -43,6 +43,8 @@ def test_spotlight_hud_partial_renders_each_state(state: str) -> None:
     templates = create_templates()
     html = templates.env.get_template("partials/spotlight_hud.html").render(
         hud_state=state,
+        egress_telemetry=True,
+        egress_kb=0,
         hud_steps=[
             {"label": "Read invoice", "current": state == "grounding"},
             {"label": "Enter total", "current": state == "executing"},

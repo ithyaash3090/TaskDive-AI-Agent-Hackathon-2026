@@ -1,0 +1,52 @@
+{% from "partials/macros.html" import egress_badge, icon, risk_badge, state_badge %}
+
+{% macro ui_card(title, eyebrow="", subtitle="", href="", risk_tier="") -%}
+{%- set tag = "a" if href else "article" -%}
+<{{ tag }}
+  class="ui-card{% if href %} ui-card--interactive{% endif %}"
+  {% if href %}href="{{ href }}"{% endif %}>
+  <div class="ui-card__head">
+    <div>
+      {% if eyebrow %}<p class="ui-card__eyebrow">{{ eyebrow }}</p>{% endif %}
+      <h2 class="ui-card__title">{{ title }}</h2>
+      {% if subtitle %}<p class="ui-card__subtitle">{{ subtitle }}</p>{% endif %}
+    </div>
+    {% if risk_tier %}{{ risk_badge(risk_tier) }}{% endif %}
+  </div>
+  {% if caller is defined %}
+  <div class="ui-card__body">
+    {{ caller() }}
+  </div>
+  {% endif %}
+</{{ tag }}>
+{%- endmacro %}
+
+{% macro step_timeline_pills(steps, current_step=None, aria_label="Step timeline") -%}
+<ol class="timeline-pills" aria-label="{{ aria_label }}">
+  {% for item in steps %}
+  {%- set step_num = loop.index -%}
+  {%- set is_current = current_step is not none and current_step == step_num -%}
+  {%- set state = item.state | default("active" if is_current else "pending") -%}
+  <li>
+    {% if item.href %}
+    <a
+      class="timeline-pill"
+      href="{{ item.href }}"
+      data-step-state="{{ state }}"
+      {% if is_current %}aria-current="step"{% endif %}>
+      <span class="timeline-pill__index">{{ step_num }}</span>
+      <span class="timeline-pill__label">{{ item.label }}</span>
+    </a>
+    {% else %}
+    <span
+      class="timeline-pill"
+      data-step-state="{{ state }}"
+      {% if is_current %}aria-current="step"{% endif %}>
+      <span class="timeline-pill__index">{{ step_num }}</span>
+      <span class="timeline-pill__label">{{ item.label }}</span>
+    </span>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{%- endmacro %}

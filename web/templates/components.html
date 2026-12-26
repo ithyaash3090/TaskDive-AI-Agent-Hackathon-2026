@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "partials/components.html" import step_timeline_pills, ui_card %}
+{% from "partials/macros.html" import egress_badge %}
+
+{% block title %}UI Components · TaskDive Studio{% endblock %}
+{% block page_eyebrow %}Design System{% endblock %}
+{% block page_title %}Reusable Web Components{% endblock %}
+{% block page_actions %}
+{{ egress_badge(measured_kb=egress_kb | default(none), telemetry_available=egress_telemetry | default(false)) }}
+{% endblock %}
+
+{% block content %}
+<div class="ui-card-grid">
+  {% call ui_card("Invoice 104 · ERP Entry", eyebrow="Workflow Card", subtitle="Tier-1 UIA + Tier-2 ROI VLM", risk_tier="EXTERNAL_COMMIT") %}
+  {{ step_timeline_pills([
+    {"label": "Read PDF", "state": "completed"},
+    {"label": "Ground ERP", "state": "active"},
+    {"label": "Approve", "state": "pending"}
+  ], current_step=2) }}
+  <div class="ui-card__foot">
+    <span class="muted">Target: [INVOICE_ID_1]</span>
+    {{ egress_badge(measured_kb=0, telemetry_available=true) }}
+  </div>
+  {% endcall %}
+
+  {% call ui_card("Telemetry States", eyebrow="Egress Indicator", subtitle="Measured vs. unmeasured", risk_tier="SAFE_READ") %}
+  <div class="ui-card__foot">
+    {{ egress_badge(telemetry_available=false) }}
+    {{ egress_badge(measured_kb=0, telemetry_available=true) }}
+    {{ egress_badge(measured_kb=12, telemetry_available=true) }}
+  </div>
+  {% endcall %}
+</div>
+{% endblock %}

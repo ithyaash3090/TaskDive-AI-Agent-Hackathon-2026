@@ -98,9 +98,24 @@
 }
 
 /* Architecture & Zero-Egress Telemetry Badges */
-.badge--egress-zero {
+.badge--egress-zero,
+[data-egress="verified"] {
   color: var(--read);
   background: var(--read-bg);
+  font-family: var(--mono);
+}
+
+.badge--egress-unmeasured,
+[data-egress="unmeasured"] {
+  color: var(--muted);
+  background: var(--inset);
+  font-family: var(--mono);
+}
+
+.badge--egress-alert,
+[data-egress="alert"] {
+  color: var(--danger);
+  background: var(--danger-bg);
   font-family: var(--mono);
 }
 

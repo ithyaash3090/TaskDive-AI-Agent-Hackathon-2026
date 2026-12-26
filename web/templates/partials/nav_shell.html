@@ -30,7 +30,7 @@
   </nav>
 
   <div class="app-sidebar__foot">
-    {{ egress_badge() }}
+    {{ egress_badge(measured_kb=egress_kb | default(none), telemetry_available=egress_telemetry | default(false)) }}
     <p class="muted">100% local · {{ runtime_label | default("Loopback runtime") }}</p>
   </div>
 </aside>
