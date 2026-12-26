@@ -96,6 +96,31 @@ def test_command_preset_opens_the_matching_hud(page, studio):
     expect(page.locator("#command")).to_have_value("Draft reminder for [INVOICE_ID_1]")
 
 
+def test_audit_frames_are_masked_until_requested_and_show_roi_score(page, studio):
+    page.set_viewport_size({"width": 360, "height": 800})
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    page.goto(studio + "/audit?run=invoice&step=3")
+    comparison = page.locator("#audit-compare")
+    expect(comparison).to_have_attribute("src", "/audit/frame/invoice/3/masked")
+    assert not any(url.endswith("/raw") for url in requests)
+    with page.expect_response("**/audit/frame/invoice/3/raw") as response:
+        page.get_by_role("button", name="Raw comparison").click()
+    assert response.value.headers["cache-control"] == "no-store"
+    expect(page.locator("#reference-caption")).to_have_text("After · Token-masked")
+    page.keyboard.press("Escape")
+    expect(comparison).to_have_attribute("src", "/audit/frame/invoice/3/masked")
+    with page.expect_response("**/audit/frame/invoice/3/delta") as response:
+        page.get_by_role("button", name="ROI delta").click()
+    assert response.value.headers["content-type"] == "image/png"
+    score = page.locator("#roi-legend .badge")
+    assert float(score.inner_text().split()[-1]) < 1.0
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.goto(studio + "/audit?run=invoice&step=2")
+    page.get_by_role("button", name="ROI delta").click()
+    expect(score).to_have_text("ROI SSIM 1.000")
+
+
 def test_replay_seek_mask_and_audit_return(page, studio):
     page.goto(studio + "/sandbox")
     page.locator("#seek").press("End")

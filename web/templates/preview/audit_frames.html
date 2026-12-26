@@ -1,0 +1,37 @@
+{% set image_path = "/audit/frame/" ~ key ~ "/" ~ step ~ "/" %}
+<section class="panel audit-frames" aria-labelledby="visual-title">
+  <div class="section-head">
+    <div>
+      <h2 id="visual-title">Frame inspection</h2>
+      <p class="caption muted">Step {{ step }} · {{ current.name }} · Sample frames</p>
+    </div>
+    <div class="frame-modes" role="group" aria-label="Frame inspection view">
+      <button class="btn" type="button" data-frame-mode="masked" aria-pressed="true">Token-masked</button>
+      <button class="btn" type="button" data-frame-mode="raw" aria-pressed="false"
+              data-src="{{ image_path }}raw" disabled>Raw comparison</button>
+      <button class="btn" type="button" data-frame-mode="delta" aria-pressed="false"
+              data-src="{{ image_path }}delta" disabled>ROI delta</button>
+    </div>
+  </div>
+  <div class="frame-pair">
+    <figure>
+      <figcaption id="reference-caption">Before · Token-masked</figcaption>
+      <img id="audit-reference" width="640" height="340" src="{{ image_path }}before"
+           data-before="{{ image_path }}before" data-after="{{ image_path }}masked"
+           alt="Sample {{ current.app }} window with its {{ current.field }} region outlined">
+    </figure>
+    <figure>
+      <figcaption id="comparison-caption">After · Token-masked</figcaption>
+      <img id="audit-compare" width="640" height="340" src="{{ image_path }}masked"
+           data-masked="{{ image_path }}masked"
+           alt="Sample {{ current.app }} window after the step">
+    </figure>
+  </div>
+  <div class="frame-footer">
+    <p id="frame-context" class="muted" role="status">The outline marks the target control.</p>
+    <div id="roi-legend" hidden>
+      <span class="badge">ROI SSIM {{ "%.3f"|format(roi_score) }}</span>
+      <span class="heat-legend caption">Low change <i aria-hidden="true"></i> High change</span>
+    </div>
+  </div>
+</section>

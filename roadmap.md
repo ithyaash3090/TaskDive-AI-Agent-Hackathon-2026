@@ -146,7 +146,7 @@ flowchart LR
 
 ### Pranav — UI/UX Lead & Frontend Designer
 - [x] Design and implement the Audit Inspector UI (`/audit`) displaying step timelines, Tier-1 vs. Tier-2 routing badges, and recovery branches. [Audit walkthrough](docs/studio.md#audit-timeline)
-- [ ] Implement the interactive *Raw Frame ↔ Token-Masked Frame* inspection view and ROI-SSIM delta heatmap display inside `/audit`.
+- [x] Implement the interactive *Raw Frame ↔ Token-Masked Frame* inspection view and ROI-SSIM delta heatmap display inside `/audit`. [Frame inspection](docs/studio.md#inspect-frames)
 - [ ] Refine HUD status feedback for automatic blocker healing and deterministic recovery replays.
 
 ### Mithun — Systems & Backend Engineer
