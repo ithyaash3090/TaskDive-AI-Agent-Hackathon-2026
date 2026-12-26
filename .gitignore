@@ -1,5 +1,38 @@
+# Python artifacts
 __pycache__/
 *.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
 .pytest_cache/
 .ruff_cache/
+
+# Virtual environments
 .venv/
+venv/
+env/
+
+# TaskDive local runtime data, models, and binaries
+.taskdive/
+models/
+tools/
+*.gguf
+*.ggml
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.h5
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

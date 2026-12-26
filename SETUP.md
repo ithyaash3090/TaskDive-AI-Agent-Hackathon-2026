@@ -1,0 +1,56 @@
+# TaskDive — Cross-Laptop Setup Guide
+
+Every contributor laptop can initialize the Python stack, local `llama-server` runtime, and `Qwen3-VL-4B-Instruct` quantized GGUF weights locally under `.taskdive/` (gitignored, 0 KB cloud egress at runtime).
+
+---
+
+## 1. Quick Start (One Command)
+
+Run inside your Python 3.11+ environment (or virtual environment):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python scripts/setup_laptop.py --all --dev
+```
+
+What `--all --dev` does automatically:
+1. Installs core libraries from [requirements.txt](requirements.txt) plus dev/CI tools (`pytest`, `ruff`, `pyyaml`) from [requirements-dev.txt](requirements-dev.txt).
+2. Auto-detects the best local `llama.cpp` backend for your laptop and installs `llama-server` into `.taskdive/bin/llama/`:
+   - **NVIDIA CUDA GPU:** Downloads official Windows CUDA 12.4 `llama.cpp` + CUDA runtime bundle (`cudart`).
+   - **AMD / Intel iGPU (Vulkan):** Downloads the lightweight Windows Vulkan `llama.cpp` bundle.
+   - **CPU-Only Fallback:** Downloads the Windows CPU `llama.cpp` bundle.
+3. Downloads **`Qwen3VL-4B-Instruct-Q4_K_M.gguf`** (~2.33 GB) and the matching vision projector (`mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf` ~0.42 GB for <= 4 GB VRAM / shared memory, or `mmproj-Qwen3VL-4B-Instruct-F16.gguf` ~0.78 GB for >= 6 GB VRAM) from Hugging Face (`Qwen/Qwen3-VL-4B-Instruct-GGUF`) into `.taskdive/models/`.
+
+---
+
+## 2. Targeted Setup Commands
+
+If a contributor only needs Python UI/backend dependencies (e.g., working on HUD or FastAPI Studio with mocked VLM fixtures):
+
+```powershell
+pip install -r requirements-dev.txt
+```
+
+Force a specific backend or `mmproj` precision manually:
+
+```powershell
+python scripts/setup_laptop.py --install-llama --backend vulkan
+python scripts/setup_laptop.py --download-model --mmproj q8
+python scripts/setup_laptop.py --check
+```
+
+---
+
+## 3. Starting Local `llama-server` (`127.0.0.1`)
+
+Run `python scripts/setup_laptop.py --check` to print the exact command for your laptop, for example:
+
+```powershell
+.\.taskdive\bin\llama\llama-server.exe `
+  -m .\.taskdive\models\Qwen3VL-4B-Instruct-Q4_K_M.gguf `
+  --mmproj .\.taskdive\models\mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf `
+  --host 127.0.0.1 --port 8080 -c 4096 -ngl 99
+```
+
+> Use `-ngl 0` for CPU-only execution. Always bind `--host 127.0.0.1` to preserve TaskDive's `0 KB Cloud Egress` boundary.
