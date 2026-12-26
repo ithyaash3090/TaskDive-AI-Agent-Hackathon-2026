@@ -5,7 +5,7 @@ import sys
 
 from contextlib import suppress
 
-from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt
+from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt, QTimer
 from PyQt5.QtGui import (
     QColor,
     QCursor,
@@ -36,6 +36,19 @@ from .overlay import TargetOverlay
 from .pill import ApprovalPill
 from .session import HudSession
 from .styles import QSS_TOKENS, map_agent_state_to_hud_state, render_qss
+
+IDLE_TIMEOUT_MS = 30_000
+INPUT_EVENTS = {
+    QEvent.KeyPress,
+    QEvent.InputMethod,
+    QEvent.Shortcut,
+    QEvent.MouseButtonPress,
+    QEvent.MouseButtonRelease,
+    QEvent.MouseMove,
+    QEvent.Wheel,
+    QEvent.TouchBegin,
+    QEvent.TouchUpdate,
+}
 
 STATES = {
     AgentState.IDLE: ("Ready", "neutral"),
@@ -192,6 +205,14 @@ class Spotlight(QWidget):
         self.preview = FramePreview(self)
         self.layout_card.addWidget(self.preview)
         self.compare.toggled.connect(self.toggle_preview)
+        self.idle_timer = QTimer(self)
+        self.idle_timer.setSingleShot(True)
+        self.idle_timer.setTimerType(Qt.PreciseTimer)
+        self.idle_timer.timeout.connect(self._dismiss_idle)
+        for widget in (self, *self.findChildren(QWidget)):
+            if widget.window() is self:
+                widget.setMouseTracking(True)
+                widget.installEventFilter(self)
         session.changed.connect(self.refresh)
         self.refresh()
         if sys.platform == "win32" and QApplication.platformName() == "windows":
@@ -200,6 +221,26 @@ class Spotlight(QWidget):
                 ctypes.windll.dwmapi.DwmSetWindowAttribute(
                     int(self.winId()), 33, ctypes.byref(pref), ctypes.sizeof(pref)
                 )
+
+    def eventFilter(self, obj, event):
+        if event.type() in INPUT_EVENTS and self.idle_timer.isActive():
+            self.idle_timer.start(IDLE_TIMEOUT_MS)
+        return super().eventFilter(obj, event)
+
+    def _sync_idle_timer(self):
+        if self.session.active or not self.isVisible():
+            self.idle_timer.stop()
+        elif not self.idle_timer.isActive():
+            self.idle_timer.start(IDLE_TIMEOUT_MS)
+
+    def _dismiss_idle(self):
+        if self.session.active or not self.isVisible():
+            return
+        if self.hotkey.hwnd or self.tray is not None:
+            self.hide()
+        else:
+            # A hidden standalone window would have no way to reopen.
+            self.close()
 
     def capture_foreground_target(self) -> None:
         """Remember the active non-Spotlight desktop HWND before focusing HUD."""
@@ -213,6 +254,9 @@ class Spotlight(QWidget):
             pass
 
     def present(self):
+        # The tray or shortcut can bring an already visible bar back to focus.
+        if self.idle_timer.isActive():
+            self.idle_timer.start(IDLE_TIMEOUT_MS)
         self.capture_foreground_target()
         screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         area = screen.availableGeometry()
@@ -342,6 +386,7 @@ class Spotlight(QWidget):
             self.session.start(command)
 
     def refresh(self):
+        self._sync_idle_timer()
         active = self.session.active
         label, tone = STATES[self.session.state]
         reviewing = self.session.pending is not None
@@ -459,7 +504,12 @@ class Spotlight(QWidget):
             return
         super().keyPressEvent(event)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_idle_timer()
+
     def hideEvent(self, event):
+        self.idle_timer.stop()
         self.overlay.clear()
         super().hideEvent(event)
 

@@ -38,6 +38,18 @@ def decisions(hud):
     return [e.payload for e in hud.session.bus.history(EventTopic.APPROVAL_DECIDED)]
 
 
+def test_idle_timer_pauses_for_run_and_review(hud, qt):
+    hud.session.start("Send")
+    assert not hud.idle_timer.isActive()
+    hud.hide()
+    publish(hud, qt, step=step())
+    assert hud.isVisible() and not hud.idle_timer.isActive()
+    hud.idle_timer.timeout.emit()
+    assert hud.isVisible() and hud.session.pending and not decisions(hud)
+    hud.session.interrupt()
+    assert hud.idle_timer.isActive() and hud.idle_timer.interval() == 30_000
+
+
 def test_only_a_fresh_enter_approves_once(hud, qt):
     hud.session.start("Send")
     request = publish(hud, qt, step=step())

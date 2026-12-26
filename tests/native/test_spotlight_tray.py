@@ -5,6 +5,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from PyQt5.QtCore import QEvent, QPointF, Qt
+from PyQt5.QtGui import QMouseEvent
+from PyQt5.QtTest import QSignalSpy, QTest
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon
 
 from taskdive import AgentState
@@ -40,6 +43,59 @@ def resident(hud, monkeypatch):
 def send_shortcut(window):
     msg = wintypes.MSG(message=hotkey.WM_HOTKEY, wParam=hotkey.HOTKEY_ID)
     assert window.nativeEvent(b"windows_generic_MSG", addressof(msg)) == (True, 0)
+
+
+def test_idle_timeout_preserves_shortcut_and_draft(resident):
+    window, user32 = resident
+    timer = window.idle_timer
+    assert not timer.isActive()
+    send_shortcut(window)
+    assert timer.isActive() and timer.interval() == 30_000
+    assert timer.isSingleShot() and timer.timerType() == Qt.PreciseTimer
+    window.command.setText("draft")
+    timeout = QSignalSpy(timer.timeout)
+    timer.start(20)
+    assert timeout.wait(1000)
+    assert not window.isVisible() and not timer.isActive()
+    user32.UnregisterHotKey.assert_not_called()
+    send_shortcut(window)
+    assert window.isVisible() and window.command.text() == "draft"
+    assert timer.isActive() and timer.interval() == 30_000
+
+
+def test_standalone_timeout_closes_without_leaving_an_inaccessible_window(hud):
+    hud.session.close = Mock(wraps=hud.session.close)
+    hud.idle_timer.timeout.emit()
+    assert hud.isHidden() and not hud.idle_timer.isActive()
+    hud.session.close.assert_called_once()
+
+
+def test_idle_timeout_resets_only_for_activity(resident, qt):
+    window, _ = resident
+    send_shortcut(window)
+    timer = window.idle_timer
+    timer.start(1000)
+    window.refresh()
+    assert timer.interval() == 1000
+    QTest.keyClick(window.command, Qt.Key_A)
+    assert timer.interval() == 30_000
+    timer.start(1000)
+    QTest.mouseClick(window.title, Qt.LeftButton)
+    assert timer.interval() == 30_000
+    timer.start(1000)
+    assert window.command.hasMouseTracking()
+    qt.sendEvent(
+        window.command,
+        QMouseEvent(
+            QEvent.MouseMove, QPointF(10, 5), Qt.NoButton, Qt.NoButton, Qt.NoModifier
+        ),
+    )
+    assert timer.interval() == 30_000
+    timer.start(1000)
+    window.present()
+    assert timer.interval() == 30_000
+    window.hide()
+    assert not timer.isActive()
 
 
 def test_shortcut_reopens_after_dismissal(resident, qt):
