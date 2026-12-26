@@ -167,7 +167,7 @@ flowchart LR
 **Phase Goal:** Package scrubbed execution traces into the browser-accessible Hosted Interactive Judge Sandbox (`/sandbox`), tune local VLM latency, validate end-to-end desktop workflows, and ship the release on `main`.
 
 ### Ithyaash — Team Lead & AI / Model Architect
-- [ ] Tune `Qwen3-VL-4B-Instruct` `llama-server` inference parameters (quantization settings, context bounds, ROI dimensions) for crisp local step speed.
+- [x] Tune `Qwen3-VL-4B-Instruct` `llama-server` inference parameters (quantization settings, context bounds, ROI dimensions) for crisp local step speed.
 - [ ] Record and verify canonical end-to-end multi-app traces (*Invoice PDF → Legacy ERP Entry*, *Spreadsheet Reconciliation*, *Window Tiling + Summary Draft*).
 - [ ] Lead final end-to-end integration validation, cross-check all `0 KB Cloud Egress` and safety invariants, and approve the final release PR into `main`.
 

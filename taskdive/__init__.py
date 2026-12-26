@@ -1,7 +1,7 @@
 """TaskDive — Zero-Egress Hybrid Desktop Agent."""
 
 from taskdive.bus import InMemoryEventBus
-from taskdive.config import TaskDiveConfig, VLMConfig
+from taskdive.config import TaskDiveConfig, VLMConfig, recommend_vlm_preset
 from taskdive.schemas import (
     AgentState,
     BlockerClass,
@@ -30,4 +30,5 @@ __all__ = [
     "UIElementNode",
     "VLMConfig",
     "__version__",
+    "recommend_vlm_preset",
 ]

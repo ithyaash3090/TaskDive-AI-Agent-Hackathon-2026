@@ -246,7 +246,7 @@ class LlamaServerClient:
                 {"type": "text", "text": user_prompt},
             ]
 
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.config.model_path.stem,
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -258,6 +258,12 @@ class LlamaServerClient:
             ),
             "response_format": {"type": "json_object"},
         }
+        if self.config.top_p is not None:
+            payload["top_p"] = self.config.top_p
+        if self.config.repeat_penalty is not None:
+            payload["repeat_penalty"] = self.config.repeat_penalty
+        if self.config.presence_penalty is not None:
+            payload["presence_penalty"] = self.config.presence_penalty
 
         req_timeout = (
             timeout_seconds
@@ -389,7 +395,7 @@ class LlamaServerRunner:
     def build_command(self, binary: Path | None = None) -> list[str]:
         """Construct loopback-bound llama-server CLI command arguments."""
         exe = binary if binary is not None else self.resolve_binary()
-        return [
+        cmd = [
             str(exe),
             "-m",
             str(self.config.model_path),
@@ -404,6 +410,21 @@ class LlamaServerRunner:
             "-ngl",
             str(self.config.gpu_layers),
         ]
+        if self.config.batch_size is not None:
+            cmd.extend(["-b", str(self.config.batch_size)])
+        if self.config.ubatch_size is not None:
+            cmd.extend(["-ub", str(self.config.ubatch_size)])
+        if self.config.flash_attn is not None:
+            cmd.extend(["-fa", self.config.flash_attn])
+        if self.config.kv_cache_type is not None:
+            cmd.extend(["-ctk", self.config.kv_cache_type, "-ctv", self.config.kv_cache_type])
+        if self.config.parallel_slots is not None:
+            cmd.extend(["-np", str(self.config.parallel_slots)])
+        if self.config.threads is not None:
+            cmd.extend(["-t", str(self.config.threads)])
+        if self.config.repeat_penalty is not None:
+            cmd.extend(["--repeat-penalty", f"{self.config.repeat_penalty:.2f}"])
+        return cmd
 
     def start(self, wait_ready: bool = True, timeout_seconds: float = 30.0) -> None:
         """Start local llama-server subprocess and optionally wait for /health."""
