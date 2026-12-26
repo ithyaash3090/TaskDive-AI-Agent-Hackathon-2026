@@ -91,7 +91,7 @@ flowchart LR
 - [ ] Build the Planner Agent (`taskdive/agents/`) compiling natural-language commands into ordered action graphs over tokenized UI states.
 
 ### Pranav — UI/UX Lead & Frontend Designer
-- [ ] Build the `Ctrl+Space` Spotlight HUD (`taskdive/hud/`) featuring command input, live step breadcrumbs, and status indicator states.
+- [x] Build the `Ctrl+Space` Spotlight HUD (`taskdive/hud/`) featuring command input, live step breadcrumbs, and status indicator states. [Native HUD](docs/native-hud.md)
 - [ ] Implement the transparent click-through AR target highlight overlay rendering grounded bounding boxes and confidence badges on screen.
 - [ ] Design and prototype the live *Raw Frame vs. Token-Masked Frame* side-by-side preview widget for the HUD/Studio.
 

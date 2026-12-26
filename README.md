@@ -3,9 +3,13 @@
 > **TaskDive | AI Agent Hackathon 2026 (Phase-Based Build)**  
 > **100% Local · Privacy-First · Hybrid UIA + Vision Grounding · Human-in-the-Loop Safe Execution**
 
-> **Repository status** · Phase 1 is in progress. See the [team roadmap](roadmap.md) for completed items. The architecture and performance targets below describe the planned agent.
+> **Repository status** · See the [team roadmap](roadmap.md) for completed items. The architecture and performance targets below describe the planned agent.
 
 ---
+
+## Phase 2 native HUD
+
+Run `python -m taskdive.hud` after installing PyQt5 and Pydantic 2. Use **Ctrl+Space** on Windows to toggle Spotlight. Type a sample command and press Enter to see the simulated event sequence. See the [native HUD guide](docs/native-hud.md) for controls and integration.
 
 ## Phase 1 design previews
 

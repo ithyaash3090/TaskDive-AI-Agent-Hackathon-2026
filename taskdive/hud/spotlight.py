@@ -1,0 +1,228 @@
+"""Frameless Spotlight command bar with a run-scoped status strip."""
+
+from PyQt5.QtCore import QPoint, Qt
+from PyQt5.QtGui import QColor, QCursor, QPainter, QPolygon
+from PyQt5.QtWidgets import (
+    QApplication,
+    QFrame,
+    QGraphicsDropShadowEffect,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from taskdive import AgentState
+
+from .hotkey import SpotlightHotkey
+from .session import HudSession
+
+STATES = {
+    AgentState.IDLE: ("Ready", "neutral"),
+    AgentState.CAPTURING: ("Capturing", "work"),
+    AgentState.GROUNDING: ("Grounding", "work"),
+    AgentState.AWAITING_APPROVAL: ("Approval required", "wait"),
+    AgentState.EXECUTING: ("Executing", "work"),
+    AgentState.VERIFYING: ("Verifying", "work"),
+    AgentState.RECOVERING: ("Recovering", "wait"),
+    AgentState.INTERRUPTED: ("Interrupted", "wait"),
+    AgentState.FAILED: ("Failed", "error"),
+    AgentState.COMPLETED: ("Completed", "done"),
+}
+
+STYLE = """
+QWidget { font: 14px "Segoe UI"; color: #171d30; }
+QFrame#card { background: rgba(255,255,255,246); border: 1px solid #dde1ea; border-radius: 20px; }
+QLabel#title { font-size: 17px; font-weight: 700; }
+QLabel#hint, QLabel#trail, QLabel#mode { color: #586278; font-size: 13px; }
+QLabel#state { border-radius: 7px; padding: 5px 10px; font-size: 13px; font-weight: 600; }
+QLabel[tone="neutral"] { color: #586278; background: #eff1f6; }
+QLabel[tone="work"] { color: #4247da; background: #edeeff; }
+QLabel[tone="wait"] { color: #943b0b; background: #ffeed9; }
+QLabel[tone="done"] { color: #086650; background: #dcf7ec; }
+QLabel[tone="error"] { color: #b02843; background: #ffedf0; }
+QLineEdit { font-size: 16px; color: #171d30; border: 2px solid #798398;
+            border-radius: 10px; background: #ffffff; padding: 9px 12px; }
+QLineEdit:focus { border-color: #4247da; }
+QLineEdit:disabled { background: #f6f7fa; border-color: #dde1ea; }
+QPushButton { border: 2px solid transparent; border-radius: 9px;
+              padding: 7px 12px; background: #eff1f6; font-weight: 600; }
+QPushButton:hover { background: #dde1ea; }
+QPushButton#primary { background: #4247da; color: white; }
+QPushButton#primary:hover { background: #3338b9; }
+QPushButton#primary:disabled { background: #eff1f6; color: #586278; }
+QPushButton:focus, QPushButton#primary:focus { border-color: #171d30; }
+QPushButton#exit { background: transparent; padding: 2px; font-size: 19px; }
+QPushButton#exit:hover { background: #ffedf0; color: #b02843; }
+"""
+
+
+class Mark(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(32, 32)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#4247da"))
+        p.drawRoundedRect(self.rect(), 10, 10)
+        p.setBrush(Qt.white)
+        for points in [
+            [(5, 8), (27, 8), (23, 13), (9, 13)],
+            [(10, 15), (22, 15), (16, 25)],
+        ]:
+            p.drawPolygon(QPolygon([QPoint(x, y) for x, y in points]))
+
+
+class Spotlight(QWidget):
+    def __init__(self, session: HudSession, *, demo=False):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.hotkey = SpotlightHotkey()
+        self.session = session
+        self.demo = demo
+        self.setWindowTitle("TaskDive Spotlight")
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setStyleSheet(STYLE)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(22, 20, 22, 26)
+        self.card = QFrame(objectName="card")
+        outer.addWidget(self.card)
+        shadow = QGraphicsDropShadowEffect(self.card)
+        shadow.setBlurRadius(28)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(7, 17, 69, 65))
+        self.card.setGraphicsEffect(shadow)
+        self.layout_card = QVBoxLayout(self.card)
+        self.layout_card.setContentsMargins(22, 18, 22, 18)
+        self.layout_card.setSpacing(14)
+        header = QHBoxLayout()
+        header.addWidget(Mark())
+        header.addWidget(QLabel("Spotlight", objectName="title"))
+        header.addWidget(
+            QLabel("Simulation" if demo else "TaskDive", objectName="mode")
+        )
+        header.addStretch()
+        self.status = QLabel(objectName="state")
+        header.addWidget(self.status)
+        quit_button = QPushButton("×", objectName="exit")
+        quit_button.setFixedSize(32, 32)
+        quit_button.setAccessibleName("Quit Spotlight")
+        quit_button.setToolTip("Quit Spotlight")
+        quit_button.clicked.connect(self.close)
+        header.addWidget(quit_button)
+        self.layout_card.addLayout(header)
+        row = QHBoxLayout()
+        self.command = QLineEdit()
+        self.command.setAccessibleName("Task command")
+        self.command.setMaxLength(512)
+        self.command.setClearButtonEnabled(True)
+        self.command.setInputMethodHints(Qt.ImhNoPredictiveText)
+        self.command.returnPressed.connect(self.submit)
+        self.command.textChanged.connect(self._enable_action)
+        row.addWidget(self.command, 1)
+        self.action = QPushButton(objectName="primary")
+        self.action.setMinimumSize(104, 44)
+        self.action.clicked.connect(self._action)
+        row.addWidget(self.action)
+        self.layout_card.addLayout(row)
+        self.footer = QHBoxLayout()
+        self.trail = QLabel(objectName="trail")
+        self.hint = QLabel("Esc to clear", objectName="hint")
+        self.footer.addWidget(self.trail, 1)
+        self.footer.addWidget(self.hint)
+        self.layout_card.addLayout(self.footer)
+        session.changed.connect(self.refresh)
+        self.refresh()
+
+    def present(self):
+        screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+        area = screen.availableGeometry()
+        self.setFixedWidth(min(area.width(), 736))
+        self.adjustSize()
+        self.move(area.x() + (area.width() - self.width()) // 2, area.top() + 12)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        (self.action if self.session.active else self.command).setFocus()
+
+    def enable_hotkey(self):
+        if QApplication.platformName() == "windows" and self.hotkey.register(self):
+            self.hint.setText("Ctrl + Space   ·   Toggle")
+        else:
+            self.hint.setText("Shortcut unavailable   ·   Use this window")
+
+    def nativeEvent(self, event_type, message):
+        if hasattr(self, "hotkey") and self.hotkey.matches(message):
+            if self.isVisible() and self.isActiveWindow():
+                self.hide()
+            else:
+                self.present()
+            return True, 0
+        return super().nativeEvent(event_type, message)
+
+    def _enable_action(self):
+        self.action.setEnabled(self.session.active or bool(self.command.text().strip()))
+
+    def _action(self):
+        if self.session.active:
+            self.session.interrupt()
+        else:
+            self.submit()
+
+    def submit(self):
+        command = self.command.text().strip()
+        if command and not self.session.active:
+            self.command.setText("")
+            self.session.start(command)
+
+    def refresh(self):
+        active = self.session.active
+        label, tone = STATES[self.session.state]
+        self.status.setText(label)
+        self.status.setProperty("tone", tone)
+        self.status.style().unpolish(self.status)
+        self.status.style().polish(self.status)
+        was_editable = self.command.isEnabled()
+        self.command.setEnabled(not active)
+        placeholder = (
+            "Type a command to simulate…" if self.demo else "What should TaskDive do?"
+        )
+        self.command.setPlaceholderText(
+            "Press Esc to interrupt" if active else placeholder
+        )
+        self.action.setText(
+            "Stop" if active else ("Simulate" if self.demo else "Start")
+        )
+        self._enable_action()
+        self.trail.setText(
+            self.session.breadcrumbs()
+            or (
+                "Sample steps only · No desktop actions"
+                if self.demo
+                else "Enter to start"
+            )
+        )
+        if active and was_editable:
+            self.action.setFocus()
+        elif not active:
+            self.command.setFocus()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            if self.session.active:
+                self.session.interrupt()
+            elif self.command.text():
+                self.command.setText("")
+            elif self.hotkey.hwnd:
+                self.hide()
+            return
+        super().keyPressEvent(event)
+
+    def closeEvent(self, event):
+        self.hotkey.release()
+        self.session.close()
+        super().closeEvent(event)
