@@ -274,10 +274,16 @@ def run_environment_check(profile: HostProfile) -> int:
 
     if llama_bin and llm_path.is_file() and any_mmproj:
         ngl = "99" if profile.backend in {"cuda", "vulkan"} else "0"
+        ctx = "2048" if profile.backend == "cpu" else "4096"
+        fa = "off" if profile.backend == "cpu" else "on"
+        batch = "256" if profile.backend == "cpu" else "512"
+        ubatch = "128" if profile.backend == "cpu" else "256"
         print("\nLaunch command:")
         print(
             f'  "{llama_bin}" -m "{llm_path}" --mmproj "{any_mmproj}" '
-            f"--host 127.0.0.1 --port 8080 -c 4096 -ngl {ngl}"
+            f"--host 127.0.0.1 --port 8080 -c {ctx} -ngl {ngl} "
+            f"-fa {fa} -ctk q8_0 -ctv q8_0 -b {batch} -ub {ubatch} "
+            "-np 1 --repeat-penalty 1.08"
         )
         return 0 if not missing else 1
     return 1

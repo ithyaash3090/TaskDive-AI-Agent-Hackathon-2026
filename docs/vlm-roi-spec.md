@@ -37,3 +37,16 @@ All prompts request strict JSON objects paired with `response_format={"type": "j
 | `UNKNOWN` | `144 px` | `768 px` | `6x6` |
 
 - `BlockerClassifier` defaults to `compact=True` prompts paired with `max_tokens=160` so recovery decisions finish within tight local latency budgets without redundant grounding round-trips.
+
+---
+
+## 4. `llama-server` Inference Tuning Presets (`taskdive/config.py`)
+
+`VLMConfig.for_preset()` pairs `Qwen3VL-4B-Instruct-Q4_K_M.gguf` with memory-bounded context, KV quantization (`-ctk q8_0 -ctv q8_0`), Flash Attention (`-fa`), single-slot concurrency (`-np 1`), and repetition dampening (`repeat_penalty=1.08`, `presence_penalty=0.15`):
+
+| Preset | mmproj Quant | Context (`-c`) | ROI Cap | Batch / uBatch | Notes |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `low_vram` | `Q8_0` | `4096` | `768 px` | `512 / 256` | Fits <= 4 GB discrete GPUs cleanly |
+| `balanced` | `Q8_0` | `4096` | `896 px` | `512 / 256` | Default local GPU/iGPU latency balance |
+| `high_vram` | `F16` | `6144` | `1024 px` | `1024 / 512` | Maximum vision fidelity within `budget.json` cap |
+| `cpu` | `Q8_0` | `2048` | `640 px` | `256 / 128` | `-ngl 0 -fa off` fallback without discrete GPU |

@@ -50,7 +50,8 @@ Run `python scripts/setup_laptop.py --check` to print the exact command for your
 .\.taskdive\bin\llama\llama-server.exe `
   -m .\.taskdive\models\Qwen3VL-4B-Instruct-Q4_K_M.gguf `
   --mmproj .\.taskdive\models\mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf `
-  --host 127.0.0.1 --port 8080 -c 4096 -ngl 99
+  --host 127.0.0.1 --port 8080 -c 4096 -ngl 99 `
+  -fa on -ctk q8_0 -ctv q8_0 -b 512 -ub 256 -np 1 --repeat-penalty 1.08
 ```
 
-> Use `-ngl 0` for CPU-only execution. Always bind `--host 127.0.0.1` to preserve TaskDive's `0 KB Cloud Egress` boundary.
+> Use `-ngl 0 -c 2048 -fa off` for CPU-only execution, or `VLMConfig.for_preset(...)` (`low_vram`, `balanced`, `high_vram`, `cpu`) in Python. Always bind `--host 127.0.0.1` to preserve TaskDive's `0 KB Cloud Egress` boundary.
