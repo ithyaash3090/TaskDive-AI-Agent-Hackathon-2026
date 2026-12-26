@@ -283,11 +283,10 @@ def _confirm_steps(plan: Plan, safe: str, token: str | None) -> None:
     ):
         requested.add("click")
     all_apps = _available_apps_map()
-    named = {
-        app
-        for app, names in all_apps.items()
-        if any(re.search(rf"\b{re.escape(name)}\b", safe, re.I) for name in names)
-    }
+    # Match the longest name once (Google Chrome and Google are separate targets).
+    aliases = {name: app for app, names in all_apps.items() for name in names}
+    pattern = r"\b(?:" + "|".join(map(re.escape, sorted(aliases, key=len, reverse=True))) + r")\b"
+    named = {aliases[name] for name in re.findall(pattern, safe.lower())}
     launch = re.search(
         r"\b(?:open|launch|start|run|bring up|fire up|show)\b", safe, re.I
     )
@@ -456,7 +455,13 @@ def parse_direct_desktop_action(
         target = open_match.group("target").strip().strip('"\'“”')
         target_words = set(re.findall(r"[a-z0-9]+", target.lower()))
         has_hint = bool(target_words & set(_FILE_QUERY_HINTS)) or "." in target
-        if is_safe_app_launch_target(target):
+        target_norm = target.lower()
+        all_apps = _available_apps_map()
+        is_known_app = any(
+            target_norm == k or target_norm in aliases
+            for k, aliases in all_apps.items()
+        )
+        if not is_known_app and is_safe_app_launch_target(target):
             app_resolver = resolver or DesktopAppResolver()
             res = app_resolver.resolve_file_or_folder_launch(target)
             if res is not None:

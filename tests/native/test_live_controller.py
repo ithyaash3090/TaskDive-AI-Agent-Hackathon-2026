@@ -105,6 +105,9 @@ def test_direct_whatsapp_send_is_local_and_private(live_window):
         "Archive Alex M on WhatsApp",
         "Check WhatsApp status",
         "In Paint, click Brushes",
+        "Paint app draw a circle",
+        "Open GitHub and search for TaskDive",
+        "Open Calculator and click Open Navigation then click Close Navigation",
         "open Spotify and play Sunrise by Example",
     ],
 )
@@ -120,6 +123,29 @@ def test_explicit_controls_run_locally_without_model_or_second_prompt(live_windo
     assert window.session.pending is None
     assert "Alex M" not in repr(window.session.bus.history())
     window.controller.vision_fallback.run_sync.assert_not_called()
+
+
+def test_hybrid_continuation_binds_before_planning(live_window, monkeypatch):
+    window, controller = live_window
+    fallback = Mock()
+    window.controller.vision_fallback = fallback
+    bound = Mock()
+
+    def bind(app_desktop, app):
+        assert app_desktop is controller and app == "YouTube"
+        app_desktop.hwnd = 135
+        return bound
+
+    monkeypatch.setattr(desktop, "AppInput", bind)
+    window.command.setText("Open YouTube and change the theme")
+    QTest.keyClick(window.command, Qt.Key_Return)
+    wait_for(lambda: fallback.run_sync.called)
+    controller.perform.assert_not_called()
+    fallback.run_sync.assert_called_once_with(
+        window.session.run_id, "change the theme", target_hwnd=135, app_input=bound
+    )
+    assert window.session.state != AgentState.COMPLETED
+    window.session.interrupt()
 
 
 def test_failed_escape_registration_prevents_all_actions(live_window):

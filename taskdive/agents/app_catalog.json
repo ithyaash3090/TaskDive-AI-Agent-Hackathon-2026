@@ -106,6 +106,21 @@
     "character map": "charmap.exe"
   },
   "web_fallbacks": {
+    "google": {
+      "display": "Google",
+      "url": "https://www.google.com",
+      "prefer_browser": true
+    },
+    "bing": {
+      "display": "Bing",
+      "url": "https://www.bing.com",
+      "prefer_browser": true
+    },
+    "duckduckgo": {
+      "display": "DuckDuckGo",
+      "url": "https://duckduckgo.com",
+      "prefer_browser": true
+    },
     "whatsapp": {
       "display": "WhatsApp Web",
       "url": "https://web.whatsapp.com",

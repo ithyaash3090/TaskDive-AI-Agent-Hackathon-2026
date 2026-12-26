@@ -13,18 +13,26 @@ from taskdive.schemas import PlannedStep, RiskTier
 class DesktopCommandGate(PolicyGate):
     """Run directly requested actions, fail closed on unrelated vision suggestions."""
 
-    def __init__(self, command, *, bus=None):
+    def __init__(self, command, *, bus=None, in_app=False):
         super().__init__(config=GuardConfig(require_hitl_for_commit=False), bus=bus)
         self.request = POLITE.sub("", command.strip()).casefold().rstrip(" .!?")
+        self.in_app = in_app
 
     def evaluate(self, step: PlannedStep, run_id=None) -> PolicyGateDecision:
         result = super().evaluate(step, run_id)
+        action = step.action_type.strip().casefold()
+        if self.in_app and action not in {
+            "click", "left_click", "press", "double_click", "right_click", "scroll"
+        }:
+            return result.model_copy(update={
+                "allowed": False,
+                "reason": "Couldn’t verify an action inside the requested app.",
+            })
         if not result.allowed or result.risk_tier != RiskTier.EXTERNAL_COMMIT:
             return result
         label = step.target.name.strip().casefold() if step.target else ""
         # Screen text or a model-generated rationale must not authorize a new
         # operation. The operator must have named the actual control.
-        action = step.action_type.casefold()
         allowed = False
         if label and action in {"click", "press", "submit", "left_click"}:
             allowed = bool(

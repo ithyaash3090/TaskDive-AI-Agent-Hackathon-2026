@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
 
-from taskdive.agents.app_controls import ControlRequest, control_action, parse_control
+from taskdive.agents.app_controls import ControlRequest, control_action, control_sequence, parse_control
 from taskdive.agents.desktop_language import DesktopError, RejectedCommand
 
 
@@ -98,7 +98,10 @@ def desktop(tmp_path, monkeypatch):
             raise DesktopError(message)
         return result
 
-    return SimpleNamespace(auto=auto, wait=wait, check=Mock(), root=root, target=target)
+    return SimpleNamespace(
+        auto=auto, wait=wait, check=Mock(), root=root, target=target,
+        frame=Mock(), wait_for_change=Mock(),
+    )
 
 
 def test_invoke_only_once_and_refuse_duplicate(desktop):
@@ -145,3 +148,39 @@ def test_fill_empty_field_once_and_skip_passwords(desktop):
     with pytest.raises(DesktopError, match="empty"):
         control_action(desktop, req)
     value.SetValue.assert_called_once_with("hi")
+
+
+def test_requery_after_first_control_and_stop_when_result_unverified(desktop):
+    new, second = desktop.target, node(name="Next")
+    new.Name = "New"
+    new.patterns["invoke"] = Mock()
+    second.patterns["invoke"] = Mock()
+    new.patterns["invoke"].Invoke.side_effect = lambda: desktop.root.children.append(second)
+    controls = (parse_control("click New in Notes"), parse_control("click Next in Notes"))
+    control_sequence(desktop, controls)
+    new.patterns["invoke"].Invoke.assert_called_once()
+    second.patterns["invoke"].Invoke.assert_called_once()
+    desktop.wait_for_change.side_effect = DesktopError("no change")
+    with pytest.raises(DesktopError, match="no change"):
+        control_sequence(desktop, controls)
+    second.patterns["invoke"].Invoke.assert_called_once()
+
+
+def test_search_submits_only_in_the_verified_field(desktop):
+    field = node("Edit", "Search")
+    desktop.root.children = [field]
+    value = SimpleNamespace(IsReadOnly=False, Value="")
+    value.SetValue = lambda text: setattr(value, "Value", text)
+    field.patterns["value"] = value
+    field.HasKeyboardFocus = False
+    field.SetFocus = Mock()
+    desktop.auto.SendKeys = Mock()
+    request = parse_control("Search for summer in Notes")
+    with pytest.raises(DesktopError, match="focus"):
+        control_action(desktop, request)
+    desktop.auto.SendKeys.assert_not_called()
+    field.HasKeyboardFocus = True
+    value.Value = ""
+    control_action(desktop, request)
+    desktop.auto.SendKeys.assert_called_once_with("{Enter}", waitTime=0.05)
+    desktop.wait_for_change.assert_called_once()

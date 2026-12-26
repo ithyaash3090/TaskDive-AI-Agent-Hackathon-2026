@@ -1,0 +1,176 @@
+"""Keep the task following an app name separate from the launch itself."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+
+from taskdive.agents.app_controls import ControlRequest, parse_control
+from taskdive.agents.app_launcher import (
+    catalog_app_aliases,
+    catalog_hosts,
+    is_safe_app_launch_target,
+)
+from taskdive.agents.desktop_language import (
+    DesktopError,
+    NON_REQUEST,
+    POLITE,
+    QUESTION,
+    RejectedCommand,
+    UNSAFE,
+)
+from taskdive.agents.desktop_plan import APPS, compile_command, parse_direct_desktop_action
+from taskdive.agents.media_controls import parse_media
+from taskdive.agents.paint import parse_drawing
+from taskdive.agents.whatsapp import parse_whatsapp
+from taskdive.agents.whatsapp_actions import parse_whatsapp_action
+
+
+@dataclass(frozen=True, repr=False)
+class InAppTask:
+    app: str
+    task: str
+
+
+@dataclass(frozen=True, repr=False)
+class ControlSequence:
+    controls: tuple[ControlRequest, ...]
+
+
+_LAUNCH = r"(?:open|launch|start|pull up|bring up|go to|use|load|run)"
+_VERB = (
+    r"(?:draw|sketch|create|make|play|pause|search|find|look up|click|tap|press|"
+    r"select|choose|pick|expand|collapse|toggle|enable|disable|turn on|turn off|"
+    r"show|go to|navigate to|view|fill|set|type|write|enter|calculate|perform|scroll)"
+)
+_JOIN = r"(?:,? (?:and then|and|then|to|&|n) |[,;] *|: +)"
+_SEPARATE = re.compile(
+    rf'(?:,? (?:and then|then) |; *| and (?={_VERB}\b|open ))(?=(?:[^"]*"[^"]*")*[^"]*$)',
+    re.I,
+)
+
+
+def followup(command: str) -> InAppTask | None:
+    text = POLITE.sub("", command.strip())
+    if QUESTION.search(text) or not command.isprintable() or len(command) > 800:
+        return None
+    match = re.fullmatch(rf"{_LAUNCH} (.+?){_JOIN}(.+)", text, re.I) or re.fullmatch(
+        rf"(?:{_LAUNCH} |in |on )?(.+?)[, ]+({_VERB}\b .+)", text, re.I
+    )
+    if not match:
+        return None
+    app, task = match.groups()
+    app = app.strip()
+    if app.casefold() not in {"the current app", "the current window"}:
+        app = re.sub(r"^(?:the |my )", "", app, flags=re.I)
+    base = re.sub(r" (?:app|application)$", "", app, flags=re.I)
+    if base != app and (
+        base.casefold() in APPS or base.casefold() in catalog_app_aliases()
+    ):
+        app = base
+    if "." in app and not app.lower().endswith(".exe"):
+        host = (
+            app.casefold()
+            .removeprefix("https://")
+            .removesuffix("/")
+            .removeprefix("www.")
+        )
+        if host not in catalog_hosts():
+            raise RejectedCommand(
+                "Use a supported website name or focus the site and say ‘in this app’."
+            )
+        app = host
+    if (
+        not is_safe_app_launch_target(app)
+        or NON_REQUEST.search(app)
+        or re.search(
+            r"\b(?:and|then|open|launch|start|type|write|enter|search|click|send)\b",
+            app,
+            re.I,
+        )
+    ):
+        return None
+    if re.match(r"^(?:can|could|may|should) i\b", command.strip(), re.I):
+        raise RejectedCommand("Use a direct desktop command.")
+    return InAppTask(app, POLITE.sub("", task.strip()))
+
+
+def _controls(request, foreground):
+    parts = _SEPARATE.split(request.task)
+    if len(parts) > 8:
+        raise RejectedCommand("Use up to eight controls at a time.")
+    controls = []
+    for part in parts:
+        part = re.sub(
+            r"^(?:show|view|navigate to|go to|open) (?:the )?",
+            "open the ",
+            part,
+            flags=re.I,
+        )
+        part = re.sub(r"^click on ", "click ", part, flags=re.I)
+        part = re.sub(r"^(?:search|find) (?:for )?", "search for ", part, flags=re.I)
+        control = parse_control(f"In {request.app}, {part}", foreground=foreground)
+        if not control or control.app != request.app:
+            return None
+        controls.append(control)
+    return controls[0] if len(controls) == 1 else ControlSequence(tuple(controls))
+
+
+def desktop_steps(command, enclave, *, foreground=None):
+    """Plan the whole request before dispatch. Preserve literal text and specialist paths."""
+    direct = (
+        parse_whatsapp(command)
+        or parse_whatsapp_action(command)
+        or parse_drawing(command)
+    )
+    if direct:
+        return [direct]
+    req = followup(command)
+    if not req:
+        direct = (
+            parse_media(command)
+            or parse_control(command, foreground=foreground)
+            or parse_direct_desktop_action(command)
+        )
+        return [direct] if direct else compile_command(command, None, enclave).steps
+
+    normalized = f"Open {req.app} and {req.task}"
+    match = re.fullmatch(r"(?:open|switch to) (.+)", req.task, re.I)
+    if match and any(match[1].lower() in names for names in APPS.values()):
+        return compile_command(normalized, None, enclave).steps
+    direct = parse_media(normalized)
+    if direct:
+        return [direct]
+    # Keep quoted Notepad content opaque, even when it contains command words.
+    if re.match(
+        r"^(?:type|write|enter|insert|jot down|note down)\b", req.task, re.I
+    ) and re.fullmatch(r"note ?pad|text editor", req.app, re.I):
+        return compile_command(normalized, None, enclave).steps
+    controls = _controls(req, foreground)
+    if controls:
+        return [controls]
+    if re.match(r"^(?:draw|sketch|paint)\b", req.task, re.I):
+        raise RejectedCommand(
+            "Try drawing one circle, oval, rectangle, square, triangle or line in Paint."
+        )
+    try:
+        steps = compile_command(normalized, None, enclave).steps
+    except RejectedCommand:
+        raise
+    except DesktopError:
+        steps = []
+    if len(steps) > 1 or (steps and steps[0].action not in {"open", "switch"}):
+        return steps
+    if (
+        NON_REQUEST.search(req.task)
+        or QUESTION.search(req.task)
+        or UNSAFE.search(req.task)
+        or len(_SEPARATE.split(req.task)) != 1
+        or re.match(
+            r"^(?:type|write|enter|insert|calculate|perform|click|fill|set)\b",
+            req.task,
+            re.I,
+        )
+    ):
+        raise RejectedCommand("Couldn’t verify every action. Name one visible control.")
+    return [req]

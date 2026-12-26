@@ -181,13 +181,15 @@ class LiveHudRunner:
                 self._owned_server = runner
 
     def run_sync(
-        self, run_id: str, command: str, target_hwnd: int | None = None
+        self, run_id: str, command: str, target_hwnd: int | None = None, *, app_input=None
     ) -> None:
         """Execute one live run synchronously (used for hybrid NLP->Vision handoff)."""
         if self._closed:
             return
         self.ensure_vlm_ready()
-        self._run_worker(run_id, command, target_hwnd)
+        if app_input is not None:
+            app_input.check()
+        self._run_worker(run_id, command, target_hwnd, app_input=app_input)
 
     def begin(self, run_id: str, command: str) -> None:
         """Launch one background live ClosedLoopRuntime run."""
@@ -267,7 +269,7 @@ class LiveHudRunner:
 
         return provide
 
-    def _run_worker(self, run_id: str, command: str, target_hwnd: int | None) -> None:
+    def _run_worker(self, run_id: str, command: str, target_hwnd: int | None, *, app_input=None) -> None:
         com_ctx = nullcontext()
         if sys.platform == "win32":
             try:
@@ -317,11 +319,11 @@ class LiveHudRunner:
                         bus=bus,
                         config=TaskDiveConfig(vlm=self.config),
                     )
-                    policy_gate = DesktopCommandGate(command, bus=bus)
+                    policy_gate = DesktopCommandGate(command, bus=bus, in_app=app_input is not None)
                     executor = OSKinematicsExecutor(
                         vault=enclave.vault,
                         policy_gate=policy_gate,
-                        backend=self._backend,
+                        backend=app_input if app_input is not None else self._backend,
                         bus=bus,
                         post_action_delay_s=(0.45 if self._backend is None else 0.0),
                     )
@@ -347,6 +349,7 @@ class LiveHudRunner:
                         recovery=recovery,
                         egress_monitor=egress,
                         audit_ledger=adapter,
+                        max_recovery_attempts=0 if app_input is not None else 2,
                         bus=bus,
                     )
                     with client, planner, runtime:
