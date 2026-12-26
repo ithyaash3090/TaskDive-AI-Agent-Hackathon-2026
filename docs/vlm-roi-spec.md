@@ -36,7 +36,7 @@ All prompts request strict JSON objects paired with `response_format={"type": "j
 | `LAYOUT_SHIFT` | `192 px` | `896 px` | `8x8` |
 | `UNKNOWN` | `144 px` | `768 px` | `6x6` |
 
-- `BlockerClassifier` defaults to `compact=True` prompts paired with `max_tokens=160` so recovery decisions finish within tight local latency budgets without redundant grounding round-trips.
+- `BlockerClassifier` defaults to `compact=True` prompts paired with `max_tokens=240` so recovery decisions finish within tight local latency budgets without redundant grounding round-trips.
 
 ---
 

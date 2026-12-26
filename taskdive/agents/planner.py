@@ -8,7 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from rapidfuzz import fuzz
 
 from taskdive.agents.risk_summary import (
@@ -53,6 +53,16 @@ class _RawPlannedStep(BaseModel):
     sanitized_payload: str | None = None
     risk_tier: str = RiskTier.REVERSIBLE_UI.value
     rationale: str = ""
+
+    @field_validator("target_element_id", "sanitized_payload", mode="before")
+    @classmethod
+    def _coerce_optional_str(cls, value: Any) -> str | None:
+        if value is None or value == "" or value == {} or value == []:
+            return None
+        if isinstance(value, dict):
+            extracted = value.get("text") or value.get("value")
+            return str(extracted) if extracted else None
+        return str(value)
 
 
 class _RawPlanResponse(BaseModel):
