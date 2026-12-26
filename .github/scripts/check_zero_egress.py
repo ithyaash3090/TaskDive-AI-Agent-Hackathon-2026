@@ -44,16 +44,16 @@ def docstring_node_ids(tree: ast.AST) -> set[int]:
     """Collect AST node IDs for module/class/function docstrings."""
     ids: set[int] = set()
     for node in ast.walk(tree):
-        if isinstance(
-            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        if (
+            isinstance(
+                node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+            )
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)
+            and isinstance(node.body[0].value.value, str)
         ):
-            if (
-                node.body
-                and isinstance(node.body[0], ast.Expr)
-                and isinstance(node.body[0].value, ast.Constant)
-                and isinstance(node.body[0].value.value, str)
-            ):
-                ids.add(id(node.body[0].value))
+            ids.add(id(node.body[0].value))
     return ids
 
 
@@ -82,11 +82,14 @@ def scan_python_file(path: Path, check_urls: bool) -> list[str]:
                     violations.append(
                         f"{path}:{node.lineno}: forbidden cloud import '{alias.name}'"
                     )
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            if is_forbidden_module(node.module):
-                violations.append(
-                    f"{path}:{node.lineno}: forbidden cloud import '{node.module}'"
-                )
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.module
+            and is_forbidden_module(node.module)
+        ):
+            violations.append(
+                f"{path}:{node.lineno}: forbidden cloud import '{node.module}'"
+            )
         elif (
             check_urls
             and isinstance(node, ast.Constant)

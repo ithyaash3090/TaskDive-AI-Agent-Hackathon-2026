@@ -81,16 +81,22 @@ def check_python_ast(path: Path, text: str) -> list[str]:
                     errors.append(
                         f"{path}:{node.lineno}: debug import '{alias.name}' not allowed"
                     )
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            if node.module.split(".")[0] in FORBIDDEN_DEBUG_MODULES:
-                errors.append(
-                    f"{path}:{node.lineno}: debug import '{node.module}' not allowed"
-                )
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            if node.func.id in FORBIDDEN_DEBUG_CALLS:
-                errors.append(
-                    f"{path}:{node.lineno}: debug call '{node.func.id}()' not allowed"
-                )
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.module
+            and node.module.split(".")[0] in FORBIDDEN_DEBUG_MODULES
+        ):
+            errors.append(
+                f"{path}:{node.lineno}: debug import '{node.module}' not allowed"
+            )
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in FORBIDDEN_DEBUG_CALLS
+        ):
+            errors.append(
+                f"{path}:{node.lineno}: debug call '{node.func.id}()' not allowed"
+            )
     return errors
 
 
