@@ -86,7 +86,7 @@ flowchart LR
 **Phase Goal:** Deliver the two-tier Hybrid UI Graph (fast Tier-1 UIA + cropped Tier-2 local VLM fallback) alongside the interactive `Ctrl+Space` Spotlight HUD and AR target overlay.
 
 ### Ithyaash — Team Lead & AI / Model Architect
-- [ ] Implement the Tier-2 Selective Cropped Vision Grounder (`taskdive/graph/`) routing unlabelled/canvas/legacy ROI tiles to local `Qwen3-VL-4B-Instruct`.
+- [x] Implement the Tier-2 Selective Cropped Vision Grounder (`taskdive/graph/`) routing unlabelled/canvas/legacy ROI tiles to local `Qwen3-VL-4B-Instruct`.
 - [ ] Build Cross-Modal Anchor Fusion storing resilient semantic + relative-offset anchors resilient to window moves, resizes, and DPI shifts.
 - [ ] Build the Planner Agent (`taskdive/agents/`) compiling natural-language commands into ordered action graphs over tokenized UI states.
 
