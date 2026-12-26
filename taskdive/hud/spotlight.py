@@ -2,14 +2,12 @@
 
 import ctypes
 import sys
-from contextlib import suppress
 
-from PyQt5.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt
+from PyQt5.QtCore import QEvent, QPoint, Qt
 from PyQt5.QtGui import QColor, QCursor, QIcon, QPainter, QPolygon
 from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
-    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -104,7 +102,12 @@ class Mark(QWidget):
 
 class Spotlight(QWidget):
     def __init__(self, session: HudSession, *, demo=False, live=False):
-        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        super().__init__(
+            None,
+            Qt.FramelessWindowHint
+            | Qt.WindowStaysOnTopHint
+            | Qt.NoDropShadowWindowHint,
+        )
         self.hotkey = SpotlightHotkey()
         self.stop_key = SpotlightHotkey(key=VK_ESCAPE, modifiers=0)
         self.tray = None
@@ -117,14 +120,9 @@ class Spotlight(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setStyleSheet(STYLE)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(22, 20, 22, 26)
+        outer.setContentsMargins(14, 10, 14, 18)
         self.card = QFrame(objectName="card")
         outer.addWidget(self.card)
-        shadow = QGraphicsDropShadowEffect(self.card)
-        shadow.setBlurRadius(28)
-        shadow.setOffset(0, 6)
-        shadow.setColor(QColor(7, 17, 69, 65))
-        self.card.setGraphicsEffect(shadow)
         self.layout_card = QVBoxLayout(self.card)
         self.layout_card.setContentsMargins(22, 18, 22, 18)
         self.layout_card.setSpacing(14)
@@ -187,10 +185,21 @@ class Spotlight(QWidget):
         self.compare.toggled.connect(self.toggle_preview)
         session.changed.connect(self.refresh)
         self.refresh()
-        if not demo and sys.platform == "win32" and QApplication.platformName() == "windows":
-            # WDA_EXCLUDEFROMCAPTURE keeps live mss capture blind to Spotlight.
-            with suppress(Exception):
-                ctypes.windll.user32.SetWindowDisplayAffinity(int(self.winId()), 0x11)
+
+    def paintEvent(self, event):
+        rect = self.card.geometry()
+        if rect.isEmpty():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        for spread, y_shift, alpha in ((10, 5, 16), (6, 3, 26), (3, 2, 34)):
+            painter.setBrush(QColor(7, 17, 69, alpha))
+            painter.drawRoundedRect(
+                rect.adjusted(-spread, -spread + y_shift, spread, spread + y_shift),
+                24,
+                24,
+            )
 
     def capture_foreground_target(self) -> None:
         """Remember the active non-Spotlight desktop HWND before focusing HUD."""
@@ -210,16 +219,9 @@ class Spotlight(QWidget):
         self.setFixedWidth(min(area.width(), 736))
         self.adjustSize()
         self.move(area.x() + (area.width() - self.width()) // 2, area.top() + 12)
-        self.setWindowOpacity(0.92)
         self.show()
         self.raise_()
         self.activateWindow()
-        self._fade_anim = QPropertyAnimation(self, b"windowOpacity", self)
-        self._fade_anim.setDuration(140)
-        self._fade_anim.setStartValue(0.92)
-        self._fade_anim.setEndValue(1.0)
-        self._fade_anim.setEasingCurve(QEasingCurve.OutCubic)
-        self._fade_anim.start()
         if self.session.pending:
             (self.pill.body if self.pill.editing else self.pill).setFocus()
             self.overlay.pin_review()
