@@ -85,7 +85,7 @@ def query_nvidia_vram_mb() -> int | None:
 def has_vulkan_runtime() -> bool:
     """Check whether Vulkan loader DLL/shared library is present on host."""
     if platform.system() == "Windows":
-        sys_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        sys_root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
         return (sys_root / "System32" / "vulkan-1.dll").is_file()
     return shutil.which("vulkaninfo") is not None
 

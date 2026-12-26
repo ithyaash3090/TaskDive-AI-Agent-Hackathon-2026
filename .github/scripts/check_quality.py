@@ -14,6 +14,9 @@ SKIP_DIRS = {
     "venv",
     ".pytest_cache",
     ".ruff_cache",
+    ".taskdive",
+    "models",
+    "tools",
     "node_modules",
 }
 
