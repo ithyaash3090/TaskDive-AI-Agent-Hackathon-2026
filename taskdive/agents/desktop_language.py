@@ -263,7 +263,7 @@ def normalize_request(safe: str, token: str | None, apps, menus, native_apps) ->
             if re.search(rf"\b{re.escape(apps[key][0])}\b", phrase, re.I) and (
                 len(phrases) != 1 or not phrase.lower().startswith("open ")
             ):
-                raise RejectedCommand(
+                raise DesktopError(
                     "Open that app by itself before requesting another action."
                 )
     return " and ".join(phrases)

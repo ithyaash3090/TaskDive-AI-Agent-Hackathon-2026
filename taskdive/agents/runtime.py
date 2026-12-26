@@ -613,6 +613,10 @@ class ClosedLoopRuntime:
 
                 if idx + 1 < len(plan.steps):
                     masked_bgr, _ = self.enclave.process_frame(frame_provider())
+                    if uia_provider is not None:
+                        uia_snap = uia_provider()
+                        if uia_snap is not None and uia_snap.window.title:
+                            eff_window = uia_snap.window.title
 
         return self._finish(
             run_id=eff_run_id,

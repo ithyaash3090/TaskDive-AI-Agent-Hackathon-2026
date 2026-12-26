@@ -3,8 +3,18 @@
 import ctypes
 import sys
 
-from PyQt5.QtCore import QEvent, QPoint, Qt
-from PyQt5.QtGui import QColor, QCursor, QIcon, QPainter, QPolygon
+from contextlib import suppress
+
+from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt
+from PyQt5.QtGui import (
+    QColor,
+    QCursor,
+    QIcon,
+    QPainter,
+    QPainterPath,
+    QPolygon,
+    QRegion,
+)
 from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
@@ -117,10 +127,9 @@ class Spotlight(QWidget):
         self.compact = False
         self.last_external_hwnd: int | None = None
         self.setWindowTitle("TaskDive Spotlight")
-        self.setAttribute(Qt.WA_TranslucentBackground)
         self.setStyleSheet(STYLE)
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(14, 10, 14, 18)
+        outer.setContentsMargins(0, 0, 0, 0)
         self.card = QFrame(objectName="card")
         outer.addWidget(self.card)
         self.layout_card = QVBoxLayout(self.card)
@@ -185,21 +194,12 @@ class Spotlight(QWidget):
         self.compare.toggled.connect(self.toggle_preview)
         session.changed.connect(self.refresh)
         self.refresh()
-
-    def paintEvent(self, event):
-        rect = self.card.geometry()
-        if rect.isEmpty():
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(Qt.NoPen)
-        for spread, y_shift, alpha in ((10, 5, 16), (6, 3, 26), (3, 2, 34)):
-            painter.setBrush(QColor(7, 17, 69, alpha))
-            painter.drawRoundedRect(
-                rect.adjusted(-spread, -spread + y_shift, spread, spread + y_shift),
-                24,
-                24,
-            )
+        if sys.platform == "win32" and QApplication.platformName() == "windows":
+            with suppress(Exception):
+                pref = ctypes.c_int(2)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    int(self.winId()), 33, ctypes.byref(pref), ctypes.sizeof(pref)
+                )
 
     def capture_foreground_target(self) -> None:
         """Remember the active non-Spotlight desktop HWND before focusing HUD."""
@@ -275,6 +275,9 @@ class Spotlight(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()), 18, 18)
+        self.setMask(QRegion(path.toFillPolygon().toPolygon()))
         if not hasattr(self, "preview"):
             return
         compact = event.size().width() < 535

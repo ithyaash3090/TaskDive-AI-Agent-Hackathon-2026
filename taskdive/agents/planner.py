@@ -252,6 +252,18 @@ class PlannerAgent:
             user_prompt=bundle.user_prompt,
             image_bytes=masked_image_png,
         )
+        if not raw_plan.steps and safe_elements:
+            compact_bundle = build_planning_prompt(
+                user_command=safe_command,
+                tokenized_elements=[],
+                window_title=safe_window,
+            )
+            raw_plan, completion = self.client.infer_typed(
+                _RawPlanResponse,
+                system_prompt=compact_bundle.system_prompt,
+                user_prompt=compact_bundle.user_prompt,
+                image_bytes=masked_image_png,
+            )
         if not raw_plan.steps:
             raise PlannerError("Planner returned an empty step list.")
 
@@ -262,10 +274,19 @@ class PlannerAgent:
         for raw_step in raw_plan.steps:
             target = self._resolve_target(raw_step.target_element_id, safe_elements)
             action_norm = raw_step.action_type.strip().lower()
-            is_virtual_target = raw_step.target_element_id in {
-                "active_screen",
-                "focused_window",
-            } or action_norm in {"launch", "open", "open_app", "hotkey", "key"}
+            is_pointer_action = action_norm in {
+                "click",
+                "double_click",
+                "right_click",
+                "hover",
+            }
+            is_virtual_target = (
+                not is_pointer_action
+                and (
+                    raw_step.target_element_id in {"active_screen", "focused_window"}
+                    or action_norm in {"launch", "open", "open_app", "hotkey", "key"}
+                )
+            )
             if target is None and is_virtual_target:
                 frame_bounds = (
                     BoundingBox(

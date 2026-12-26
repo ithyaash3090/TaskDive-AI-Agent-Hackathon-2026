@@ -60,6 +60,52 @@ def build_grounding_prompt(
     )
 
 
+_INTERACTIVE_CONTROL_TYPES = frozenset(
+    {
+        "Button",
+        "ButtonControl",
+        "Edit",
+        "EditControl",
+        "Document",
+        "DocumentControl",
+        "ComboBox",
+        "ComboBoxControl",
+        "MenuItem",
+        "MenuItemControl",
+        "TabItem",
+        "TabItemControl",
+        "Hyperlink",
+        "HyperlinkControl",
+        "ListItem",
+        "ListItemControl",
+        "CheckBox",
+        "CheckBoxControl",
+    }
+)
+
+
+def _compact_controls(
+    tokenized_elements: Sequence[UIElementNode], limit: int = 30
+) -> list[dict[str, str]]:
+    """Select compact labeled/interactive UIA controls so prompts fit local context."""
+    chosen: list[dict[str, str]] = []
+    for el in tokenized_elements:
+        label = " ".join(el.name.split())
+        if not label and el.control_type not in _INTERACTIVE_CONTROL_TYPES:
+            continue
+        chosen.append(
+            {
+                "id": el.element_id,
+                "name": label[:60],
+                "type": el.control_type,
+                "source": el.source.value,
+            }
+        )
+        if len(chosen) >= limit:
+            break
+    return chosen
+
+
 def build_planning_prompt(
     user_command: str,
     tokenized_elements: Sequence[UIElementNode],
@@ -69,9 +115,9 @@ def build_planning_prompt(
     tiers = ", ".join(tier.value for tier in RiskTier)
     system_prompt = (
         "You are TaskDive's Local Planner Agent. Compile the user command into a "
-        "minimal ordered JSON list under key 'steps'. Preserve masked PII tokens "
-        "(such as [EMAIL_1], [INVOICE_ID_1], [CARD_LAST4]) verbatim without guessing "
-        "raw values. Classify every step's risk_tier strictly as one of: "
+        "minimal non-empty ordered JSON list under key 'steps'. Preserve masked PII "
+        "tokens (such as [EMAIL_1], [INVOICE_ID_1], [CARD_LAST4]) verbatim without "
+        "guessing raw values. Classify every step's risk_tier strictly as one of: "
         f"{tiers}. Tag irreversible actions (Send, Pay, Delete, Submit, Approve) "
         f"as {RiskTier.EXTERNAL_COMMIT.value}. Supported action_type values: "
         "click, double_click, right_click, hover, type, key, hotkey, scroll, read, "
@@ -79,24 +125,18 @@ def build_planning_prompt(
         "screen (such as notepad, calc, whatsapp, chrome, edge, brave, vscode, excel, "
         "spotify, or youtube), emit ONE launch step first "
         "(action_type='launch', target_element_id='active_screen', "
-        "sanitized_payload='<app name>', risk_tier='REVERSIBLE_UI'). Use "
-        "target_element_id='focused_window' when typing or pressing keys inside an "
-        "already active or newly launched app. For messaging requests like WhatsApp, "
-        "first launch the app (REVERSIBLE_UI) and mark any final Send/Submit action "
-        f"as {RiskTier.EXTERNAL_COMMIT.value}. Each step object must contain keys: "
-        "intent, action_type, target_element_id (str or null), "
-        "sanitized_payload (str or null; null when clicking), risk_tier, "
+        "sanitized_payload='<app name>', risk_tier='REVERSIBLE_UI'). If the user "
+        "says '<app> in <browser>' (e.g. 'youtube in chrome'), keep '<app> in "
+        "<browser>' in sanitized_payload. Use target_element_id='focused_window' ONLY "
+        "for typing, key, hotkey, or scrolling; for clicking controls inside an app, "
+        "name the control in target_element_id instead of 'focused_window'. For "
+        "messaging requests like WhatsApp, launch first (REVERSIBLE_UI) and mark "
+        f"the final Send/Submit action as {RiskTier.EXTERNAL_COMMIT.value}. Each step "
+        "object must contain keys: intent, action_type, target_element_id (str or "
+        "null), sanitized_payload (str or null; null when clicking), risk_tier, "
         "rationale. Respond strictly with valid JSON."
     )
-    controls = [
-        {
-            "id": el.element_id,
-            "name": el.name,
-            "type": el.control_type,
-            "source": el.source.value,
-        }
-        for el in tokenized_elements
-    ]
+    controls = _compact_controls(tokenized_elements)
     win_label = window_title or "active desktop"
     user_prompt = (
         f"Window: {win_label}\n"

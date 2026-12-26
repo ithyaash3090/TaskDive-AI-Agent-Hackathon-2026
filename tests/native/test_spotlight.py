@@ -200,6 +200,7 @@ def test_live_spotlight_stays_capturable_without_display_affinity(qt, monkeypatc
     live_hud = Spotlight(HudSession(InMemoryEventBus()), demo=False, live=True)
     try:
         assert bool(live_hud.windowFlags() & Qt.NoDropShadowWindowHint)
+        assert not live_hud.testAttribute(Qt.WA_TranslucentBackground)
         assert live_hud.graphicsEffect() is None
         assert calls == []
     finally:
