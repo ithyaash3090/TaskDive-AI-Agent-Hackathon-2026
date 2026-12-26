@@ -507,6 +507,10 @@ def test_excel_and_word_blank_workbook_compile_and_execute(monkeypatch) -> None:
         Action(action="open", value="word"),
         Action(action="new_tab", value=""),
     ]
+    assert desktop_steps("open a new blank presentation in powerpoint", enclave) == [
+        Action(action="open", value="powerpoint"),
+        Action(action="new_tab", value=""),
+    ]
 
     # When Excel Start screen shows Blank workbook, invoke it; otherwise ctrl+n.
     dispatched: list[tuple[str, str]] = []
@@ -545,3 +549,10 @@ def test_excel_and_word_blank_workbook_compile_and_execute(monkeypatch) -> None:
     fake_auto.WalkControl = lambda _root, maxDepth=10: []
     assert desk.perform(Action(action="new_tab", value="")) == "Excel · new tab"
     assert dispatched == [("hotkey", "ctrl+n")]
+
+    # PowerPoint also supports blank presentations from Start screen or ctrl+n.
+    FakeBtn.Name = "Blank Presentation"
+    fake_auto.WalkControl = lambda _root, maxDepth=10: [(FakeBtn(), 1)]
+    desk.app = "powerpoint"
+    assert desk.perform(Action(action="new_tab", value="")) == "Powerpoint · new tab"
+    assert invoked == ["blank_workbook", "blank_workbook"]

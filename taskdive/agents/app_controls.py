@@ -180,6 +180,10 @@ def parse_control(command: str, *, foreground=None) -> ControlRequest | None:
         "this window",
         "the current app",
         "the current window",
+        "current app",
+        "current window",
+        "this tab",
+        "app",
     }:
         if not foreground:
             raise RejectedCommand("Focus the application before opening TaskDive.")

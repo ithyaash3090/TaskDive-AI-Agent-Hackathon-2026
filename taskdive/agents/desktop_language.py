@@ -247,7 +247,7 @@ def _phrase(original, token, apps, menus):
     )
     masked = re.sub(r"\bappname\s+(?:app|application|window|program|software)\b", "appname", masked)
     if re.fullmatch(
-        r"(?:(?:open|create|start|launch|make|add)(?: a| an)? )?(?:(?:new|fresh|blank|empty|another) )+(?:workbook|workbooks|spreadsheet|spreadsheets|document|documents)(?: (?:in|on|inside) appname)?",
+        r"(?:(?:open|create|start|launch|make|add)(?: a| an)? )?(?:(?:new|fresh|blank|empty|another) )+(?:workbook|workbooks|spreadsheet|spreadsheets|document|documents|presentation|presentations|ppt|ppts|deck|decks|slide|slides)(?: (?:in|on|inside) appname)?",
         masked,
     ):
         action, score, margin = "new_tab", 1.0, 1.0
@@ -258,7 +258,8 @@ def _phrase(original, token, apps, menus):
     if masked != "appname" and not re.search(rf"\b(?:{CUES[action]})\b", text):
         raise DesktopError(AMBIGUOUS)
     if action == "new_tab" and not re.search(
-        r"\b(?:tabs?|documents?|workbooks?|spreadsheets?)\b", text
+        r"\b(?:tabs?|documents?|workbooks?|spreadsheets?|presentations?|ppts?|decks?|slides?)\b",
+        text,
     ):
         raise DesktopError(AMBIGUOUS)
     if action in {"previous_tab", "next_tab"} and not re.search(
@@ -309,9 +310,19 @@ def _phrase(original, token, apps, menus):
     else:
         verb = action.replace("_", " ")
     if (
-        app in {"microsoft excel", "excel", "microsoft word", "word", "notepad"}
+        app
+        in {
+            "microsoft excel",
+            "excel",
+            "microsoft word",
+            "word",
+            "microsoft powerpoint",
+            "powerpoint",
+            "ppt",
+            "notepad",
+        }
         and action == "new_tab"
-        and re.match(r"^(?:open|create|start|launch|make)\b", text)
+        and re.match(r"^(?:open|create|start|launch|make|add)\b", text)
     ):
         return f"open {app} and {verb}"
     return f"switch to {app} and {verb}" if app else verb

@@ -50,6 +50,7 @@ APPS = {
     "code": ("visual studio code", "vs code", "vscode"),
     "word": ("microsoft word", "word"),
     "excel": ("microsoft excel", "excel"),
+    "powerpoint": ("microsoft powerpoint", "powerpoint", "ppt"),
 }
 MENUS = {"file", "edit", "view", "help", "format", "home", "insert", "layout"}
 
@@ -499,7 +500,7 @@ def parse_direct_desktop_action(
             and target_norm not in _VAGUE_OPEN_TARGETS
             and not re.search(r"\bor\b", target_norm)
             and not re.search(
-                r"\b(?:in|on|inside)\s+(?:notepad|word|excel|microsoft word|microsoft excel)\b",
+                r"\b(?:in|on|inside)\s+(?:notepad|word|excel|powerpoint|ppt|onenote|outlook|microsoft word|microsoft excel|microsoft powerpoint|microsoft onenote|microsoft outlook)\b",
                 target_norm,
             )
             and is_safe_app_launch_target(target)
