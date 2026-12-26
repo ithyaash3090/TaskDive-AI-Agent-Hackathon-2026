@@ -1,0 +1,164 @@
+/* TaskDive • Native PyQt5 / Qt HUD Stylesheet
+ * Token values mirror web/static/css/tokens.css and taskdive/hud/styles/tokens.py.
+ */
+
+QWidget {
+  font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  font-size: 14px;
+  color: #171d30;
+}
+
+/* Floating Spotlight & HITL Approval Pill Surfaces */
+QFrame#SpotlightHud,
+QFrame#ApprovalPill {
+  background-color: rgba(255, 255, 255, 240);
+  border: 1px solid #dde1ea;
+  border-radius: 20px;
+}
+
+QFrame#ArHighlightOverlay {
+  background-color: rgba(66, 71, 218, 46);
+  border: 2px solid #4247da;
+  border-radius: 8px;
+}
+
+/* Spotlight Command Input */
+QLineEdit#SpotlightInput {
+  background-color: #ffffff;
+  color: #171d30;
+  border: 1px solid #798398;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 16px;
+  selection-background-color: #edeeff;
+  selection-color: #171d30;
+}
+
+QLineEdit#SpotlightInput:focus {
+  border: 2px solid #4247da;
+}
+
+/* Primary & Secondary HUD Action Buttons */
+QPushButton {
+  min-height: 40px;
+  padding: 8px 16px;
+  background-color: #ffffff;
+  color: #171d30;
+  border: 1px solid #dde1ea;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+QPushButton:hover {
+  background-color: #eff1f6;
+}
+
+QPushButton#ApproveButton,
+QPushButton[primary="true"] {
+  background-color: #4247da;
+  border: 1px solid #4247da;
+  color: #ffffff;
+}
+
+QPushButton#ApproveButton:hover,
+QPushButton[primary="true"]:hover {
+  background-color: #3338b9;
+  border-color: #3338b9;
+}
+
+QPushButton#AbortButton {
+  color: #b02843;
+  background-color: #ffedf0;
+  border-color: #ffedf0;
+}
+
+/* Risk-Tier Policy Badges */
+QLabel[risk="SAFE_READ"] {
+  color: #086650;
+  background-color: #dcf7ec;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+QLabel[risk="REVERSIBLE_UI"] {
+  color: #2d50ac;
+  background-color: #e7efff;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+QLabel[risk="EXTERNAL_COMMIT"] {
+  color: #943b0b;
+  background-color: #ffeed9;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* HUD Execution State & Zero-Egress Badges */
+QLabel[hudState="listening"],
+QLabel[hudState="executing"] {
+  color: #4247da;
+  background-color: #edeeff;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+QLabel[hudState="grounding"] {
+  color: #2d50ac;
+  background-color: #e7efff;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+QLabel[hudState="interrupted"] {
+  color: #943b0b;
+  background-color: #ffeed9;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+QLabel[hudState="verified"],
+QLabel#ZeroEgressBadge {
+  color: #086650;
+  background-color: #dcf7ec;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+QLabel[hudState="error"] {
+  color: #b02843;
+  background-color: #ffedf0;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Monospace Keycaps & Token Chips */
+QLabel.mono,
+QLabel.keycap {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  color: #586278;
+}
+
+QLabel.keycap {
+  background-color: #ffffff;
+  border: 1px solid #dde1ea;
+  border-radius: 5px;
+  padding: 1px 5px;
+}
