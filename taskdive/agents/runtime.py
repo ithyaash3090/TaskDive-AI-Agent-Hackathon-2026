@@ -96,12 +96,34 @@ def _find_matching_node(
 ) -> UIElementNode | None:
     if snapshot is None or target is None:
         return None
+    exact = [node for node in snapshot.nodes if node.element_id == target.element_id]
+    matches = exact or [
+        node for node in snapshot.nodes
+        if target.name and node.name == target.name
+        and node.properties.get("panel") == target.properties.get("panel")
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _current_control(snapshot, target, enclave):
+    """Refresh coordinates only when the original window and panel still match."""
+    if not snapshot or snapshot.window.hwnd != target.properties["window_handle"]:
+        return None
+    matches = []
     for node in snapshot.nodes:
-        if node.element_id == target.element_id or (
-            target.name and node.name == target.name
-        ):
-            return node
-    return None
+        if node.control_type != target.control_type or not node.properties.get("is_enabled", True):
+            continue
+        if target.name != enclave.sanitize_text(node.name):
+            continue
+        panel = enclave.sanitize_text(node.properties.get("panel", ""))
+        if panel != target.properties.get("panel", ""):
+            continue
+        if target.properties.get("automation_id") and node.element_id != target.element_id:
+            continue
+        matches.append(node)
+    if len(matches) != 1:
+        return None
+    return target.model_copy(update={"bounds": matches[0].bounds})
 
 
 class ClosedLoopRuntime:
@@ -456,6 +478,21 @@ class ClosedLoopRuntime:
                     pre_uia = uia_provider() if uia_provider is not None else uia_snap
 
                     if not skip_reexecute:
+                        target = active_step.target
+                        if (
+                            target is not None
+                            and target.properties.get("window_handle")
+                            and active_step.action_type.lower() in {
+                                "click", "double_click", "right_click", "hover", "type"
+                            }
+                        ):
+                            current = _current_control(pre_uia, target, self.enclave)
+                            if current is None or (
+                                approved_decision is not None and current.bounds != target.bounds
+                            ):
+                                last_detail = "Window or panel changed. Check the target and retry."
+                                break
+                            active_step = active_step.model_copy(update={"target": current})
                         self._emit_state(
                             eff_run_id, AgentState.EXECUTING, active_step.step_id
                         )

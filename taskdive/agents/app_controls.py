@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -24,6 +24,7 @@ from taskdive.agents.desktop_language import (
     RejectedCommand,
 )
 from taskdive.agents.desktop_plan import APPS
+from taskdive.graph.uia_tree import PANEL_TYPES
 
 
 @dataclass(frozen=True, repr=False)
@@ -33,6 +34,8 @@ class ControlRequest:
     label: str = ""
     value: str = ""
     hwnd: int | None = None
+    panel: str = ""
+    tab: str = ""
 
 
 _ACTION = (
@@ -50,7 +53,11 @@ _KINDS = {
     "ComboBoxControl",
     "TreeItemControl",
     "ListItemControl",
+    "DataItemControl",
+    "HeaderItemControl",
+    "CustomControl",
 }
+_PANEL_KIND = r"(?:panel|pane|section|sidebar|toolbar|group|dialog|ribbon)"
 _DIRECTIONS = {
     "turn on": True,
     "enable": True,
@@ -67,6 +74,17 @@ def parse_control(command: str, *, foreground=None) -> ControlRequest | None:
         return None
     text = POLITE.sub("", command.strip()).strip(" .?!")
     verbs = rf"(?:{_ACTION}|type |enter |fill |set |search for |look up )"
+    # Do not split quoted field contents on words such as "in the ... panel".
+    panel = ""
+    qualifier = rf'(?:in|inside|within|under) (?:the )?([^",]+?) {_PANEL_KIND}'
+    scope = re.match(qualifier + r",\s+", text, re.I)
+    if not scope:
+        scope = re.search(r"\s+" + qualifier + r"(?=$| (?:in|on) )", text, re.I)
+    if scope and text[:scope.start()].count('"') % 2 == 0:
+        panel = scope[1].strip()
+        text = (text[:scope.start()] + text[scope.end():]).lstrip(", ")
+        if not _name(panel) or len(panel) > 120 or NON_REQUEST.search(panel):
+            raise RejectedCommand("Name one visible panel.")
     m = re.fullmatch(
         rf"(?:open|launch|start) (.+?)(?:,? (?:and then|and|then) |, )({verbs}.+)",
         text,
@@ -76,10 +94,26 @@ def parse_control(command: str, *, foreground=None) -> ControlRequest | None:
         app, request = m.groups()
     elif m := re.fullmatch(r"(?:in|on) (.+?)[, ]+(?:open|show|go to) (.+)", text, re.I):
         app, request = m[1], "open the " + m[2]
-    elif m := re.fullmatch(rf"({verbs}.+) (?:in|on|inside) (.+)", text, re.I):
+    elif m := re.fullmatch(rf'({verbs}(?:"[^"]*"|[^"])+) (?:in|on|inside) ([^"]+)', text, re.I):
         request, app = m.groups()
+        if panel and re.fullmatch(r'(?:type|enter) "[^"]+"', request, re.I):
+            app, request = "this app", text
+    elif (foreground and re.match(
+        r'^(?:(?:click|tap|choose|expand|collapse|toggle|enable|disable|select|'
+        r'turn on|turn off|fill|set) |(?:type|enter) "[^"]+" into )', text, re.I
+    )) or (panel and re.match(verbs, text, re.I)):
+        app, request = "this app", text
     else:
         return None
+    tab = ""
+    navigation = re.fullmatch(
+        rf'(?:select|switch to|choose|click) (?:the )?([^",]+?) tab,? '
+        rf'(?:and then|then|and) ({verbs}.+)', request, re.I,
+    )
+    if navigation:
+        tab, request = navigation.groups()
+        if not _name(tab) or len(tab) > 120 or NON_REQUEST.search(tab):
+            raise RejectedCommand("Specify one visible tab.")
     if re.fullmatch(r"whats\s?app?(?: web)?", app, re.I) and re.match(
         r"^(?:type|enter|fill|set) ", request, re.I
     ):
@@ -139,7 +173,7 @@ def parse_control(command: str, *, foreground=None) -> ControlRequest | None:
         if not foreground:
             raise RejectedCommand("Focus the application before opening TaskDive.")
         hwnd = foreground
-    return ControlRequest(app, operation, label, value, hwnd)
+    return ControlRequest(app, operation, label, value, hwnd, panel, tab)
 
 
 def _name(text):
@@ -307,9 +341,10 @@ def _bind(desktop, app, *, plan=None, search=None):
     return window
 
 
-def _scan(root, limit=1400, *, check=None, exhaustive=False):
+def _scan(root, limit=1400, *, check=None, exhaustive=False, panel=""):
     """Walk visible controls, including links nested inside accessible headings."""
-    queue = deque([root])
+    queue = deque([(root, not panel)])
+    panel = _name(panel)
     while queue:
         if not limit:
             if exhaustive:
@@ -320,7 +355,7 @@ def _scan(root, limit=1400, *, check=None, exhaustive=False):
         limit -= 1
         if check and limit % 16 == 0:
             check()
-        control = queue.popleft()
+        control, scoped = queue.popleft()
         kind = control.ControlTypeName
         if (
             kind == "DocumentControl"
@@ -330,14 +365,20 @@ def _scan(root, limit=1400, *, check=None, exhaustive=False):
             continue
         if control.IsOffscreen and kind not in {"GroupControl", "PaneControl"}:
             continue
-        yield control
+        if scoped:
+            yield control
+        elif kind in PANEL_TYPES:
+            name = _name(control.Name)
+            scoped = name == panel or bool(
+                re.fullmatch(rf"{re.escape(panel)} {_PANEL_KIND}", name)
+            )
         if kind not in {
             "EditControl",
             "ImageControl",
             "HyperlinkControl",
             "ButtonControl",
         }:
-            queue.extend(control.GetChildren())
+            queue.extend((child, scoped) for child in control.GetChildren())
 
 
 def _pointer_click(desktop, control, check):
@@ -399,6 +440,8 @@ def _activate(desktop, control, check):
 def _find(desktop, root, request):
     found = None
     kinds = {"EditControl"} if request.operation in {"fill", "search"} else _KINDS
+    if request.operation == "select_tab":
+        kinds = {"TabItemControl"}
     if request.operation == "open_result":
         kinds = {
             "HyperlinkControl",
@@ -406,7 +449,7 @@ def _find(desktop, root, request):
             "DataItemControl",
             "TreeItemControl",
         }
-    for control in _scan(root, check=desktop.check, exhaustive=True):
+    for control in _scan(root, check=desktop.check, exhaustive=True, panel=request.panel):
         if (
             control.ControlTypeName in kinds
             and _matches(control, request)
@@ -432,6 +475,8 @@ def _matches(control, request):
         }
     if name == _name(request.label):
         return True
+    if control.ControlTypeName == "EditControl" and name:
+        return _name(request.label) in {f"{name} field", f"{name} box"}
     kind = (
         control.ControlTypeName.removesuffix("Control").removesuffix("Item").casefold()
     )
@@ -460,6 +505,37 @@ def _memory(desktop, origin):
     return ControlMemory(name)
 
 
+def _open_tab(desktop, root, origin, request):
+    tab_request = ControlRequest(request.app, "select_tab", request.tab)
+    tab = desktop.wait(lambda: _find(desktop, root, tab_request), "Tab not visible.", 3)
+    patterns = desktop.auto.PatternId
+    selection = tab.GetPattern(patterns.SelectionItemPattern)
+    if selection:
+        def selected():
+            return selection.IsSelected
+
+        activate = selection.Select
+    else:
+        # Some Qt providers expose Invoke and put the active page's name
+        # on the tab strip instead of implementing SelectionItem.
+        invoke = tab.GetPattern(patterns.InvokePattern)
+        parent = tab.GetParentControl()
+        if not invoke or not parent or parent.ControlTypeName != "TabControl":
+            raise DesktopError("Couldn’t verify tab selection.")
+
+        def selected():
+            return _name(parent.Name) == _name(request.tab)
+
+        activate = invoke.Invoke
+
+    _check_root(desktop, root, origin)
+    if not selected():
+        activate()
+        desktop.wait(selected, "Tab did not open.")
+    _check_root(desktop, root, origin)
+    return selected
+
+
 def bind_controls(desktop, request):
     if request.hwnd:
         desktop.hwnd = request.hwnd
@@ -469,7 +545,7 @@ def bind_controls(desktop, request):
         root = _bind(
             desktop,
             request.app,
-            search=request.value if request.operation == "search" else None,
+            search=request.value if request.operation == "search" and not (request.panel or request.tab) else None,
         )
     origin = (
         _origin(root.GetValuePattern().Value)
@@ -499,6 +575,7 @@ def control_sequence(desktop, requests):
         if (
             not index
             and request.operation == "search"
+            and not (request.panel or request.tab)
             and origin in _SEARCH_ROUTES
             and not request.hwnd
         ):
@@ -510,6 +587,8 @@ def control_sequence(desktop, requests):
 
 
 def _perform_control(desktop, request, root, origin):
+    tab_selected = _open_tab(desktop, root, origin, request) if request.tab else None
+
     @_refreshable
     def locate():
         _check_root(desktop, root, origin)
@@ -525,6 +604,13 @@ def _perform_control(desktop, request, root, origin):
 
     def check():
         _check_root(desktop, root, origin)
+        if tab_selected and not tab_selected():
+            raise DesktopError("The selected tab changed. Stopped.")
+        if request.panel or request.tab:
+            current = _find(desktop, root, request)
+            if current is None or not auto.ControlsAreSame(current, control):
+                raise DesktopError("The panel changed. Stopped.")
+            _check_root(desktop, root, origin)
         if (
             not control.IsEnabled
             or control.IsOffscreen
@@ -556,7 +642,7 @@ def _perform_control(desktop, request, root, origin):
         if op == "search":
             check()
             button = _find(
-                desktop, root, ControlRequest(request.app, "click", "Search")
+                desktop, root, replace(request, operation="click", label="Search", value="")
             )
             before = desktop.frame()
             if button and button.ControlTypeName == "ButtonControl":

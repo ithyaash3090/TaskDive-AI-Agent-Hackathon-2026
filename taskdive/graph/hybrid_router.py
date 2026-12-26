@@ -152,6 +152,13 @@ class HybridGroundingRouter:
             )
             if candidates and candidates[0].confidence >= self.tier1_threshold:
                 top = candidates[0]
+                if len(candidates) > 1 and candidates[1].confidence == top.confidence:
+                    return GroundingResult(
+                        tier_used=GroundSource.UIA_FAST_PATH,
+                        elapsed_ms=(time.perf_counter() - start) * 1000,
+                        candidates=candidates,
+                        reason="Multiple controls match. Specify the panel.",
+                    )
                 elapsed_ms = round((time.perf_counter() - start) * 1000.0, 3)
                 result = GroundingResult(
                     target=top,

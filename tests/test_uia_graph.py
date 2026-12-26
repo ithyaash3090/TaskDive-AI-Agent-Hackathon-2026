@@ -7,6 +7,10 @@ from dataclasses import dataclass, field
 import pytest
 
 from taskdive.config import TaskDiveConfig
+from taskdive.agents.planner import PlannerAgent, PlannerError
+from taskdive.agents.runtime import _current_control
+from taskdive.graph.prompts import build_planning_prompt
+from taskdive.enclave import PIIEnclave
 from taskdive.graph.uia_tree import (
     UIATreeBuilder,
     WindowGeometry,
@@ -78,6 +82,39 @@ def test_uia_tree_builder_walks_mock_tree_within_latency_budget() -> None:
     assert snapshot.control_count == 4
     assert snapshot.build_time_ms <= budget.tier1_uia_max_ms
     assert all(n.source == GroundSource.UIA_FAST_PATH for n in snapshot.nodes)
+
+
+def test_panel_context_survives_deep_trees_duplicate_ids_and_prompt_limit():
+    win, root = _sample_window_and_tree()
+    rect = (120, 140, 250, 200)
+    root.children = [_MockControl(f"Item {i}", "ButtonControl", str(i), rect) for i in range(40)]
+    for panel in ("Personal", "Business"):
+        button = _MockControl("Apply", "ButtonControl", "apply", rect)
+        branch = _MockControl(panel, "PaneControl", "", rect, children=[button])
+        for _ in range(10):
+            branch = _MockControl("", "GroupControl", "", rect, children=[branch])
+        root.children.append(branch)
+    hidden = _MockControl("Private", "EditControl", "", rect)
+    hidden.IsPassword = True
+    root.children.append(hidden)
+    builder = UIATreeBuilder(root_provider=lambda _: (win, root))
+    snap = builder.build_snapshot()
+    assert all(n.name != "Private" for n in snap.nodes)
+    buttons = [n for n in snap.nodes if n.name == "Apply"]
+    assert len({n.element_id for n in buttons}) == 2
+    prompt = build_planning_prompt("Click Apply in Business panel", snap.nodes)
+    assert prompt.user_prompt.index("'panel': 'Business'") < prompt.user_prompt.index("'panel': 'Personal'")
+    with pytest.raises(PlannerError, match="Multiple"):
+        PlannerAgent._resolve_target("Apply", buttons)
+    target = buttons[1]
+    assert PlannerAgent._resolve_target(target.element_id, snap.nodes) == target
+    enclave = PIIEnclave()
+    assert _current_control(snap, target, enclave) is not None
+    moved = target.model_copy(deep=True, update={"bounds": target.bounds.model_copy(update={"x": 301})})
+    snap.nodes = [moved]
+    assert _current_control(snap, target, enclave).bounds.x == 301
+    moved.properties["panel"] = "Different"
+    assert _current_control(snap, target, enclave) is None
 
 
 def test_uia_find_controls_exact_partial_and_type_filter() -> None:

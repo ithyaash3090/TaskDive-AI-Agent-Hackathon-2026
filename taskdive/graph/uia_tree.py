@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes
 import sys
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -182,13 +182,22 @@ def _extract_rect(raw_rect: Any) -> BoundingBox | None:
     )
 
 
+PANEL_TYPES = frozenset({
+    "PaneControl", "GroupControl", "WindowControl", "ToolBarControl",
+    "TabControl", "TabItemControl", "MenuControl", "MenuBarControl",
+    "TreeControl", "TreeItemControl", "ListControl", "ListItemControl",
+    "DocumentControl", "DataGridControl", "DataItemControl", "TableControl",
+    "CustomControl", "SplitButtonControl", "AppBarControl",
+})
+
+
 class UIATreeBuilder:
     """Fast Tier-1 Windows UIA accessibility tree builder and control matcher."""
 
     def __init__(
         self,
         root_provider: Callable[[int | None], tuple[WindowGeometry, Any]] | None = None,
-        max_depth: int = 8,
+        max_depth: int = 18,
         max_nodes: int = 400,
     ) -> None:
         self._root_provider = root_provider
@@ -230,19 +239,27 @@ class UIATreeBuilder:
         window, root_ctrl = provider(hwnd)
 
         nodes: list[UIElementNode] = []
-        queue: deque[tuple[Any, int]] = deque([(root_ctrl, 0)])
+        queue = deque([(root_ctrl, 0, ())])
+        visited = 0
 
-        while queue and len(nodes) < self.max_nodes:
-            ctrl, depth = queue.popleft()
+        while queue and len(nodes) < self.max_nodes and visited < self.max_nodes * 4:
+            ctrl, depth, parents = queue.popleft()
+            visited += 1
+            if getattr(ctrl, "IsOffscreen", False) or getattr(ctrl, "IsPassword", False):
+                continue
+            name = str(getattr(ctrl, "Name", "") or "").strip()
+            control_type = str(getattr(ctrl, "ControlTypeName", "") or "Unknown")
             bounds = _extract_rect(getattr(ctrl, "BoundingRectangle", None))
             if bounds is not None:
-                name = str(getattr(ctrl, "Name", "") or "").strip()
-                control_type = str(getattr(ctrl, "ControlTypeName", "") or "Unknown")
                 automation_id = str(getattr(ctrl, "AutomationId", "") or "").strip()
                 is_enabled = bool(getattr(ctrl, "IsEnabled", True))
 
                 element_id = automation_id or f"uia-{len(nodes)}"
                 props: dict[str, Any] = {"is_enabled": is_enabled, "depth": depth}
+                if window.hwnd:
+                    props["window_handle"] = window.hwnd
+                if parents:
+                    props["panel"] = " > ".join(parents)
                 if automation_id:
                     props["automation_id"] = automation_id
                 value = getattr(ctrl, "Value", None)
@@ -264,10 +281,22 @@ class UIATreeBuilder:
                 )
 
             if depth < self.max_depth:
+                if depth and name and control_type in PANEL_TYPES:
+                    parents = (*parents[-2:], name)
                 get_children = getattr(ctrl, "GetChildren", None)
                 if callable(get_children):
                     for child in get_children() or ():
-                        queue.append((child, depth + 1))
+                        queue.append((child, depth + 1, parents))
+
+        # Automation IDs can repeat across panels. Reserve every original ID
+        # and issue distinct references for all members of a duplicate group.
+        ids = Counter(node.element_id.casefold() for node in nodes)
+        for index, node in enumerate(nodes):
+            if ids[node.element_id.casefold()] > 1:
+                reference = f"uia-row-{index}"
+                while reference in ids:
+                    reference += "-"
+                node.element_id = reference
 
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         return UIATreeSnapshot(
@@ -292,6 +321,8 @@ class UIATreeBuilder:
         scored: list[tuple[float, UIElementNode]] = []
 
         for node in snapshot.nodes:
+            if node.properties.get("is_enabled") is False:
+                continue
             if want_type and want_type not in node.control_type.lower():
                 continue
 

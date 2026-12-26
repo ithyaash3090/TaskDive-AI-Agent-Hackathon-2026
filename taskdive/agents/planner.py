@@ -203,23 +203,29 @@ class PlannerAgent:
         needle = target_ref.strip()
         needle_lower = needle.lower()
 
-        for node in elements:
-            if node.element_id == needle:
-                return node
-        for node in elements:
-            if node.element_id.lower() == needle_lower or (
-                node.name and node.name.lower() == needle_lower
-            ):
-                return node
+        by_id = [node for node in elements if node.element_id.lower() == needle_lower]
+        matches = by_id or [node for node in elements if node.name.lower() == needle_lower]
+        if len(matches) > 1:
+            raise PlannerError("Multiple controls match. Specify a panel and control.")
+        if matches:
+            if matches[0].properties.get("is_enabled") is False:
+                raise PlannerError("The requested control is disabled.")
+            return matches[0]
 
         best_node: UIElementNode | None = None
         best_score = 80.0
+        tied = False
         for node in elements:
+            if node.properties.get("is_enabled") is False:
+                continue
             label = node.name or node.element_id
             score = float(fuzz.token_sort_ratio(needle_lower, label.lower()))
             if score >= best_score:
+                tied = best_node is not None and score == best_score
                 best_score = score
                 best_node = node
+        if tied:
+            raise PlannerError("Multiple controls match. Specify a panel and control.")
         return best_node
 
     def compile_plan(

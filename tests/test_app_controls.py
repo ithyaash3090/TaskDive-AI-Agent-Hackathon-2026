@@ -257,3 +257,67 @@ def test_stale_heading_retried_before_dispatch(desktop):
     desktop.wait = lambda predicate, *_: predicate() or predicate()
     control_action(desktop, parse_control("click Save in Notes"))
     invoke.Invoke.assert_called_once()
+
+def test_scoped_action_in_unknown_foreground_app(desktop):
+    left = node("Group", "Draft")
+    right = node("Pane", "Published panel")
+    other = node()
+    other.patterns["invoke"] = Mock()
+    desktop.target.patterns["invoke"] = Mock()
+    left.GetChildren = lambda: [other]
+    right.GetChildren = lambda: [desktop.target]
+    desktop.root.children = [left, right]
+    req = parse_control("Click Save in the Published panel", foreground=83)
+    assert req.hwnd == 83 and req.panel == "Published"
+    control_action(desktop, req)
+    desktop.target.patterns["invoke"].Invoke.assert_called_once()
+    other.patterns["invoke"].Invoke.assert_not_called()
+    with pytest.raises(DesktopError, match="Multiple"):
+        control_action(desktop, parse_control("click Save", foreground=83))
+    with pytest.raises(DesktopError, match="visible"):
+        control_action(desktop, parse_control("In Notes, click Save in Missing pane"))
+
+
+def test_panel_commands_reach_controller_without_becoming_app_names():
+    from taskdive.agents.in_app import desktop_steps
+    from taskdive.enclave import PIIEnclave
+
+    for command, label, panel in (
+        ('In the Details panel, fill Title with "Trip notes"', "Title", "Details"),
+        ("Enable Show grid in Draft panel", "Show grid", "Draft"),
+    ):
+        step, = desktop_steps(command, PIIEnclave(), foreground=83)
+        assert (step.hwnd, step.label, step.panel) == (83, label, panel)
+
+
+def test_tab_navigation_rescans_panel_and_verifies_selection(desktop):
+    tab = node("TabItem", "Display")
+    panel = node("Group", "Colors")
+    panel.GetChildren = lambda: [desktop.target]
+    selection = SimpleNamespace(IsSelected=False)
+    tab.patterns["select"] = selection
+    desktop.root.children = [tab]
+    desktop.target.patterns["invoke"] = Mock()
+    request = parse_control("In Notes, select Display tab then click Save in Colors panel")
+    selection.Select = Mock()
+    with pytest.raises(DesktopError, match="Tab did not open"):
+        control_action(desktop, request)
+    desktop.target.patterns["invoke"].Invoke.assert_not_called()
+
+    def open_tab():
+        selection.IsSelected = True
+        desktop.root.children.append(panel)
+
+    selection.Select.side_effect = open_tab
+    control_action(desktop, request)
+    desktop.target.patterns["invoke"].Invoke.assert_called_once()
+
+
+def test_scoped_action_refuses_replaced_control(desktop):
+    panel = node("Group", "Draft")
+    panel.GetChildren = Mock(side_effect=[[desktop.target], [node()]])
+    desktop.root.children = [panel]
+    desktop.target.patterns["invoke"] = Mock()
+    with pytest.raises(DesktopError, match="panel changed"):
+        control_action(desktop, parse_control("In Draft panel, click Save", foreground=83))
+    desktop.target.patterns["invoke"].Invoke.assert_not_called()

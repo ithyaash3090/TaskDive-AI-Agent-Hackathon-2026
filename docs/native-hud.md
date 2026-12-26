@@ -107,6 +107,9 @@ retrying. App and operating system permissions remain in effect.
 | `Open Notes and search for Summer then open it` | Looks for a unique visible result named Summer with an accessible action. |
 | `Open Calculator and click Open Navigation then click Close Navigation` | Uses the current state of the same window for both actions. |
 | `In this app, click Settings` | Uses the foreground window captured before opening TaskDive. |
+| `Click Apply in the Display panel` | Looks only inside the named panel of the previously focused window. |
+| `In Notes, select Layout tab then enable Show grid in View panel` | Checks the tab selection, reads the new controls and verifies the switch state. |
+| `In the Details panel, fill Title with "Trip notes"` | Targets an empty Title field within the named group. |
 | `In Paint, select Brushes` | Looks for a unique, enabled control with that label. |
 | `Turn on Shuffle in Music` | Checks the current state before toggling. |
 | `In this app, fill Title with "Trip notes"` | Fills an empty non-password field. |
@@ -137,7 +140,12 @@ TaskDive uses the current Paint colors and leaves the result unsaved.
 Google, Bing, DuckDuckGo, GitHub and YouTube have direct web search support.
 Use the website name, such as “GitHub website”, to prefer a browser.
 
-Use the actual label in the application. Apps with custom graphics, inaccessible
+Focus an app and open TaskDive with **Ctrl+Space**. Use the visible names of
+controls and their containing panels, groups, toolbars, sidebars or dialogs.
+The direct controller reads Windows UI Automation on demand. A named panel
+must be visible or exposed after selecting the requested tab. The local planner
+also receives panel context for relevant controls. If the panel changes, check
+the new view before retrying. Apps with custom graphics, inaccessible
 controls, or different language settings may expose no matching control. If an
 installed app's process has a different name, focus it and say “in this app”.
 TaskDive stores its preferred control methods and standard playback button
