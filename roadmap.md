@@ -177,9 +177,9 @@ flowchart LR
 - [x] Conduct a comprehensive UI/UX polish pass across the Spotlight HUD, AR Overlay, Approval Pill, Studio, and Judge Sandbox Replay portal.
 
 ### Mithun — Systems & Backend Engineer
-- [ ] Build the Trace Exporter (`taskdive/sandbox/`) bundling scrubbed screenshots, UI graphs, HITL checkpoints, recovery paths, and ROI telemetry into portable replay artifacts.
-- [ ] Implement FastAPI `/sandbox` endpoints serving standalone replay bundles cleanly in any browser without requiring live Windows UIA hooks.
-- [ ] Implement end-to-end integration tests, benchmark threshold checks (`execution_time_ms`, Tier-1/Tier-2 ratio, `0 KB Cloud Egress`), and deployment smoke checks.
+- [x] Build the Trace Exporter (`taskdive/sandbox/`) bundling scrubbed screenshots, UI graphs, HITL checkpoints, recovery paths, and ROI telemetry into portable replay artifacts.
+- [x] Implement FastAPI `/sandbox` endpoints serving standalone replay bundles cleanly in any browser without requiring live Windows UIA hooks.
+- [x] Implement end-to-end integration tests, benchmark threshold checks (`execution_time_ms`, Tier-1/Tier-2 ratio, `0 KB Cloud Egress`), and deployment smoke checks.
 
 ### Prithiv — UI Designer
 - [ ] Implement Sandbox Replay playback controls (play/pause, step scrubber, playback speed selector, and grounding layer toggles).
