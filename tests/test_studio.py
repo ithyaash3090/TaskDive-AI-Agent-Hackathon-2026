@@ -161,3 +161,130 @@ def test_comparison_respects_reduced_motion(page, studio):
     expect(page.locator("#play-state")).to_have_text("Paused")
     page.locator("#earlier").click()
     expect(page.locator("output")).to_have_text("Frame 3 of 3")
+
+
+@pytest.fixture
+def workflows(page, studio):
+    page.clock.install(time="2026-01-01T10:00:00Z")
+    page.clock.pause_at("2026-01-01T10:01:00Z")
+    page.goto(studio + "/workflows")
+    return page
+
+
+def test_serial_queue_and_explicit_reapproval(workflows):
+    page = workflows
+    page.locator("#enqueue").click()
+    page.locator("#mode").select_option("read")
+    page.locator("#enqueue").click()
+    expect(page.locator("#runs li")).to_have_count(2)
+    expect(page.locator("#runs li").last).to_contain_text("Queued")
+    page.clock.run_for(2400)
+    expect(page.locator("#checkpoint")).to_be_visible()
+    expect(page.locator("#run-id")).to_have_text("SIM-01 · v1")
+    expect(page.locator("#recipient")).to_have_text("[EMAIL_1]")
+    page.clock.fast_forward(60000)
+    expect(page.locator("#results li")).to_have_count(0)
+    page.locator("#edit").click()
+    expect(page.locator("#approve")).to_be_hidden()
+    expect(page.locator("#resubmit")).to_be_disabled()
+    text = "Please review [INVOICE_ID_1] today."
+    page.locator("#revision").fill(text)
+    page.locator("#revision").press("Control+Enter")
+    expect(page.locator("#run-id")).to_have_text("SIM-01 · v2")
+    expect(page.locator("#payload")).to_have_text(text)
+    page.keyboard.press("Enter")
+    page.clock.fast_forward(60000)
+    expect(page.locator("#runs li").last).to_contain_text("Queued")
+    page.locator("#approve").click()
+    expect(page.locator("#checkpoint")).to_be_hidden()
+    expect(page.locator("#runs li").first).to_contain_text("Verifying")
+    page.clock.run_for(2500)
+    expect(page.locator("#results li")).to_have_count(2)
+    expect(page.locator("#results li").first).to_contain_text("$1,240.00")
+    expect(page.locator("#results li").last).to_contain_text("Send simulated")
+    expect(page.locator("#results")).not_to_contain_text(text)
+    expect(page.locator("#queue-state")).to_have_text("Idle")
+    page.locator("#clear-history").click()
+    expect(page.locator("#empty")).to_be_visible()
+
+
+def test_workflow_validation_and_local_only_edits(workflows):
+    page = workflows
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    valid = "Review [INVOICE_ID_1] on Monday."
+    invalid = [
+        " ",
+        "Lost token",
+        "Wrong [INVOICE_ID_2]",
+        "Extra [INVOICE_ID_1] [INVOICE_ID_1]",
+        "Mail [INVOICE_ID_1] to demo@example.test",
+        "Call 1234567890 about [INVOICE_ID_1]",
+        "Hidden \u202e[INVOICE_ID_1]",
+        "<img> [INVOICE_ID_1]",
+    ]
+    for text in invalid:
+        page.locator("#message").fill(text)
+        expect(page.locator("#enqueue")).to_be_disabled()
+    page.locator("#message").fill(valid)
+    page.locator("#message").press("Enter")
+    page.clock.run_for(2500)
+    page.locator("#edit").click()
+    for text in invalid:
+        page.locator("#revision").fill(text)
+        expect(page.locator("#resubmit")).to_be_disabled()
+    page.locator("#edit").click()
+    expect(page.locator("#payload")).to_have_text(valid)
+    page.locator("#edit").click()
+    page.locator("#revision").press("Escape")
+    expect(page.locator("#results")).to_contain_text("Aborted")
+    assert not requests
+    assert page.evaluate("!localStorage.length && !sessionStorage.length")
+    assert not urlsplit(page.url).query
+    page.reload()
+    expect(page.locator("#empty")).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [320, 1440])
+def test_edit_survives_queue_and_sample_changes(workflows, width):
+    page = workflows
+    page.set_viewport_size({"width": width, "height": 800})
+    page.locator("#enqueue").click()
+    page.clock.run_for(2500)
+    page.locator("#edit").click()
+    page.locator("#revision").fill("Pending [INVOICE_ID_1]")
+    page.locator("#mode").select_option("draft")
+    page.locator("#enqueue").click()
+    page.locator("#enqueue").click()
+    page.get_by_role("button", name="Cancel SIM-02").click()
+    page.locator("#filter").select_option(label="Recovered")
+    expect(page.locator("#run-detail h2")).to_have_text("Expense reconciliation")
+    page.locator("#filter").select_option("")
+    page.locator('[data-run="notes"]').click()
+    expect(page.locator("#run-detail h2")).to_have_text("Arrange workspace")
+    expect(page.locator("#revision")).to_have_value("Pending [INVOICE_ID_1]")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#abort").click()
+    page.clock.run_for(2500)
+    expect(page.locator("#results li")).to_have_count(3)
+    expect(page.locator("#results li").first).to_contain_text("Draft prepared")
+    expect(page.locator("#results li").last).to_contain_text("Canceled")
+
+
+def test_queue_limits_stop_and_next_review(workflows):
+    page = workflows
+    for _ in range(8):
+        page.locator("#enqueue").click()
+    expect(page.locator("#enqueue")).to_be_disabled()
+    page.get_by_role("button", name="Stop SIM-01").click()
+    expect(page.locator("#enqueue")).to_be_enabled()
+    page.clock.run_for(2500)
+    expect(page.locator("#run-id")).to_have_text("SIM-02 · v1")
+    page.locator("#approve").dblclick()
+    page.clock.run_for(4200)
+    expect(page.locator("#run-id")).to_have_text("SIM-03 · v1")
+    expect(page.locator("#queue-state")).to_have_text("Needs approval")
+    expect(page.locator("#results li")).to_have_count(2)
+    page.locator("#abort").click()
+    page.clock.run_for(2400)
+    expect(page.locator("#run-id")).to_have_text("SIM-04 · v1")

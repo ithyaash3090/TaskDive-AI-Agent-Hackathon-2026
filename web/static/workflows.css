@@ -1,0 +1,92 @@
+.composer {
+  padding: clamp(20px, 2.2vw, 32px);
+  background-image: linear-gradient(98deg, #121969f5, #242faca6 63%, #232b921a), url("./design/tide.svg");
+}
+.composer form { width: min(100%, 840px); margin-top: 20px; }
+.composer select { flex: none; }
+.composer input {
+  flex: 1;
+  min-width: 12em;
+  height: 40px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  padding: 0 14px;
+  background: var(--surface);
+}
+.composer input[readonly] { color: var(--muted); }
+#command-note { margin-top: 10px; font-weight: 600; }
+#command-form:has([aria-invalid="true"]) { box-shadow: 0 0 0 3px #ffca7c; }
+.live { grid-template-columns: minmax(0, 1.15fr) minmax(370px, 1fr); align-items: stretch; }
+.live .section-head { min-height: 66px; border-bottom: 1px solid var(--line); }
+.live h3 { font-size: var(--body); }
+#empty { text-align: center; padding: 28px 20px; }
+#empty .tile { margin: 0 auto 12px; }
+#empty h3 { font-size: var(--lead); }
+#empty p { max-width: 330px; margin: 6px auto 0; }
+#runs li, #results li, #steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: var(--space-4) var(--space-6);
+}
+#runs li + li, #results li + li, #runs:not(:empty) ~ #history { border-top: 1px solid var(--line); }
+#temporary { padding: 12px var(--space-4); border-top: 1px solid var(--line); }
+#runs li:first-child { background: #f5f6ff; }
+#runs li:first-child:has(.review-link:not([hidden])) { background: #fff9f2; }
+.live li:last-child { border-radius: 0 0 var(--r-panel) var(--r-panel); }
+.live .summary { flex: 1; }
+.live .summary p { margin-top: 4px; }
+.live .read .icon:first-child, .live li:not(.read) .icon:last-child { display: none; }
+.live .status[data-state="Running"], .review-link { color: var(--accent); }
+.live .status:is([data-state="Idle"],[data-state="Canceled"]) { color: var(--muted); }
+.live .status[data-state="Aborted"], #abort, #edit-panel:has([aria-invalid="true"]) #edit-note { color: var(--danger); }
+#history .section-head { min-height: 48px; padding-block: 6px; }
+#history h3, #history button { font-size: var(--caption); color: var(--muted); }
+#history button { padding-inline: 8px; }
+#results li { padding-block: 12px; }
+#results .tile { width: 32px; height: 32px; }
+#results .icon { width: 18px; height: 18px; }
+#plan, #checkpoint { padding: 20px var(--space-6); }
+#steps li { padding: 6px 0; font-weight: 600; }
+#steps .badge { margin-left: auto; }
+#plan-note { margin-top: 12px; font-size: var(--caption); }
+#checkpoint h3 { margin: 14px 0 5px; font-size: var(--lead); }
+#draft-preview, #payload, #revision {
+  display: block;
+  width: 100%;
+  background: var(--canvas);
+  border-radius: var(--r-control);
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#draft-preview, #payload { margin: 14px 0; max-height: 14em; overflow-y: auto; }
+#edit-panel { margin: 16px 0; }
+#edit-panel label { font-weight: 600; }
+#revision { margin: 8px 0; border: 1px solid var(--control); resize: vertical; }
+#revision[aria-invalid="true"] { border-color: var(--danger); }
+#decisions { gap: 8px; }
+#abort { margin-right: auto; }
+.examples { margin: 34px 0 16px; justify-content: space-between; }
+.examples .btn { font-size: var(--caption); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 1230px) {
+  #runs li, #results li, #plan, #checkpoint { padding-inline: 16px; }
+}
+@media (max-width: 920px) {
+  .live { grid-template-columns: minmax(0, 1fr); }
+  #empty { padding: 20px; }
+}
+@media (max-width: 660px) {
+  .composer form { padding: 10px; }
+  .composer select { flex-basis: 100%; }
+  .composer input { width: 100%; border: 0; border-top: 1px solid var(--line); padding: 0; }
+  .composer .btn { margin-top: 6px; }
+  .examples kbd { display: none; }
+  #steps li { flex-wrap: wrap; font-size: var(--caption); gap: 6px; }
+  #results li, #runs li { flex-wrap: wrap; gap: 8px; }
+  .live .btn { font-size: var(--caption); padding-inline: 10px; }
+  #decisions .btn { flex: auto; }
+  .live .section-head { min-height: 56px; }
+  .live h2 { font-size: var(--lead); }
+}
