@@ -9,6 +9,7 @@ import platform
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -236,6 +237,46 @@ class LlamaServerClient:
                 )
             time.sleep(poll_interval)
 
+    def _stream_object(self, payload, timeout, cancelled):
+        """Stop generation at the first complete JSON decision, never a partial token."""
+        started = time.perf_counter()
+        text = ""
+        with self._client.stream(
+            "POST", "/v1/chat/completions", json={**payload, "stream": True},
+            timeout=timeout,
+        ) as response:
+            if response.status_code >= 400:
+                raise VLMClientError(f"Streaming request failed (HTTP {response.status_code}).")
+            for line in response.iter_lines():
+                if cancelled():
+                    raise VLMClientError("Inference cancelled.")
+                if time.perf_counter() - started > timeout:
+                    raise VLMTimeoutError("Streaming inference timed out.")
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                    text += chunk["choices"][0]["delta"].get("content") or ""
+                except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+                    raise VLMOutputParseError("Malformed local inference stream.") from exc
+                if len(text) > 4096:
+                    break
+                if text.rstrip().endswith("}"):
+                    try:
+                        parsed = json.loads(text)
+                    except ValueError:
+                        continue
+                    if isinstance(parsed, dict):
+                        return VLMCompletionResult(
+                            raw_text=text, parsed=parsed,
+                            latency_ms=(time.perf_counter() - started) * 1000,
+                            model=self.config.model_path.stem,
+                        )
+        raise VLMOutputParseError("No complete decision in local inference stream.")
+
     def infer_vision_json(
         self,
         system_prompt: str,
@@ -245,6 +286,7 @@ class LlamaServerClient:
         timeout_seconds: float | None = None,
         max_tokens: int | None = None,
         response_schema: dict[str, Any] | None = None,
+        stream_cancelled: Callable[[], bool] | None = None,
     ) -> VLMCompletionResult:
         """Run local /v1/chat/completions inference and return parsed JSON output."""
         user_content: str | list[dict[str, Any]]
@@ -288,6 +330,8 @@ class LlamaServerClient:
         )
         t0 = time.perf_counter()
         try:
+            if stream_cancelled is not None:
+                return self._stream_object(payload, req_timeout, stream_cancelled)
             resp = self._client.post(
                 "/v1/chat/completions",
                 json=payload,

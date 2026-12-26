@@ -117,9 +117,32 @@ retrying. App and operating system permissions remain in effect.
 Chain up to eight named controls in one window with “then”. TaskDive looks up
 each control again as the interface changes. It checks for a visible change,
 selection or setting change after activation. These checks cannot guarantee
-that a remote service completed a request. In Hybrid mode, an unfamiliar
-follow-up can use local vision after the app opens. This path allows pointer
-actions and scrolling inside the requested window or page.
+that a remote service completed a request.
+
+For a hidden destination, try `Open Calculator and switch to Scientific mode`.
+TaskDive can reveal one navigation menu and look again. For a visible control,
+`Click on Library` targets the window active before Ctrl+Space. In a browser
+or Notepad, `Zoom in`, `Zoom out`, `Reset zoom`, `Page up`, `Page down`,
+`Next tab` and `Previous tab` run locally without loading a vision model.
+
+In Hybrid mode, try `In this app, change the theme to dark`. TaskDive reads
+accessible controls and uses local Qwen with a masked window or page image
+when the next navigation step is unclear. It checks for screen changes while
+the model responds, discards stale decisions and verifies each transition.
+It stops after five actions or three stale decisions. It needs observable
+evidence such as a selected option or new heading before reporting success.
+Screen monitoring ends with the task. Apps that draw their own controls
+without exposing accessibility information may require manual interaction.
+
+Start with `In the background,` for an already open Windows app. For example,
+`In the background, select Library in Music` needs a single matching app
+window and a control that exposes its selected state. This mode also supports
+switches, expanding or collapsing items, and filling empty labeled fields.
+It uses direct accessibility actions only. It never launches apps, types
+keystrokes, moves the pointer or falls back to vision. Some applications
+bring themselves forward when a control changes. After a verified action,
+TaskDive tries to restore the original window only if the target took focus
+and no keyboard or mouse input occurred. Other focus changes stop the task.
 
 Search alone leaves results open. Add “and play” to start playback in a
 supported player. On YouTube, include the artist to distinguish similar

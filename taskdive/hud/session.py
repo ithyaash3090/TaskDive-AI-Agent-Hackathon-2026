@@ -208,7 +208,9 @@ class HudSession(QObject):
             if state == AgentState.IDLE:
                 return
             self.state = state
-            if event.source_agent == "desktop":
+            if event.source_agent == "desktop" or (
+                event.source_agent == "runtime" and "detail" in data
+            ):
                 self.detail = data.get("detail", "")
         elif event.topic in TOPIC_STATES:
             self.state = TOPIC_STATES[event.topic]
