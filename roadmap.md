@@ -96,9 +96,9 @@ flowchart LR
 - [x] Design and prototype the live *Raw Frame vs. Token-Masked Frame* side-by-side preview widget for the HUD/Studio. [Frame comparison](docs/native-hud.md#frame-comparison)
 
 ### Mithun — Systems & Backend Engineer
-- [ ] Implement the Tier-1 Windows UIA Tree Builder (`uiautomation` + Win32/DWM window geometry) for ~15 ms deterministic native control resolution.
-- [ ] Wire the Hybrid Grounding Router connecting Tier-1 UIA fast-path lookups with automatic Tier-2 ROI crop escalation on unlabelled targets.
-- [ ] Add unit and mock-tree tests covering UIA resolution, relative-offset anchor invariance, and grounding latency budget assertions.
+- [x] Implement the Tier-1 Windows UIA Tree Builder (`uiautomation` + Win32/DWM window geometry) for ~15 ms deterministic native control resolution.
+- [x] Wire the Hybrid Grounding Router connecting Tier-1 UIA fast-path lookups with automatic Tier-2 ROI crop escalation on unlabelled targets.
+- [x] Add unit and mock-tree tests covering UIA resolution, relative-offset anchor invariance, and grounding latency budget assertions.
 
 ### Prithiv — UI Designer
 - [ ] Style Spotlight HUD visual states (listening, grounding, executing, interrupted) and smooth micro-transitions.
