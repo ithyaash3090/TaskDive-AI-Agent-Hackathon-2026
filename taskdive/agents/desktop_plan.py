@@ -498,6 +498,10 @@ def parse_direct_desktop_action(
             not is_known_app
             and target_norm not in _VAGUE_OPEN_TARGETS
             and not re.search(r"\bor\b", target_norm)
+            and not re.search(
+                r"\b(?:in|on|inside)\s+(?:notepad|word|excel|microsoft word|microsoft excel)\b",
+                target_norm,
+            )
             and is_safe_app_launch_target(target)
         ):
             app_resolver = resolver or DesktopAppResolver()

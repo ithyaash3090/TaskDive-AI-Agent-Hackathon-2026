@@ -790,13 +790,20 @@ class WindowsDesktop:
                         "Couldn’t verify the copy.",
                     )
                     return "Selection copied"
+            elif action == "new_tab" and self.app in {"excel", "word"}:
+                if self._office_new_blank():
+                    self.wait(
+                        lambda: changed(before, self.frame()),
+                        "No visible change detected.",
+                    )
+                    return f"{self.app.title()} · {action.replace('_', ' ')}"
             elif self.app not in BROWSERS | {"notepad", "explorer"}:
                 raise DesktopError(
                     "Tab controls aren’t available for that application."
                 )
             key = (
                 "ctrl+n"
-                if self.app == "notepad" and action == "new_tab"
+                if self.app in {"notepad", "excel", "word"} and action == "new_tab"
                 else SHORTCUTS[action]
             )
             self.dispatch("hotkey", target, key)
@@ -804,3 +811,38 @@ class WindowsDesktop:
             raise DesktopError("Unsupported operation.")
         self.wait_for_change(before, "No visible change detected.")
         return f"{self.app.title()} · {action.replace('_', ' ')}"
+
+    def _office_new_blank(self) -> bool:
+        """Click the Start-screen Blank workbook/document tile when visible."""
+        wanted = "blank workbook" if self.app == "excel" else "blank document"
+        root = self.auto.ControlFromHandle(self.hwnd) if self.hwnd else None
+        if root is None:
+            return False
+        walk = getattr(self.auto, "WalkControl", None)
+        if not callable(walk):
+            return False
+        for ctrl, _ in walk(root, maxDepth=10):
+            if ctrl.ControlTypeName not in {
+                "ButtonControl",
+                "ListItemControl",
+                "MenuItemControl",
+            }:
+                continue
+            if getattr(ctrl, "IsOffscreen", False) or not getattr(ctrl, "IsEnabled", True):
+                continue
+            if (ctrl.Name or "").strip().casefold() != wanted:
+                continue
+            invoke = getattr(ctrl, "GetInvokePattern", None)
+            pattern = invoke() if callable(invoke) else None
+            if pattern is not None:
+                pattern.Invoke()
+                return True
+            box = getattr(ctrl, "BoundingRectangle", None)
+            if box and box.right > box.left and box.bottom > box.top:
+                self.auto.Click(
+                    (box.left + box.right) // 2,
+                    (box.top + box.bottom) // 2,
+                    waitTime=0.2,
+                )
+                return True
+        return False

@@ -246,12 +246,22 @@ def _phrase(original, token, apps, menus):
         text,
     )
     masked = re.sub(r"\bappname\s+(?:app|application|window|program|software)\b", "appname", masked)
-    action, score, margin = load_intents().predict(masked)
+    if re.fullmatch(
+        r"(?:(?:open|create|start|launch|make|add)(?: a| an)? )?(?:(?:new|fresh|blank|empty|another) )+(?:workbook|workbooks|spreadsheet|spreadsheets|document|documents)(?: (?:in|on|inside) appname)?",
+        masked,
+    ):
+        action, score, margin = "new_tab", 1.0, 1.0
+    else:
+        action, score, margin = load_intents().predict(masked)
     if action not in CUES or score < 0.43 or margin < 0.14:
         raise DesktopError(AMBIGUOUS)
     if masked != "appname" and not re.search(rf"\b(?:{CUES[action]})\b", text):
         raise DesktopError(AMBIGUOUS)
-    if action in {"new_tab", "previous_tab", "next_tab"} and not re.search(
+    if action == "new_tab" and not re.search(
+        r"\b(?:tabs?|documents?|workbooks?|spreadsheets?)\b", text
+    ):
+        raise DesktopError(AMBIGUOUS)
+    if action in {"previous_tab", "next_tab"} and not re.search(
         r"\b(?:tabs?|document)\b", text
     ):
         raise DesktopError(AMBIGUOUS)
@@ -298,6 +308,12 @@ def _phrase(original, token, apps, menus):
         verb = "click " + menu
     else:
         verb = action.replace("_", " ")
+    if (
+        app in {"microsoft excel", "excel", "microsoft word", "word", "notepad"}
+        and action == "new_tab"
+        and re.match(r"^(?:open|create|start|launch|make)\b", text)
+    ):
+        return f"open {app} and {verb}"
     return f"switch to {app} and {verb}" if app else verb
 
 

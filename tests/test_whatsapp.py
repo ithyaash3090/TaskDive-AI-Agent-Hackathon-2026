@@ -570,3 +570,33 @@ def test_whatsapp_sender_reuses_open_window_without_relaunch(monkeypatch):
     launch.assert_not_called()
     sender._focus_window.assert_called_once_with(win)
     sender._check.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cut the call with mithun",
+        "cut the video call",
+        "cut the voice call with mithun",
+        "cut call on whatsapp with mithun",
+        "close the call",
+    ],
+)
+def test_end_call_with_contact_and_media_phrases(command):
+    parsed = parse_whatsapp_action(command)
+    assert parsed == WhatsAppAction("end_call")
+
+
+def test_end_call_never_clicks_window_close_button(controller):
+    d = controller.desktop
+    close_btn = Node("Button", "Close")
+    end_btn = Node("Button", "End call", aid="EndCallButton")
+    popout = Node("Window", "WhatsApp", close_btn, end_btn)
+    popout.NativeWindowHandle = 992
+    popout.ProcessId = 42
+    d.auto.GetRootControl = lambda: Node("Pane", "Desktop", d.window, popout)
+
+    res = controller._end_call()
+    assert res == "WhatsApp · Call ended"
+    close_btn.Invoke.assert_not_called()
+    end_btn.Invoke.assert_called_once_with()
