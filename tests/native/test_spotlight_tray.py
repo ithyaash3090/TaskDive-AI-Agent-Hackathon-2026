@@ -29,8 +29,12 @@ def resident(hud, monkeypatch):
         hotkey.VK_SPACE,
     )
     hud.enable_tray()
-    yield hud, user32
-    hud.tray = None
+    try:
+        yield hud, user32
+    finally:
+        # Release the fake HWND before monkeypatch restores the host ctypes.
+        hud.tray = None
+        hud.hotkey.release()
 
 
 def send_shortcut(window):
