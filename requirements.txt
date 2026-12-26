@@ -1,0 +1,29 @@
+# Core backend & local VLM client
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+jinja2>=3.1.4
+pydantic>=2.8.0
+httpx>=0.27.0
+websockets>=13.0
+
+# Capture, vision, OCR & state verification
+mss>=9.0.1
+opencv-python>=4.10.0
+pillow>=10.4.0
+numpy>=1.26.0
+scikit-image>=0.24.0
+onnxruntime>=1.19.0
+rapidocr-onnxruntime>=1.3.24
+rapidfuzz>=3.9.0
+
+# Native OS UIA & input automation
+PyAutoGUI>=0.9.54
+uiautomation>=2.0.20; sys_platform == "win32"
+
+# Desktop HUD & overlays
+PyQt5>=5.15.10
+customtkinter>=5.2.2
+
+# Local model download & setup helper
+huggingface-hub>=0.26.0
+tqdm>=4.66.0

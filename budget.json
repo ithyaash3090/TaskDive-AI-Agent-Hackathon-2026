@@ -1,0 +1,6 @@
+{
+  "max_cloud_egress_kb": 0,
+  "tier1_uia_max_ms": 25,
+  "tier2_vlm_crop_max_ms": 4500,
+  "max_roi_crop_px": 1024
+}
