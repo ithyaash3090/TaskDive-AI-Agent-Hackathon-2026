@@ -12,6 +12,15 @@ from taskdive.agents.planner import (
     PlannerError,
     classify_step_risk,
 )
+from taskdive.agents.recovery import (
+    BlockerClassifier,
+    EpisodicRecoveryStore,
+    InMemoryRecoveryCache,
+    RecoveryAgent,
+    RecoveryOutcome,
+    RecoveryPlan,
+    RecoveryStepSpec,
+)
 from taskdive.agents.risk_summary import (
     RISK_LABELS,
     StepAnnotation,
@@ -37,8 +46,11 @@ from taskdive.agents.workflow_gate import (
 )
 
 __all__ = [
+    "BlockerClassifier",
     "CompiledPlan",
+    "EpisodicRecoveryStore",
     "ExecutionOutcome",
+    "InMemoryRecoveryCache",
     "InterruptReason",
     "OSBackend",
     "OSKinematicsExecutor",
@@ -48,6 +60,10 @@ __all__ = [
     "PlannerError",
     "PyAutoGUIBackend",
     "RISK_LABELS",
+    "RecoveryAgent",
+    "RecoveryOutcome",
+    "RecoveryPlan",
+    "RecoveryStepSpec",
     "RunController",
     "StateVerifier",
     "StepAnnotation",
