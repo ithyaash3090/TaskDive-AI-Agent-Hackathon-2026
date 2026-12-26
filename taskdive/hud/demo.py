@@ -58,19 +58,24 @@ class DemoRun(QObject):
     def ask(self, payload):
         self.timer.stop()
         if self.receipt:
-            self.receipt.hide()
+            target = self.receipt.target(sending=True)
+            if target is None:
+                self.session.interrupt()
+                return
+        else:
+            target = UIElementNode(
+                element_id="demo-send",
+                name="Mail / Send",
+                source=GroundSource.UIA_FAST_PATH,
+                bounds=BoundingBox(x=16, y=16, width=96, height=40),
+            )
         step = PlannedStep(
             step_id="send",
             action_type="send_email",
             intent="Send a payment reminder",
             sanitized_payload=payload,
             risk_tier=RiskTier.EXTERNAL_COMMIT,
-            target=UIElementNode(
-                element_id="demo-send",
-                name="Mail / Send",
-                source=GroundSource.UIA_FAST_PATH,
-                bounds=BoundingBox(x=16, y=16, width=96, height=40),
-            ),
+            target=target,
         )
         request = ExecutionEvent(
             run_id=self.run_id,
@@ -93,6 +98,8 @@ class DemoRun(QObject):
         if event.payload.get("requires_reapproval"):
             self.ask(event.payload["edited_payload"])
         elif event.payload.get("approved"):
+            if self.receipt:
+                self.receipt.hide()
             self.timer.start()
 
     def advance(self):

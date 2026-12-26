@@ -97,7 +97,12 @@ class HudSession(QObject):
         review = self.pending
         if not review or review.request_id != request_id or not self.active:
             return
-        if edited is not None and (abort or edit_error(review.payload, edited)):
+        if edited is not None and (
+            abort
+            or not review.payload
+            or edited == review.payload
+            or edit_error(review.payload, edited)
+        ):
             return
         self.pending = None
         self.awaiting_revision = edited is not None
