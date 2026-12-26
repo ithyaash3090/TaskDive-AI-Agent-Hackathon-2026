@@ -20,7 +20,10 @@ from taskdive.graph.prompts import (
     build_recovery_prompt,
 )
 from taskdive.graph.roi_grid import (
+    RECOVERY_CROP_PROFILES,
+    ROICropProfile,
     ROICropSpec,
+    compute_adaptive_recovery_crop,
     compute_roi_crop_box,
     encode_roi_with_grid,
     grid_cell_to_normalized_center,
@@ -65,6 +68,8 @@ __all__ = [
     "LlamaServerRunner",
     "LlamaVLMGrounder",
     "PromptBundle",
+    "RECOVERY_CROP_PROFILES",
+    "ROICropProfile",
     "ROICropSpec",
     "UIATreeBuilder",
     "UIATreeSnapshot",
@@ -82,6 +87,7 @@ __all__ = [
     "build_grounding_prompt",
     "build_planning_prompt",
     "build_recovery_prompt",
+    "compute_adaptive_recovery_crop",
     "compute_relative_offset",
     "compute_roi_crop_box",
     "encode_roi_with_grid",

@@ -20,4 +20,20 @@ All prompts request strict JSON objects paired with `response_format={"type": "j
 | :--- | :--- | :--- |
 | `build_grounding_prompt` | Tier-2 ROI control localization | Outputs `found`, `label`, `control_type`, `bbox_1000`, `grid_cell`, `confidence`, `reason` |
 | `build_planning_prompt` | Natural language to action graph | Preserves PII placeholders (`[EMAIL_1]`, `[CARD_LAST4]`) verbatim; assigns `SAFE_READ` / `REVERSIBLE_UI` / `EXTERNAL_COMMIT` |
-| `build_recovery_prompt` | Blocker classification & healing | Classifies strictly into `MODAL_POPUP`, `SPINNER_WAIT`, `FOCUS_LOSS`, `LAYOUT_SHIFT`, or `UNKNOWN` |
+| `build_recovery_prompt` | Compact blocker classification & healing | Classifies strictly into `MODAL_POPUP`, `SPINNER_WAIT`, `FOCUS_LOSS`, `LAYOUT_SHIFT`, or `UNKNOWN`; supports single-shot `bbox_1000` & `wait_ms` inside an adaptive ROI grid |
+
+---
+
+## 3. Adaptive Recovery Crops & Retry Latency Tuning (`taskdive/graph/roi_grid.py`)
+
+`compute_adaptive_recovery_crop()` selects blocker-specific crop padding and grid granularity via `RECOVERY_CROP_PROFILES` to minimize local VLM vision tokens while widening gently on `retry_attempt > 1`:
+
+| Blocker Class | Base Padding | Max Encoded Side | Grid |
+| :--- | :---: | :---: | :---: |
+| `SPINNER_WAIT` | `72 px` | `512 px` | `4x4` |
+| `FOCUS_LOSS` | `128 px` | `640 px` | `6x6` |
+| `MODAL_POPUP` | `160 px` | `768 px` | `6x6` |
+| `LAYOUT_SHIFT` | `192 px` | `896 px` | `8x8` |
+| `UNKNOWN` | `144 px` | `768 px` | `6x6` |
+
+- `BlockerClassifier` defaults to `compact=True` prompts paired with `max_tokens=160` so recovery decisions finish within tight local latency budgets without redundant grounding round-trips.
