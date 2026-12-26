@@ -123,9 +123,9 @@ flowchart LR
 - [x] Design and build the Workflow Studio (`/workflows`) frontend view showing command composer, live execution queue, and HITL checkpoint cards. [Workflow console](docs/studio.md#workflow-console)
 
 ### Mithun — Systems & Backend Engineer
-- [ ] Implement the Action Risk Classifier and Policy Gate (`taskdive/guard/`) gating `SAFE_READ`, `REVERSIBLE_UI`, and `EXTERNAL_COMMIT` operations.
-- [ ] Implement the `0 KB Cloud Egress` socket telemetry monitor verifying zero non-loopback network traffic during agent runs.
-- [ ] Build the OS Kinematics Executor (`SendInput` / `PyAutoGUI`) with strictly keystroke-time token re-hydration from the in-memory vault plus unit tests.
+- [x] Implement the Action Risk Classifier and Policy Gate (`taskdive/guard/`) gating `SAFE_READ`, `REVERSIBLE_UI`, and `EXTERNAL_COMMIT` operations.
+- [x] Implement the `0 KB Cloud Egress` socket telemetry monitor verifying zero non-loopback network traffic during agent runs.
+- [x] Build the OS Kinematics Executor (`SendInput` / `PyAutoGUI`) with strictly keystroke-time token re-hydration from the in-memory vault plus unit tests.
 
 ### Prithiv — UI Designer
 - [ ] Style Approval Pill risk-tier visuals, keyboard shortcut keycaps (`Enter`, `Esc`, `E`), and inline edit validation indicators.
