@@ -1,0 +1,137 @@
+/* TaskDive • Risk-Tier, HUD State & Telemetry Badge Styles */
+@import url("./tokens.css");
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  font-family: var(--sans);
+  font-size: var(--caption);
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 3px 9px;
+  border-radius: 6px;
+  color: var(--muted);
+  background: var(--inset);
+  white-space: nowrap;
+  transition: background-color var(--quick), color var(--quick);
+}
+
+/* Risk-Tier Policy Badges */
+[data-risk="SAFE_READ"],
+.badge--safe-read {
+  color: var(--read);
+  background: var(--read-bg);
+}
+
+[data-risk="REVERSIBLE_UI"],
+.badge--reversible-ui {
+  color: var(--change);
+  background: var(--change-bg);
+}
+
+[data-risk="EXTERNAL_COMMIT"],
+.badge--external-commit {
+  color: var(--commit);
+  background: var(--commit-bg);
+}
+
+.badge[data-risk]::before,
+.badge--safe-read::before,
+.badge--reversible-ui::before,
+.badge--external-commit::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  flex: none;
+}
+
+[data-risk="SAFE_READ"]::before,
+.badge--safe-read::before {
+  border-radius: 50%;
+}
+
+[data-risk="EXTERNAL_COMMIT"]::before,
+.badge--external-commit::before {
+  transform: rotate(45deg);
+  background: currentColor;
+}
+
+/* HUD Execution State Badges */
+[data-state="listening"],
+.badge--state-listening {
+  color: var(--accent);
+  background: var(--tint);
+}
+
+[data-state="grounding"],
+.badge--state-grounding {
+  color: var(--change);
+  background: var(--change-bg);
+}
+
+[data-state="executing"],
+.badge--state-executing {
+  color: var(--accent);
+  background: var(--tint);
+}
+
+[data-state="interrupted"],
+.badge--state-interrupted {
+  color: var(--commit);
+  background: var(--commit-bg);
+}
+
+[data-state="verified"],
+.badge--state-verified {
+  color: var(--read);
+  background: var(--read-bg);
+}
+
+[data-state="error"],
+.badge--state-error {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+/* Architecture & Zero-Egress Telemetry Badges */
+.badge--egress-zero {
+  color: var(--read);
+  background: var(--read-bg);
+  font-family: var(--mono);
+}
+
+.badge--tier-uia {
+  color: var(--read);
+  background: var(--read-bg);
+}
+
+.badge--tier-vlm {
+  color: var(--change);
+  background: var(--change-bg);
+}
+
+/* Keyboard Shortcut Keycaps (Enter, Esc, E, Ctrl+Space) */
+.keycap,
+kbd {
+  display: inline-block;
+  font: 400 var(--caption)/1.45 var(--mono);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .badge,
+  .keycap,
+  kbd {
+    border: 1px solid ButtonText;
+  }
+}
