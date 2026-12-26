@@ -1,6 +1,6 @@
 """A keyboard-accessible approval surface inside the topmost Spotlight window."""
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QEvent, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -10,11 +10,13 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
-from .approval import edit_error
+from .approval import MAX_PAYLOAD, edit_error
 from .styles import render_qss
 
 
 class ApprovalPill(QFrame):
+    drawerChanged = pyqtSignal()
+
     def __init__(self, hud):
         super().__init__(hud.card)
         self.session = hud.session
@@ -26,6 +28,8 @@ class ApprovalPill(QFrame):
             render_qss("""
             QLabel#operation { font-size: 18px; font-weight: 600; }
             QLabel#warning { color: {{danger}}; }
+            QLabel#note { color: {{muted}}; font-size: 13px; }
+            QLabel#drawer { color: {{accent}}; font-weight: 600; }
             QPlainTextEdit { background: {{canvas}}; border: 1px solid {{line}};
                 border-radius: 9px; padding: 9px; }
             QPlainTextEdit:focus { border: 2px solid {{accent}}; }
@@ -40,12 +44,23 @@ class ApprovalPill(QFrame):
         self.title.setTextFormat(Qt.PlainText)
         self.title.setWordWrap(True)
         layout.addWidget(self.title)
+        heading = QHBoxLayout()
+        self.drawer = QLabel("Edit masked message", objectName="drawer")
+        self.counter = QLabel(objectName="note")
+        heading.addWidget(self.drawer)
+        heading.addStretch()
+        heading.addWidget(self.counter)
+        layout.addLayout(heading)
         self.body = QPlainTextEdit()
         self.body.setAccessibleName("Sanitized payload")
         self.body.setTabChangesFocus(True)
-        self.body.setFixedHeight(84)
+        self.body.textChanged.connect(self.validate_edit)
         layout.addWidget(self.body)
         self.warning = QLabel(objectName="warning")
+        self.note = QLabel(
+            "Keep the tokens in order. Edits need a fresh approval.", objectName="note"
+        )
+        layout.addWidget(self.note)
         layout.addWidget(self.warning)
         buttons = QHBoxLayout()
         self.abort = QPushButton("Abort    Esc", objectName="abort")
@@ -54,6 +69,7 @@ class ApprovalPill(QFrame):
         self.abort.clicked.connect(self.session.interrupt)
         self.edit.clicked.connect(self.toggle_edit)
         self.accept.clicked.connect(self.commit)
+        self.body.installEventFilter(self)
         buttons.addWidget(self.abort)
         buttons.addStretch()
         buttons.addWidget(self.edit)
@@ -74,41 +90,70 @@ class ApprovalPill(QFrame):
             self.hide()
             return
         self.title.setText(f"{pending.action.capitalize()}  →  {pending.destination}")
-        self.body.setPlainText(pending.payload or "No text payload")
-        self.body.setReadOnly(True)
         self.edit.setVisible(bool(pending.payload))
-        self.edit.setText("Edit    E")
-        self.accept.setText("Approve    Enter")
+        self.render_payload()
         self.show()
         self.setFocus()
+
+    def render_payload(self):
+        self.drawer.setVisible(self.editing)
+        self.counter.setVisible(self.editing)
+        self.warning.hide()
+        self.note.setVisible(self.editing)
+        self.body.setFixedHeight(128 if self.editing else 84)
+        self.body.setReadOnly(not self.editing)
+        self.body.setPlainText(self.review.payload or "No text payload")
+        self.edit.setText("Discard edits" if self.editing else "Edit    E")
+        self.accept.setText(
+            "Request review    Ctrl+Enter" if self.editing else "Approve    Enter"
+        )
+        self.accept.setEnabled(not self.editing)
+
+    def validate_edit(self):
+        if not self.editing:
+            return
+        proposed = self.body.toPlainText()
+        self.counter.setText(f"{len(proposed)} / {MAX_PAYLOAD}")
+        error = edit_error(self.review.payload, proposed)
+        self.warning.setText(error)
+        self.warning.setVisible(bool(error))
+        self.note.setVisible(not error)
+        self.accept.setEnabled(not error and proposed != self.review.payload)
 
     def toggle_edit(self):
         if not self.review or not self.review.payload:
             return
         self.editing = not self.editing
-        self.warning.hide()
-        self.body.setReadOnly(not self.editing)
-        self.body.setPlainText(self.review.payload)
-        self.edit.setText("Discard edits" if self.editing else "Edit    E")
-        self.accept.setText("Request review" if self.editing else "Approve    Enter")
+        self.render_payload()
+        self.drawerChanged.emit()
         (self.body if self.editing else self).setFocus()
 
+    def eventFilter(self, obj, event):
+        if (
+            obj is self.body
+            and event.type() == QEvent.KeyPress
+            and self.handle_key(event)
+        ):
+            return True
+        return super().eventFilter(obj, event)
+
     def commit(self):
-        if not self.review:
+        if not self.review or not self.accept.isEnabled():
             return
         if self.editing:
             proposed = self.body.toPlainText()
-            error = edit_error(self.review.payload, proposed)
-            if error:
-                self.warning.setText(error)
-                self.warning.show()
-                self.body.setFocus()
-                return
             self.session.resolve(self.review.request_id, edited=proposed)
         else:
             self.session.resolve(self.review.request_id)
 
     def handle_key(self, event):
+        if event.key() in (Qt.Key_Enter, Qt.Key_Return) and event.modifiers() in (
+            Qt.ControlModifier,
+            Qt.ControlModifier | Qt.KeypadModifier,
+        ):
+            if self.editing and not event.isAutoRepeat():
+                self.commit()
+            return True
         if event.key() == Qt.Key_Escape:
             if not event.isAutoRepeat():
                 self.session.interrupt()

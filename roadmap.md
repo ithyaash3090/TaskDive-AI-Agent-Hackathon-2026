@@ -86,7 +86,7 @@ flowchart LR
 **Phase Goal:** Deliver the two-tier Hybrid UI Graph (fast Tier-1 UIA + cropped Tier-2 local VLM fallback) alongside the interactive `Ctrl+Space` Spotlight HUD and AR target overlay.
 
 ### Ithyaash — Team Lead & AI / Model Architect
-- [ ] Implement the Tier-2 Selective Cropped Vision Grounder (`taskdive/graph/`) routing unlabelled/canvas/legacy ROI tiles to local `Qwen3-VL-4B-Instruct`.
+- [x] Implement the Tier-2 Selective Cropped Vision Grounder (`taskdive/graph/`) routing unlabelled/canvas/legacy ROI tiles to local `Qwen3-VL-4B-Instruct`.
 - [ ] Build Cross-Modal Anchor Fusion storing resilient semantic + relative-offset anchors resilient to window moves, resizes, and DPI shifts.
 - [ ] Build the Planner Agent (`taskdive/agents/`) compiling natural-language commands into ordered action graphs over tokenized UI states.
 
@@ -119,7 +119,7 @@ flowchart LR
 
 ### Pranav — UI/UX Lead & Frontend Designer
 - [x] Design and implement the top-of-screen HITL Approval Pill HUD (`Enter` to approve, `Esc` to abort, `E` to edit payload inline). [Approval Pill](docs/native-hud.md#approval-pill)
-- [ ] Build the inline payload editing drawer inside the Approval Pill and link AR highlight focus directly to the queued `EXTERNAL_COMMIT` target.
+- [x] Build the inline payload editing drawer inside the Approval Pill and link AR highlight focus directly to the queued `EXTERNAL_COMMIT` target. [Editing and target focus](docs/native-hud.md#editing-and-target-focus)
 - [ ] Design and build the Workflow Studio (`/workflows`) frontend view showing command composer, live execution queue, and HITL checkpoint cards.
 
 ### Mithun — Systems & Backend Engineer

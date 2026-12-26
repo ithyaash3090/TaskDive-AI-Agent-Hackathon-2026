@@ -29,6 +29,11 @@ from taskdive.graph.uia_tree import (
     get_window_geometry,
     resolve_bounds_from_relative_offset,
 )
+from taskdive.graph.vision_grounder import (
+    CroppedVisionGrounder,
+    VisionGroundingOutcome,
+    VLMGroundResponse,
+)
 from taskdive.graph.vlm_client import (
     HealthStatus,
     LlamaServerClient,
@@ -42,6 +47,7 @@ from taskdive.graph.vlm_client import (
 )
 
 __all__ = [
+    "CroppedVisionGrounder",
     "GroundingResult",
     "HealthStatus",
     "HybridGroundingRouter",
@@ -54,10 +60,12 @@ __all__ = [
     "UIATreeSnapshot",
     "VLMClientError",
     "VLMCompletionResult",
+    "VLMGroundResponse",
     "VLMGrounderFn",
     "VLMOutputParseError",
     "VLMTimeoutError",
     "VLMUnavailableError",
+    "VisionGroundingOutcome",
     "WindowGeometry",
     "build_grounding_prompt",
     "build_planning_prompt",
