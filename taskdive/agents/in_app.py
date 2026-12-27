@@ -12,6 +12,7 @@ from taskdive.agents.app_launcher import (
     is_safe_app_launch_target,
 )
 from taskdive.agents.desktop_language import (
+    ENDING,
     DesktopError,
     NON_REQUEST,
     POLITE,
@@ -81,20 +82,20 @@ class ClearNotepadRequest:
     use_foreground: bool = False
 
 
-_NOTEPAD_NAME = r"(?:(?:a |the |this |my )?(?:(?:new|fresh|blank) )?(?:note ?pad|np|notepd|text editor))"
-_NOTEPAD_NAME_CAP = r"(?:(?:a |the |this |my )?(?:(?P<is_new>new|fresh|blank) )?(?:note ?pad|np|notepd|text editor))"
+_NOTEPAD_NAME = r"(?:(?:a |an |the |this |my )?(?:(?:new|fresh|blank) )?(?:note ?pad|np|notepd|text editor)(?: (?:file|tab|window|document|note|page))?)"
+_NOTEPAD_NAME_CAP = r"(?:(?:a |an |the |this |my )?(?:(?P<is_new>new|fresh|blank) )?(?:note ?pad|np|notepd|text editor)(?: (?:file|tab|window|document|note|page))?)"
 _NOTEPAD_GEN_LEAD = re.compile(
-    rf"^(?:(?:open|launch|start|use|switch to|go to) )?{_NOTEPAD_NAME_CAP}"
-    rf"(?:,? (?:and then|and|then) |, )(?P<task>.+)$",
+    rf"^(?:(?:open|launch|start|create|make|pull up|bring up|use|switch to|go to|in|into|inside|on) )?{_NOTEPAD_NAME_CAP}"
+    rf"(?:,? (?:and then|then|and|to) |[:, ]+)(?P<task>.+)$",
     re.I,
 )
 _NOTEPAD_GEN_TRAIL = re.compile(
-    rf"^(?P<task>.+?)\s+(?:in|into|inside|on)\s+{_NOTEPAD_NAME_CAP}$",
+    rf"^(?P<task>.+?)\s+(?:in|into|inside|on|using)\s+{_NOTEPAD_NAME_CAP}$",
     re.I,
 )
 _NOTEPAD_GEN_START = re.compile(
-    r"^(?:(?:write|type|type out|write down|draft|compose|create|generate|"
-    r"explain|describe|summarize|give me|tell me|list|answer|solve|make)\b|"
+    r"^(?:(?:write|write down|type|type out|insert|enter|put|jot down|note down|add|draft|compose|create|generate|make|"
+    r"explain|describe|summarize|give me|tell me|list|answer|solve|say)\b|"
     r"(?:what is|who is|why is|how to|how does)\b)",
     re.I,
 )
@@ -237,22 +238,99 @@ def parse_notepad_generate(command: str, enclave) -> list[Action | NotepadWriteR
     return [Action(action="open", value="notepad"), NotepadWriteRequest(prompt, new_doc)]
 
 
-_NOTE_JOIN = r"(?:\s*[,;.]\s*|\s+)(?:and then |then |and |& )?"
+_NOTE_JOIN = r"(?:\s*[,;.]\s*|\s+)(?:and then |and after that |after that |afterwards |next |then |and |& |n )?"
+_NOTE_ITEM = r"(?:it|that|this|(?:the |that |this )?(?:saved )?(?:file|document|doc|note|content|text|matter))"
+_WA_APP = r"(?:whats\s?app|wapp|wa|wp)"
+_WA_TAIL = rf"(?:on|via|through|thru|using|in|over|by)\s+(?:the\s+)?{_WA_APP}(?P<web>\s+web)?(?:\s+(?:app|desktop))?"
 _SAVE_NOTE = re.compile(
-    rf"(?P<writing>.+?)(?P<join>{_NOTE_JOIN})save(?: (?:it|(?:the |this |that )?(?:file|document|note)))?"
+    rf"(?P<writing>.+?)(?P<join>{_NOTE_JOIN})save"
+    rf"(?: as(?: a)?(?: file| text file| txt| note)?)?"
+    rf"(?: {_NOTE_ITEM})?"
+    rf"(?:\s+(?:as(?: a)?(?: file| text file| txt| note)?|in notepad|locally))?"
     rf"(?P<rest>\b.*)",
     re.I,
 )
-_SEND_NOTE = re.compile(
-    rf"{_NOTE_JOIN}send (?:it|(?:the |that |this )?(?:saved )?(?:file|document|note)) "
-    r"to (?P<name>.+?)(?: (?:on|via|using|in|through) (?:whats ?app|wa|wp)(?P<web> web)?)?",
+_SEND_JOIN = r"(?:[,;.]\s*)?(?:(?:and then|and after that|after that|afterwards|next|then|and|&|n)\s+)?"
+_SEND_TO_FIRST = re.compile(
+    rf"{_SEND_JOIN}(?:send|share|forward|deliver|pass|attach(?:\s+and\s+send)?)"
+    rf"(?:\s+{_NOTE_ITEM})?\s+(?:to|with)\s+(?P<name>.+?)(?:\s+{_WA_TAIL})?",
     re.I,
 )
+_SEND_APP_FIRST = re.compile(
+    rf"{_SEND_JOIN}(?:send|share|forward|deliver|pass|attach(?:\s+and\s+send)?)"
+    rf"(?:\s+{_NOTE_ITEM})?\s+{_WA_TAIL}\s+to\s+(?P<name>.+?)",
+    re.I,
+)
+_SEND_WHATSAPP_VERB = re.compile(
+    rf"{_SEND_JOIN}{_WA_APP}(?P<web>\s+web)?(?:\s+{_NOTE_ITEM})?(?:\s+to)?\s+(?P<name>.+?)",
+    re.I,
+)
+_BAD_RECIPIENT_WORDS = re.compile(
+    r"\b(?:and|or|then|to|on|via|through|thru|using|in|over|by|everyone|them|him|her|me|someone|anyone|"
+    r"person|someone|group|send|share|forward|email|gmail|outlook|telegram|discord|slack|teams|whatsapp|wa|wp|delete)\b",
+    re.I,
+)
+
+
+def _clean_unquoted_note_text(writing: str) -> str | None:
+    """Extract clean literal note text if the user omitted quotation marks in a note chain."""
+    m = _NOTEPAD_GEN_LEAD.fullmatch(writing) or _NOTEPAD_GEN_TRAIL.fullmatch(writing)
+    if not m:
+        return None
+    body = m.group("task").strip()
+    body = re.sub(
+        r"^(?:type(?: out)?|write(?: down)?|insert|enter|put|jot down|note down|add|say)\b\s*:?\s*",
+        "",
+        body,
+        flags=re.I,
+    ).strip()
+    if (
+        not body
+        or len(body) > 512
+        or '"' in body
+        or NON_REQUEST.search(body)
+        or QUESTION.search(body)
+        or UNSAFE.search(body)
+        or re.search(r"\b(?:if|send|share|email|delete|whatsapp|file|save)\b", body, re.I)
+    ):
+        return None
+    return body
+
+
+def _parse_send_note(rest: str) -> SendNote:
+    send = (
+        _SEND_APP_FIRST.fullmatch(rest)
+        or _SEND_WHATSAPP_VERB.fullmatch(rest)
+        or _SEND_TO_FIRST.fullmatch(rest)
+    )
+    if not send:
+        raise RejectedCommand("Specify one saved WhatsApp contact by full name.")
+    raw_name = send["name"].strip()
+    cleaned_name = ENDING.sub("", raw_name).strip(" ,.!?")
+    cleaned_name = re.sub(
+        rf"\s+{_WA_TAIL}$", "", cleaned_name, flags=re.I
+    ).strip(" ,.!?")
+    web = bool(send.groupdict().get("web")) or bool(
+        re.search(rf"\b{_WA_APP}\s+web\b", rest, re.I)
+    )
+    if (
+        not cleaned_name
+        or not re.fullmatch(r"[\w .'’\-]{2,80}", cleaned_name)
+        or _BAD_RECIPIENT_WORDS.search(cleaned_name)
+        or not any(c.isalpha() for c in cleaned_name)
+    ):
+        raise RejectedCommand("Specify one saved WhatsApp contact by full name.")
+    return SendNote(cleaned_name, web)
 
 
 def _note_workflow(command, enclave):
     """Plan the entire chain from operator input before generating any content."""
-    text = command.strip().rstrip(".!?")
+    text = ENDING.sub(
+        "",
+        correct_command_typos(
+            POLITE.sub("", command.strip()).strip(" .!?").replace("’", "'")
+        ),
+    ).strip(" .!?")
     if not re.search(r"\bsave\b", text, re.I) or not re.search(
         r"\b(?:note ?pad|np|notepd|text editor)\b", text, re.I
     ):
@@ -266,7 +344,7 @@ def _note_workflow(command, enclave):
     match = _SAVE_NOTE.fullmatch(masked)
     if not match:
         return None
-    writing = text[: match.end("writing")]
+    writing = text[: match.end("writing")].strip()
     if not match["join"].strip() and not _NOTEPAD_GEN_TRAIL.fullmatch(writing):
         # "Write about how to save water" is a topic, not a save command.
         return None
@@ -274,38 +352,34 @@ def _note_workflow(command, enclave):
         raise RejectedCommand("Use a direct Notepad request before saving.")
     steps = parse_notepad_generate(writing, enclave)
     if not steps:
-        # Only an explicitly quoted literal may be exported without generation.
-        if not re.fullmatch(
-            rf'(?:open|launch|start) {_NOTEPAD_NAME}{_NOTE_JOIN}(?:type|write) (?:"[^"]+"|“[^”]+”|'
+        quoted = re.fullmatch(
+            rf'(?:(?:open|launch|start|use|switch to|in|into|on) )?{_NOTEPAD_NAME}{_NOTE_JOIN}(?:type|write|insert|enter|put) (?:"[^"]+"|“[^”]+”|'
             r"'[^']+')",
-            POLITE.sub("", writing),
+            writing,
             re.I,
-        ):
+        ) or re.fullmatch(
+            rf'(?:type|write|insert|enter|put) (?:"[^"]+"|“[^”]+”|\'[^\']+\') (?:in|into|inside|on) {_NOTEPAD_NAME}',
+            writing,
+            re.I,
+        )
+        if quoted:
+            try:
+                steps = compile_command(writing, None, enclave).steps
+            except DesktopError as exc:
+                raise RejectedCommand("Couldn’t verify the text to save.") from exc
+            if [s.action for s in steps] != ["open", "type"] or steps[0].value != "notepad":
+                raise RejectedCommand("Only a new Notepad note can be saved this way.")
+        elif literal_body := _clean_unquoted_note_text(writing):
+            token = enclave.vault.tokenize("TEXT", literal_body)
+            steps = [Action(action="open", value="notepad"), Action(action="type", value=token)]
+        else:
             raise RejectedCommand(
                 "Write about a topic or quote the text to save in Notepad."
             )
-        try:
-            steps = compile_command(writing, None, enclave).steps
-        except DesktopError as exc:
-            raise RejectedCommand("Couldn’t verify the text to save.") from exc
-        actions = [step.action for step in steps]
-        if actions != ["open", "type"] or steps[0].value != "notepad":
-            raise RejectedCommand("Only a new Notepad note can be saved this way.")
     steps = [NewNote(), steps[1], SaveNote()]
-    if match["rest"]:
-        send = _SEND_NOTE.fullmatch(text[match.start("rest") :])
-        if (
-            not send
-            or not re.fullmatch(r"[\w .'’\-]{2,80}", send["name"])
-            or re.search(
-                r"\b(?:and|or|then|to|on|via|using|in|everyone|them|him|her|me|group|send|email|whatsapp)\b",
-                send["name"],
-                re.I,
-            )
-            or not any(c.isalpha() for c in send["name"])
-        ):
-            raise RejectedCommand("Specify one saved WhatsApp contact by full name.")
-        steps.append(SendNote(send["name"], bool(send["web"])))
+    rest = text[match.start("rest") :].strip()
+    if rest:
+        steps.append(_parse_send_note(rest))
     return steps
 
 
@@ -437,6 +511,9 @@ def desktop_steps(command, enclave, *, foreground=None):
         }:
             raise RejectedCommand("Name an open app and a switch, selection or empty field.")
         return [BackgroundRequest(control)]
+    workflow = _note_workflow(command, enclave)
+    if workflow:
+        return workflow
     direct = (
         parse_gmail(command)
         or parse_whatsapp(command)
@@ -445,9 +522,6 @@ def desktop_steps(command, enclave, *, foreground=None):
     )
     if direct:
         return [direct]
-    workflow = _note_workflow(command, enclave)
-    if workflow:
-        return workflow
     clear_steps = parse_notepad_clear(command, foreground=foreground)
     if clear_steps:
         return clear_steps

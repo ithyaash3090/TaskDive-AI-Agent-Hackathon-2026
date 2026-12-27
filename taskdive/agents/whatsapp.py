@@ -28,7 +28,10 @@ _PREFIX = re.compile(
     r"(?P<verb>send|dm|msg|message|txt|text|ping) +(?P<body>.+)$",
     re.I,
 )
-_SUFFIX = re.compile(rf" (?:in|on|via|using) (?:the )?({_APP})[.!?]?$", re.I)
+_SUFFIX = re.compile(
+    rf" (?:in|on|via|using|through|thru|over|by) (?:the )?({_APP})(?: (?:app|desktop))?[.!?]?$",
+    re.I,
+)
 _USAGE = "Try “Send hi to Alex Smith on WhatsApp”. Quote a message containing “to”."
 _NARROW = "Several contacts may match. Add a surname or initials and try again."
 _MISSING = "No matching WhatsApp contact. Check the saved name and try again."

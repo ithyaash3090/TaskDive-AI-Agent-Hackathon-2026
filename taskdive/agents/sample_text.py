@@ -18,11 +18,17 @@ _SMALL_COUNT = (
 _COUNT = (
     rf"(?:[0-9]+|(?:a|one|two) hundred(?: (?:and )?{_SMALL_COUNT})?|{_SMALL_COUNT})"
 )
-_INTRO = r"(?:an? )?(?:(?:short|random|sample|brief) )?(?:(?:self[ -]?)?intro(?:duction)?|paragraph)"
+_INTRO = r"(?:an? )?(?:(?:short|random|sample|brief|quick|simple|general|nice|good|basic|casual|dummy|placeholder) )?(?:(?:self[ -]?)?intro(?:duction)?|paragraph|context|content|message|note|text|lines?|writeup|write-up|matter|draft)"
 _WORDS = re.compile(
-    rf"(?:me )?(?:(?:an? )?(?:exactly |about |around )?({_COUNT})[ -](?:random |sample )?words?"
-    rf"(?: (?:of |as )?{_INTRO}| of (?:random |sample )?text| in (?:complete |random )?sentences)?"
-    rf"|{_INTRO}(?: (?:in |of )?({_COUNT}) words?)?|something random|(?:some )?random (?:text|words))"
+    rf"(?:me )?(?:(?:an? )?(?:exactly |about |around )?({_COUNT})[ -](?:random |sample |short |simple |quick |brief )?(?:words?|lines?)"
+    rf"(?: (?:of |as )?{_INTRO}| of (?:random |sample |short |simple |any |some )?(?:text|content|context)| in (?:complete |random |simple )?sentences)?"
+    rf"|{_INTRO}(?: (?:in |of )?({_COUNT}) words?)?"
+    rf"|(?:anything|something)(?: (?:random|short|nice|good|simple|quick|brief|general|meaningful))?"
+    rf"|(?:any|some|random|sample|dummy|placeholder)(?: (?:random|short|nice|good|simple|quick|brief|general|basic))? (?:context|content|text|words|lines|message|note|notes|stuff|matter|thing|topic|paragraph|draft))"
+)
+_BARE_GENERIC = re.compile(
+    r"(?:anything|something|context|content|note|notes|text|message|draft)(?:\s+(?:else|here|there|nice|good|short|simple|quick|brief|random))?",
+    re.I,
 )
 
 
@@ -31,8 +37,11 @@ def sample_request(text: str) -> str | None:
     text = ENDING.sub("", " ".join(text.lower().split()).rstrip(".,!?"))
     match = _WORDS.fullmatch(text)
     if not match:
+        if _BARE_GENERIC.fullmatch(text):
+            return sample_intro(50)
         return None
-    number = match[1] or match[2] or "100"
+    default_count = "50" if any(k in text for k in ("context", "content", "message", "note", "stuff", "anything", "something")) else "100"
+    number = match[1] or match[2] or default_count
     if number.isdecimal():
         count = int(number)
     else:

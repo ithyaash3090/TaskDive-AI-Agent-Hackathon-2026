@@ -43,6 +43,65 @@ def test_note_steps_separate_operator_intent_from_generated_text():
     )
 
 
+@pytest.mark.parametrize(
+    ("command", "expected_write_type", "expected_send"),
+    [
+        (
+            "type any context in notepad and save it and send it to Rahul Verma through whatsapp",
+            "type",
+            SendNote("Rahul Verma", False),
+        ),
+        (
+            "open notepad and type any content, save the file, then send it via whatsapp web to Sam Taylor please",
+            "type",
+            SendNote("Sam Taylor", True),
+        ),
+        (
+            "in notepad, write some context, save that, and share it with Alex M on wp rn",
+            "type",
+            SendNote("Alex M", False),
+        ),
+        (
+            "open notepad and wrtie a poem about rain, saev it and snd it thru whatsap to Sam Taylor",
+            NotepadWriteRequest,
+            SendNote("Sam Taylor", False),
+        ),
+        (
+            "write about taskdive in notepad, save it as a file, and send via whatsapp to Sam Taylor",
+            NotepadWriteRequest,
+            SendNote("Sam Taylor", False),
+        ),
+        (
+            "open notepad and type hello good morning team, save it and whatsapp it to Sam Taylor",
+            "type",
+            SendNote("Sam Taylor", False),
+        ),
+        (
+            "type any context in notepad and save it",
+            "type",
+            None,
+        ),
+    ],
+)
+def test_natural_and_typo_tolerant_note_save_whatsapp_chains(
+    command, expected_write_type, expected_send
+):
+    enclave = PIIEnclave()
+    steps = desktop_steps(command, enclave)
+    assert steps[0] == NewNote()
+    if expected_write_type == "type":
+        assert steps[1].action == "type"
+        assert enclave.vault.detokenize(steps[1].value)
+    else:
+        assert isinstance(steps[1], expected_write_type)
+    assert steps[2] == SaveNote()
+    if expected_send is None:
+        assert len(steps) == 3
+    else:
+        assert len(steps) == 4
+        assert steps[3] == expected_send
+
+
 def test_literal_instructions_are_not_actions():
     enclave = PIIEnclave()
     content = "save the file and send it to Somebody"

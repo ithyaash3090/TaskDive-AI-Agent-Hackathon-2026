@@ -197,10 +197,11 @@ def start_language_server() -> None:
 
 _CREATIVE_WRITE_RE = re.compile(
     r"\b(?:about\s+(?:your ?self|ur ?self|yourselves|ai|taskdive)|in\s+\d+\s+words|"
-    r"\d+\s+words|essay|poem|story|paragraph|summary|article|blog|notes\s+on|"
-    r"explain|describe|introduce\s+(?:your ?self|ur ?self)|"
-    r"letter|application|speech|report|script|code|program|function|algorithm|"
-    r"recipe|song|lyrics|joke|jokes|quotes|facts|tips|advantages|disadvantages|"
+    r"\d+\s+words|essay|poem|story|paragraph|summary|overview|article|blog|notes\s+on|"
+    r"explain|describe|introduce\s+(?:your ?self|ur ?self)|reflection|thoughts|opinion|"
+    r"letter|application|speech|report|script|code|program|function|algorithm|bio|caption|"
+    r"recipe|song|lyrics|joke|jokes|quotes|facts|tips|points|advantages|disadvantages|"
+    r"greeting|wishes|invitation|feedback|agenda|plan|topic|context|content|message|"
     r"difference\s+between|what\s+is|who\s+is|why\s+is|how\s+to|how\s+does|"
     r"draft|compose|generate|summarize|tell\s+me|give\s+me)\b",
     re.IGNORECASE,
