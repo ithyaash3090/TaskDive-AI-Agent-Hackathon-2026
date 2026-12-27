@@ -452,7 +452,9 @@ class WhatsAppSender:
         self.auto.Click(*point, waitTime=0.3)
         return selected
 
-    def _chat(self, name):
+    @_refreshable
+    def _chat(self, name, *, group: bool | None = False):
+        """Require a matching header and composer. None allows either chat type."""
         self._check()
         main = next((c for c in _walk(self.document) if c.AutomationId == "main"), None)
         if not main:
@@ -466,11 +468,16 @@ class WhatsAppSender:
             c.ControlTypeName == "TextControl" and c.Name == name for c in _walk(header)
         ):
             return None
+        labels = set()
+        if group is not True:
+            labels.add(f"Type a message to {name}")
+        if group is not False:
+            labels.add(f"Type a message to group {name}")
         edit = _one(
             c
             for c in _walk(footer)
             if c.ControlTypeName == "EditControl"
-            and c.Name == f"Type a message to {name}"
+            and c.Name in labels
             and c.IsEnabled
             and not c.IsOffscreen
         )
@@ -664,26 +671,68 @@ class WhatsAppSender:
         return self.desktop.wait(search, "Open Chats and clear WhatsApp search.")
 
     def _activate_row(self, row, verify):
-        # WebView2 sometimes hit-tests only the surrounding pane. Prefer the
-        # keyboard-focusable cell and never send Enter to an unverified control.
-        cell = _one(
-            c
-            for c in row.GetChildren()
-            if c.ControlTypeName == "DataItemControl" and c.IsKeyboardFocusable
-        )
-        verify()
-        if not cell:
-            self._click(row)
-            return
-        cell.SetFocus()
-        self.desktop.wait(
-            lambda: cell.HasKeyboardFocus, "Couldn’t focus the WhatsApp chat."
-        )
-        verify()
-        if not cell.HasKeyboardFocus:
-            raise DesktopError("WhatsApp focus changed. Stopped.")
+        """Click the title area. Focusing a WebView2 grid cell only highlights it."""
+        box = row.BoundingRectangle
+        if box.right <= box.left or box.bottom <= box.top:
+            raise DesktopError("The matching WhatsApp chat is hidden.")
+        x = box.left + (box.right - box.left) * 45 // 100
+        y = box.top + (box.bottom - box.top) // 3
         self._check()
-        self.auto.SendKeys("{Enter}", waitTime=0.2)
+        hit = self.auto.ControlFromPoint(x, y)
+        # A native WebView2 hit may stop at the container, or the document
+        # itself. Allow only a real ancestor of this row in the same document.
+        ancestors = []
+        parent = row
+        for _ in range(24):
+            if not parent:
+                break
+            ancestors.append(parent)
+            if self.auto.ControlsAreSame(parent, self.document):
+                break
+            parent = parent.GetParentControl()
+        if not self.auto.ControlsAreSame(ancestors[-1], self.document):
+            raise DesktopError("WhatsApp chat list changed. Stopped.")
+        for depth in range(16):
+            if not hit:
+                break
+            if self.auto.ControlsAreSame(hit, row):
+                break
+            if (
+                depth == 0
+                and self._host_hwnd
+                and hit.ControlTypeName
+                in {"GroupControl", "DocumentControl", "DataGridControl"}
+                and any(self.auto.ControlsAreSame(hit, p) for p in ancestors[1:])
+            ):
+                break
+            if hit.ControlTypeName not in {
+                "GroupControl",
+                "TextControl",
+                "DataItemControl",
+                "ImageControl",
+            }:
+                raise DesktopError("Another control covers the WhatsApp chat.")
+            if hit.LocalizedControlType == "row":
+                raise DesktopError("Another row covers the WhatsApp chat.")
+            hit = hit.GetParentControl()
+        else:
+            hit = None
+        verify()
+        if not hit or not _visible(row) or row.BoundingRectangle != box:
+            raise DesktopError("WhatsApp chat moved or is covered.")
+        self._check()
+        self.auto.Click(x, y, waitTime=0.15)
+
+    def _message_chat(self, request, title):
+        # A full chat title can identify a group with no explicit "group" word.
+        # A shortened first name must never authorize a group message.
+        if request.group:
+            group = True
+        elif _words(title) == _words(request.recipient):
+            group = None
+        else:
+            group = False
+        return self._chat(title, group=group)
 
     def _message_target(self, request):
         box = self._show_search(request.group)
@@ -695,6 +744,7 @@ class WhatsAppSender:
         if not value or value.Value:
             raise DesktopError("Clear WhatsApp search before sending.")
         query = request.recipient
+        wanted = _words(query)
         previous = None
 
         @_refreshable
@@ -703,11 +753,16 @@ class WhatsAppSender:
             self._check()
             if value.Value != query:
                 raise DesktopError("WhatsApp search changed. Stopped.")
-            rows = [
-                (title, row)
-                for title, row in self._chat_rows()
-                if _words(title) == _words(query)
-            ]
+            chats = self._chat_rows()
+            rows = [(title, row) for title, row in chats if _words(title) == wanted]
+            if not rows and not request.group:
+                # Whole leading words only. A longer first name sharing a
+                # spelling prefix is not the same person's first name.
+                rows = [
+                    (title, row)
+                    for title, row in chats
+                    if _words(title)[: len(wanted)] == wanted
+                ]
             if len(rows) > 1:
                 raise DesktopError("Multiple WhatsApp chats match. Use a unique name.")
             if not rows:
@@ -746,6 +801,11 @@ class WhatsAppSender:
                     self._check()
 
                 self._activate_row(row, verify)
+                # Do not clear search until the right conversation has opened.
+                self.desktop.wait(
+                    lambda: self._message_chat(request, title),
+                    "The selected WhatsApp chat didn’t open or the recipient didn’t match.",
+                )
                 return title
         finally:
             self._clear_query(value, query)
@@ -761,11 +821,12 @@ class WhatsAppSender:
         if value.Value == query:
             value.SetValue("")
 
-    def send(self, request: WhatsAppMessage) -> str:
+    def _prepare_message(self, request: WhatsAppMessage):
         self._open(request.web)
         name = self._message_target(request)
         edit, _ = self.desktop.wait(
-            lambda: self._chat(name), "Couldn’t verify the selected WhatsApp chat."
+            lambda: self._message_chat(request, name),
+            "Couldn’t verify the selected WhatsApp chat.",
         )
         value = edit.GetValuePattern()
         if not value or value.IsReadOnly or value.Value.strip("\r\n"):
@@ -778,7 +839,7 @@ class WhatsAppSender:
         )
         # WebView2 may discard ValuePattern.SetValue for contenteditable drafts.
         # Use literal Unicode, never shortcut syntax or the shared clipboard.
-        chat = self._chat(name)
+        chat = self._message_chat(request, name)
         if (
             not chat
             or not self.auto.ControlsAreSame(chat[0], edit)
@@ -791,7 +852,7 @@ class WhatsAppSender:
             raise DesktopError("Check the WhatsApp draft before retrying.")
 
         def ready():
-            chat = self._chat(name)
+            chat = self._message_chat(request, name)
             if not chat or not self.auto.ControlsAreSame(chat[0], edit):
                 raise DesktopError("Chat changed. Check WhatsApp before retrying.")
             return _one(
@@ -809,14 +870,18 @@ class WhatsAppSender:
         self._check()
         if not edit.HasKeyboardFocus or value.Value.rstrip("\r\n") != request.text:
             raise DesktopError("Draft changed. Check WhatsApp before retrying.")
+        return name, button
+
+    def send(self, request: WhatsAppMessage) -> str:
+        name, button = self._prepare_message(request)
         # One targeted action only. Never press Enter or retry an uncertain send.
-        self.desktop.check()
+        self._check()
         uncertain = "Send unconfirmed. Check WhatsApp before retrying."
         try:
             button.GetInvokePattern().Invoke()
 
             def cleared():
-                chat = self._chat(name)
+                chat = self._message_chat(request, name)
                 return chat and not chat[0].GetValuePattern().Value.strip("\r\n")
 
             self.desktop.wait(cleared, uncertain)
