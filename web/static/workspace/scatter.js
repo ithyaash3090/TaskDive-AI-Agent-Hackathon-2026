@@ -1,146 +1,182 @@
-// Keep the vector artwork at rest. Sample its own colors only on interaction.
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+// Sample the enamel once, then project only the particles in motion.
+const canvas = document.querySelector("#particles");
+const image = document.querySelector(".sculpture img");
+const ctx = canvas.getContext("2d");
+const reduced = matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)");
+const width = 1260, height = 1000, side = 660;
+const left = (width - side) / 2, top = (height - side) / 2;
+canvas.width = width;
+canvas.height = height;
+const count = 150000, radius = 182;
+let cloud;
 
-function illustration(art, img) {
-  const box = art.getBoundingClientRect();
-  const rect = img.getBoundingClientRect();
-  const scale = Math.min(devicePixelRatio, 2);
+function sample() {
   const source = document.createElement("canvas");
-  const layer = document.createElement("canvas");
-  layer.setAttribute("aria-hidden", "true");
-  source.width = layer.width = Math.round(box.width * scale);
-  source.height = layer.height = Math.round(box.height * scale);
-  // Avoid a synchronous GPU readback on first hover. The visible layer
-  // keeps its normal accelerated context for frame-by-frame rendering.
-  const base = source.getContext("2d", { willReadFrequently: true });
-  const ctx = layer.getContext("2d");
-  if (!base || !ctx || !source.width || !source.height) return;
-
-  base.scale(scale, scale);
-  // Canvas stretches SVGs with only a viewBox. Match the centered 200×180
-  // viewport shared by the three icons so they stay registered on hover.
-  const fit = Math.min(rect.width / 200, rect.height / 180);
-  base.drawImage(img, rect.left - box.left + rect.width / 2 - fit * 100,
-    rect.top - box.top + rect.height / 2 - fit * 90, fit * 200, fit * 180);
-  const { data } = base.getImageData(0, 0, source.width, source.height);
-  const dots = [];
-  const step = box.width < 150 ? 2 : 3;
-  for (let y = 1; y < box.height; y += step) {
-    for (let x = 1; x < box.width; x += step) {
-      const i = (Math.floor(y * scale) * source.width + Math.floor(x * scale)) * 4;
-      if (data[i + 3] < 32) continue;
-      const color = "rgb(" + data[i] + " " + data[i + 1] + " " + data[i + 2] + ")";
-      // Keep the same scattering pattern on re-entry, even after a resize.
-      const noise = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
-      dots.push({ x, y, color, opacity: data[i + 3] / 255, seed: noise - Math.floor(noise) });
-    }
+  source.width = source.height = side;
+  const g = source.getContext("2d", { willReadFrequently: true });
+  if (!g) return;
+  g.drawImage(image, 0, 0, side, side);
+  const pixels = g.getImageData(0, 0, side, side);
+  const rgba = new Uint32Array(pixels.data.buffer);
+  const surface = [];
+  for (let i = 0; i < rgba.length; i++) {
+    if (pixels.data[4 * i + 3] > 160) surface.push(i);
   }
-  if (!dots.length) return;
+  if (!surface.length) return;
 
-  const radius = Math.min(59, box.height * .37, box.width * .38);
-  ctx.scale(scale, scale);
-  function draw(cx, cy, power) {
-    ctx.clearRect(0, 0, box.width, box.height);
-    ctx.drawImage(source, 0, 0, box.width, box.height);
-    // Feather the untouched edges into the cloud. Keep the card and text intact.
-    const mask = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-    mask.addColorStop(.42, "black");
-    mask.addColorStop(1, "transparent");
-    ctx.globalAlpha = power;
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.fillStyle = mask;
-    ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
-    ctx.globalCompositeOperation = "source-over";
-    for (const dot of dots) {
-      const dx = dot.x - cx, dy = dot.y - cy;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-      if (distance >= radius) continue;
-      const weight = 1 - distance / radius;
-      const push = power * weight * radius * (.38 + 1.16 * dot.seed ** 2);
-      const angle = Math.atan2(dy, dx) + .7 * Math.sin(dot.seed * 19) * power;
-      ctx.globalAlpha = power * dot.opacity * Math.min(1, weight / .58);
-      ctx.fillStyle = dot.color;
-      ctx.beginPath();
-      ctx.arc(dot.x + Math.cos(angle) * push, dot.y + Math.sin(angle) * push,
-        step * (.29 + dot.seed * .29), 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+  const points = new Float32Array(count * 4);
+  const colors = new Uint32Array(count);
+  let seed = 341;
+  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < count; i++) {
+    const index = surface[Math.floor(rand() * surface.length)];
+    const u = index % side, v = Math.floor(index / side);
+    // Distribute the samples through the depth of each beveled piece.
+    const bevel = Math.min(1, (u + 1) / 85, (side - u) / 85);
+    points[i * 4] = left + u;
+    points[i * 4 + 1] = top + v;
+    points[i * 4 + 2] = bevel * 54 - rand() ** 3 * 115;
+    points[i * 4 + 3] = rand();
+    colors[i] = rgba[index];
   }
-  return { layer, draw };
+  const buffer = ctx.createImageData(width, height);
+  return { points, colors, pixels, buffer, ink: new Uint32Array(buffer.data.buffer) };
 }
 
-function attach(tile) {
-  const art = tile.querySelector(".art");
-  const img = art.querySelector("img");
-  let field, frame, previous, x, y, targetX, targetY;
-  let power = 0, velocity = 0, active = false;
+let x, y, targetX, targetY, frame, previous;
+let power = 0, active = false;
+const pieces = [
+  { center: 335, speed: 12, offset: 0, velocity: 0 },
+  { center: 610, speed: 15, offset: 0, velocity: 0 }
+];
 
-  function reset() {
-    cancelAnimationFrame(frame);
-    field?.layer.remove();
-    frame = power = velocity = 0;
-    active = false;
-    field = null;
-  }
-
-  function tick(now) {
-    const dt = Math.min(32, Math.max(1, now - previous)) / 1000;
-    previous = now;
-    const follow = 1 - Math.exp(-32 * dt);
-    x += (targetX - x) * follow;
-    y += (targetY - y) * follow;
-    // Critically damped spring, integrated exactly so refresh rate doesn't change the feel.
-    const goal = active ? 1 : 0;
-    const speed = active ? 23 : 17;
-    const offset = power - goal;
-    const impulse = velocity + speed * offset;
-    const decay = Math.exp(-speed * dt);
-    power = goal + (offset + impulse * dt) * decay;
-    velocity = (velocity - speed * impulse * dt) * decay;
-    if (!active && power < .004) return reset();
-    field.draw(x, y, power);
-    if (!field.layer.isConnected) art.append(field.layer);
-    const settled = Math.abs(power - goal) < .004 && Math.hypot(targetX - x, targetY - y) < .1;
-    frame = settled ? 0 : requestAnimationFrame(tick);
-  }
-
-  function animate() {
-    if (frame) return;
-    previous = performance.now();
-    frame = requestAnimationFrame(tick);
-  }
-
-  function move(event) {
-    if (reduced.matches || !img.naturalWidth || event.pointerType === "touch") return;
-    const rect = art.getBoundingClientRect();
-    targetX = event.clientX - rect.left;
-    targetY = event.clientY - rect.top;
-    if (!field) {
-      field = illustration(art, img);
-      if (!field) return;
-      x = targetX;
-      y = targetY;
-    }
-    active = true;
-    animate();
-  }
-
-  function leave() {
-    if (!field) return;
-    active = false;
-    animate();
-  }
-
-  tile.addEventListener("pointerenter", move);
-  tile.addEventListener("pointermove", move);
-  tile.addEventListener("pointerleave", leave);
-  tile.addEventListener("pointercancel", leave);
-  tile.addEventListener("click", reset);
-  reduced.addEventListener("change", reset);
-  window.addEventListener("blur", reset);
-  document.addEventListener("visibilitychange", reset);
-  window.addEventListener("resize", reset);
+// Damped springs let successive clicks add momentum independently.
+function advance(piece, dt) {
+  const decay = 6, w = piece.speed;
+  const a = piece.offset, b = (piece.velocity + decay * a) / w;
+  const sin = Math.sin(w * dt), cos = Math.cos(w * dt);
+  const scale = Math.exp(-decay * dt);
+  piece.offset = scale * (a * cos + b * sin);
+  piece.velocity = scale * w * (b * cos - a * sin) - decay * piece.offset;
+  piece.sin = Math.sin(piece.offset * .006);
+  piece.cos = Math.cos(piece.offset * .006);
 }
 
-document.querySelectorAll(".tile").forEach(attach);
+function rest() {
+  ctx.clearRect(0, 0, width, height);
+  // Reuse the same raster even if the browser switches rendering backends.
+  ctx.putImageData(cloud.pixels, left, top);
+}
+
+function paint(split) {
+  const { points, colors, buffer, ink } = cloud;
+  ink.fill(0);
+  // Blend the stationary product back into the particle field as it settles.
+  const burst = Math.min(1, split / 12);
+  for (let i = 0; i < count; i++) {
+    const u = points[4 * i], v = points[4 * i + 1], z = points[4 * i + 2];
+    const dx = u - x, dy = v - y;
+    const dist2 = dx * dx + dy * dy;
+    if (!burst && dist2 > radius * radius) continue;
+    const seed = points[4 * i + 3];
+    const piece = pieces[v < 467 + .05 * (u - width / 2) ? 0 : 1];
+    const localY = v - piece.center;
+    const zoom = 960 / (960 - localY * piece.sin - z * burst);
+    let px = width / 2 + (u - width / 2) * zoom;
+    let py = piece.center + (localY * piece.cos - z * piece.sin) * zoom + piece.offset;
+    if (dist2 < radius * radius) {
+      const push = power * (radius - Math.sqrt(dist2)) * (.58 + 1.55 * seed ** 2);
+      const angle = Math.atan2(dy, dx) + power * .72 * Math.sin(seed * 19);
+      px += Math.cos(angle) * push;
+      py += Math.sin(angle) * push;
+    }
+    if (px < 0 || py < 0 || px >= width - 2 || py >= height - 2) continue;
+    const k = Math.floor(py) * width + Math.floor(px);
+    // Cool highlights catch only on the outward-moving particles.
+    const color = dist2 < radius * radius && seed > 1 - .16 * power ? 0xffffbb99 : colors[i];
+    ink[k] = color;
+    if (seed > .23) ink[k + 1] = ink[k + width] = ink[k + width + 1] = color;
+  }
+  ctx.putImageData(buffer, 0, 0);
+  if (burst >= 1) return;
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.globalAlpha = 1 - burst;
+  // Clip a hole in the still image without erasing the flying particles.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, width, height);
+  ctx.moveTo(x + radius * Math.sqrt(power), y);
+  ctx.arc(x, y, radius * Math.sqrt(power), 0, 2 * Math.PI);
+  ctx.clip("evenodd");
+  ctx.drawImage(image, left, top, side, side);
+  ctx.restore();
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+}
+
+function tick(now) {
+  const dt = Math.max(1, Math.min(50, now - previous)) / 1000;
+  previous = now;
+  const follow = 1 - Math.exp(-30 * dt);
+  x += (targetX - x) * follow;
+  y += (targetY - y) * follow;
+  power += (Number(active) - power) * (1 - Math.exp(-(active ? 19 : 10) * dt));
+  for (const piece of pieces) advance(piece, dt);
+  const split = Math.max(...pieces.map(p => Math.hypot(p.offset, p.velocity / p.speed)));
+  if (!active && split < .1 && power < .003) return reset();
+  paint(split < .1 ? 0 : split);
+  const idle = active && power > .997 && Math.hypot(x - targetX, y - targetY) < .2;
+  frame = idle && split < .1 ? 0 : requestAnimationFrame(tick);
+}
+function animate() {
+  if (frame) return;
+  previous = performance.now();
+  frame = requestAnimationFrame(tick);
+}
+function move(event) {
+  if (!cloud || reduced.matches) return;
+  const rect = canvas.getBoundingClientRect();
+  targetX = (event.clientX - rect.left) * width / rect.width;
+  targetY = (event.clientY - rect.top) * height / rect.height;
+  if (!power) {
+    x = targetX;
+    y = targetY;
+  }
+  active = true;
+  animate();
+}
+function leave() {
+  if (!active) return;
+  active = false;
+  animate();
+}
+function reset() {
+  cancelAnimationFrame(frame);
+  frame = power = 0;
+  active = false;
+  for (const piece of pieces) piece.offset = piece.velocity = 0;
+  if (cloud) rest();
+}
+function setup() {
+  if (!ctx || !image.naturalWidth) return;
+  if (!reduced.matches) cloud ??= sample();
+  canvas.hidden = reduced.matches || !cloud;
+  reset();
+}
+canvas.addEventListener("pointermove", move);
+canvas.addEventListener("pointerdown", event => {
+  if (!cloud || reduced.matches || event.button !== 0) return;
+  move(event);
+  pieces[0].velocity = Math.max(-1800, pieces[0].velocity - 1400);
+  pieces[1].velocity = Math.min(2100, pieces[1].velocity + 1750);
+});
+canvas.addEventListener("pointerup", event => { if (event.pointerType === "touch") leave(); });
+canvas.addEventListener("pointerleave", leave);
+canvas.addEventListener("pointercancel", leave);
+window.addEventListener("scroll", leave);
+window.addEventListener("blur", reset);
+window.addEventListener("resize", reset);
+document.addEventListener("visibilitychange", reset);
+reduced.addEventListener("change", setup);
+image.addEventListener("load", setup);
+setup();

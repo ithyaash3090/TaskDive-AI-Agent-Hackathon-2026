@@ -223,30 +223,135 @@ def test_scatter_tracks_the_pointer_and_respects_motion_changes(page, site):
     root, _, drafts, _ = site
     page.emulate_media(reduced_motion="no-preference")
     page.goto(root)
-    art = page.locator(".tile.calc .art")
-    art.hover(force=True)
-    expect(art.locator("canvas")).to_have_count(1)
-    expect(art.locator("img")).to_have_css("opacity", "0")
-    # The pointer clears the middle of the illustration, preserving the rim.
-    page.wait_for_function("""() => {
-        const c = document.querySelector('.calc canvas');
-        if (!c) return false;
-        const ctx = c.getContext('2d');
-        const x = c.width / 2, y = c.height / 2;
-        const alpha = dx => ctx.getImageData(x + dx, y, 1, 1).data[3];
-        return alpha(0) < 12 && alpha(c.height * .24) > 60;
+    art = page.locator("#particles")
+    expect(art).to_be_visible()
+    expect(page.locator(".sculpture img")).to_be_hidden()
+    expect(page.locator(".shortcuts img")).to_have_count(0)
+
+    # Measure patches of the top face, independent of the exact dot pattern.
+    page.evaluate("""() => {
+        const canvas = document.querySelector('#particles');
+        const ctx = canvas.getContext('2d');
+        window.density = fraction => {
+            const x = canvas.width * fraction, y = canvas.height * .28;
+            const pixels = ctx.getImageData(x - 8, y - 8, 16, 16).data;
+            let alpha = 0;
+            for (let i = 3; i < pixels.length; i += 4) alpha += pixels[i];
+            return alpha / 256;
+        };
     }""")
+    box = art.bounding_box()
+
+    def hover_at(fraction):
+        page.mouse.move(
+            box["x"] + box["width"] * fraction, box["y"] + box["height"] * 0.28
+        )
+
+    initial = page.evaluate("[density(.45), density(.65)]")
+    assert min(initial) > 40
+    hover_at(0.45)
+    page.wait_for_function("() => density(.45) < 12 && density(.65) > 40")
+    hover_at(0.65)
+    page.wait_for_function("() => density(.65) < 12 && density(.45) > 40")
     page.mouse.move(0, 0)
-    expect(art.locator("canvas")).to_have_count(0)
-    expect(art.locator("img")).to_have_css("opacity", "1")
-    art.hover(force=True)
-    expect(art.locator("canvas")).to_have_count(1)
+    page.wait_for_function(
+        "expected => density(.45) === expected[0] && density(.65) === expected[1]",
+        arg=initial,
+    )
+    hover_at(0.45)
+    page.wait_for_function("() => density(.45) < 12")
     page.emulate_media(reduced_motion="reduce")
-    expect(art.locator("canvas")).to_have_count(0)
-    page.locator(".tile.note").hover()
-    expect(page.locator(".art canvas")).to_have_count(0)
+    expect(art).to_be_hidden()
+    expect(page.locator(".sculpture img")).to_be_visible()
+    page.locator(".sculpture").hover()
+    expect(art).to_be_hidden()
     page.locator(".tile.note").click()
     expect(page.get_by_label("Note text")).to_be_visible()
+    assert not drafts
+
+
+def test_workflow_navigation_and_cursor_scroll(page, site):
+    root, _, drafts, _ = site
+    page.set_viewport_size({"width": 1280, "height": 720})
+    page.goto(root)
+    page.get_by_role("link", name="Show workflows").click()
+    expect(page.locator("#workflows")).to_be_focused()
+    expect(page.locator(".tile.note")).to_be_in_viewport()
+    page.get_by_role("button", name="How it works").click()
+    expect(page.get_by_role("dialog")).to_contain_text("press Enter")
+    page.keyboard.press("Escape")
+    rail = page.locator(".rail").bounding_box()
+    x, y = rail["x"] + rail["width"] / 2, rail["y"]
+    page.mouse.move(x, y + 5)
+    page.mouse.down()
+    page.mouse.move(x - 45, y + rail["height"] + 5)
+    page.mouse.up()
+    back = page.get_by_role("link", name="Back to top")
+    expect(back).to_be_in_viewport()
+    back.click()
+    page.wait_for_function("() => window.scrollY === 0")
+    expect(page.locator("#new")).to_be_in_viewport()
+    assert not drafts
+
+
+def test_artwork_impulse_ripple_and_scroll_settle(page, site):
+    root, _, drafts, _ = site
+    page.set_viewport_size({"width": 1280, "height": 760})
+    page.emulate_media(reduced_motion="no-preference")
+    page.goto(root)
+    art = page.locator("#particles")
+    expect(art).to_be_visible()
+    # The impulse should move the lower piece even though we only touch the
+    # upper piece. Also check the image revealed behind it, on its own layer.
+    page.evaluate("""() => {
+        window.opacityAt = (selector, u, v) => {
+            const c = document.querySelector(selector);
+            const data = c.getContext('2d').getImageData(
+                c.width * u - 5, c.height * v - 5, 10, 10
+            ).data;
+            let sum = 0;
+            for (let i = 3; i < data.length; i += 4) sum += data[i];
+            return sum / 100;
+        };
+        // Sample from the first frame of the click. A slow round trip back
+        // to the test runner can otherwise miss the brief spring displacement.
+        document.querySelector('#particles').addEventListener('pointerdown', () => {
+            window.minPiece = 255;
+            window.maxRipple = 0;
+            function measure() {
+                window.minPiece = Math.min(minPiece, opacityAt('#particles', .5, .52));
+                window.maxRipple = Math.max(maxRipple, opacityAt('#liquid', .5, .32));
+                if (minPiece >= 140 || maxRipple <= 40) requestAnimationFrame(measure);
+            }
+            requestAnimationFrame(measure);
+        }, {once: true});
+    }""")
+    initial = page.evaluate("opacityAt('#particles', .5, .52)")
+    assert initial > 220
+    box = art.bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.28)
+    page.mouse.down()
+    page.wait_for_function("() => window.minPiece < 140 && window.maxRipple > 40")
+    page.mouse.up()
+    page.mouse.move(0, 0)
+    page.wait_for_function(
+        "value => opacityAt('#particles', .5, .52) === value", arg=initial
+    )
+    page.wait_for_function("() => opacityAt('#liquid', .5, .32) === 0")
+    page.mouse.wheel(0, 280)
+    page.wait_for_function("""() =>
+        document.querySelector('.stage').style.transform.includes('rotateX') &&
+        document.querySelector('.tile').style.getPropertyValue('--pinch') !== ''
+    """)
+    page.wait_for_function("""() =>
+        !document.querySelector('.stage').style.transform &&
+        !document.querySelector('.tile').style.getPropertyValue('--pinch')
+    """)
+    page.emulate_media(reduced_motion="reduce")
+    page.mouse.wheel(0, -280)
+    page.wait_for_function("() => scrollY === 0")
+    expect(page.locator(".stage")).to_have_css("transform", "none")
+    expect(art).to_be_hidden()
     assert not drafts
 
 
