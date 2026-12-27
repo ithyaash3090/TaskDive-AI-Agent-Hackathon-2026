@@ -186,9 +186,10 @@ class LiveHudRunner:
         """Execute one live run synchronously (used for hybrid NLP->Vision handoff)."""
         if self._closed:
             return
-        self.ensure_vlm_ready()
         if app_input is not None:
             app_input.check()
+        else:
+            self.ensure_vlm_ready()
         self._run_worker(run_id, command, target_hwnd, app_input=app_input)
 
     def begin(self, run_id: str, command: str) -> None:
@@ -357,7 +358,8 @@ class LiveHudRunner:
                         if app_input is not None:
                             from taskdive.agents.adaptive import run_adaptive
 
-                            run_adaptive(runtime, app_input, client, run_id, command)
+                            run_adaptive(runtime, app_input, client, run_id, command,
+                                         prepare=self.ensure_vlm_ready)
                         else:
                             runtime.run(
                                 command=command,

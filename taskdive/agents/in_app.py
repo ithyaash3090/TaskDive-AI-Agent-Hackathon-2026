@@ -31,10 +31,13 @@ from taskdive.agents.desktop_plan import (
     parse_direct_desktop_action,
 )
 from taskdive.agents.gmail import parse_gmail
+from taskdive.agents.documents import document_request
+from taskdive.agents.goals import SENSITIVE, goals
 from taskdive.agents.media_controls import parse_media
 from taskdive.agents.paint import parse_drawing
 from taskdive.agents.sample_text import sample_request
 from taskdive.agents.shortcuts import ShortcutSequence, parse_shortcut
+from taskdive.agents.timers import timer_request
 from taskdive.agents.whatsapp import parse_whatsapp
 from taskdive.agents.whatsapp_actions import parse_whatsapp_action
 
@@ -402,7 +405,7 @@ _LAUNCH = r"(?:open|launch|start|pull up|bring up|go to|use|load|run)"
 _VERB = (
     r"(?:draw|sketch|create|make|play|watch|pause|search|find|look up|click|tap|press|"
     r"select|choose|pick|expand|collapse|toggle|enable|disable|turn on|turn off|"
-    r"show|go to|navigate to|switch to|change|view|fill|set|type|write|enter|calculate|perform|scroll)"
+    r"show|go to|navigate to|switch to|change|adjust|view|fill|set|type|write|enter|calculate|perform|scroll)"
 )
 _JOIN = r"(?:,? (?:and then|and|then|to|&|n) |[,;] *|: +)"
 _SEPARATE = re.compile(
@@ -457,14 +460,42 @@ def followup(command: str) -> InAppTask | None:
 
 
 def _controls(request, foreground):
+    # A named new item is a verified two-step form, not a generic launch.
+    # Require an exact New <item> control and an empty Title or Name field.
+    form = re.fullmatch(
+        r'(?:create|make|add) (?:a |an )?(?:new )?([\w -]{1,40}) (titled|named|called) "([^"]{1,512})"',
+        request.task,
+        re.I,
+    )
+    if form:
+        if any(regex.search(form[1]) for regex in (SENSITIVE, UNSAFE, NON_REQUEST)):
+            raise RejectedCommand("Choose a non-sensitive item to draft.")
+        field = "Title" if form[2].casefold() == "titled" else "Name"
+        steps = (
+            parse_control(
+                f"In {request.app}, click New {form[1]}", foreground=foreground
+            ),
+            parse_control(
+                f'In {request.app}, fill {field} with "{form[3]}"',
+                foreground=foreground,
+            ),
+        )
+        if not all(steps):
+            raise RejectedCommand("Name the New control and the field to fill.")
+        return ControlSequence(steps)
     parts = _SEPARATE.split(request.task)
     if len(parts) > 8:
         raise RejectedCommand("Use up to eight controls at a time.")
     controls = []
     for part in parts:
-        if controls and controls[-1].operation == "search" and re.fullmatch(
-            r"(?:open|click|click on) (?:it|that|the result|the matching result)[.!?]?",
-            part, re.I,
+        if (
+            controls
+            and controls[-1].operation == "search"
+            and re.fullmatch(
+                r"(?:open|click|click on) (?:it|that|the result|the matching result)[.!?]?",
+                part,
+                re.I,
+            )
         ):
             search = controls[-1]
             controls.append(
@@ -503,6 +534,17 @@ def desktop_steps(command, enclave, *, foreground=None):
     operation = text.casefold().rstrip(" .!?")
     if photo_requested(ENDING.sub("", operation)):
         return [CameraPhoto()]
+    if draft := document_request(command):
+        return [draft]
+    if blank := re.fullmatch(
+        r"(?:create|make|build) (?:an? )?(?:(excel|powerpoint) )?(spreadsheet|workbook|presentation|deck)(?: in (excel|powerpoint))?",
+        operation,
+    ):
+        app = "excel" if blank[2] in {"spreadsheet", "workbook"} else "powerpoint"
+        if (blank[1] or blank[3]) == app and not (blank[1] and blank[3]):
+            return compile_command(f"Open {app} and create a new {blank[2]}", None, enclave).steps
+    if timer := timer_request(ENDING.sub("", operation)):
+        return [timer]
     if foreground and operation in _VIEW:
         return [ViewCommand(operation, foreground)]
     background = re.fullmatch(r"in the background[, ]+(.+)", text, re.I)
@@ -548,6 +590,10 @@ def desktop_steps(command, enclave, *, foreground=None):
         if scoped and scoped.panel:
             return [scoped]
     req = followup(command)
+    if not req and (scope := re.fullmatch(
+        r"((?:change|adjust|set) .+? to .+?) (?:in|inside) ([\w -]+)", text, re.I
+    )):
+        req = followup(f"Open {scope[2]} and {scope[1]}")
     if not req:
         text = re.sub(r"^click on ", "click ", text, flags=re.I)
         direct = (
@@ -568,6 +614,8 @@ def desktop_steps(command, enclave, *, foreground=None):
                 direct = parse_media(f"In this app, {text}", foreground=foreground)
         return [direct] if direct else compile_command(command, None, enclave).steps
 
+    if req.app.casefold() in {"windows clock", "windows settings"}:
+        req = InAppTask(req.app.split()[1], req.task)
     normalized = f"Open {req.app} and {req.task}"
     match = re.fullmatch(r"(?:open|switch to) (.+)", req.task, re.I)
     if match and any(match[1].lower() in names for names in APPS.values()):
@@ -593,6 +641,15 @@ def desktop_steps(command, enclave, *, foreground=None):
     controls = _controls(req, foreground)
     if controls:
         return [controls]
+    # Resolve state changes and mixed navigation before the short command
+    # planner can reduce the request to a launch or a partial shortcut.
+    if re.search(r"(?:^|(?:then|and|;) )(?:(?:change|set|adjust|switch) .+? to |turn .+? (?:on|off)\b|make .+ (?:dark|light|compact)$)", req.task, re.I):
+        goals(req.task)
+        if req.app.casefold() in {"this app", "this window", "the current app", "the current window"}:
+            if not foreground:
+                raise RejectedCommand("Focus the application before opening TaskDive.")
+            return [InAppTask(req.app, req.task, foreground)]
+        return [req]
     if re.match(r"^(?:draw|sketch|paint)\b", req.task, re.I):
         raise RejectedCommand(
             "Try drawing one circle, oval, rectangle, square, triangle or line in Paint."
@@ -609,7 +666,6 @@ def desktop_steps(command, enclave, *, foreground=None):
         NON_REQUEST.search(req.task)
         or QUESTION.search(req.task)
         or UNSAFE.search(req.task)
-        or len(_SEPARATE.split(req.task)) != 1
         or re.match(
             r"^(?:type|write|enter|insert|calculate|perform|click|fill|set)\b",
             req.task,
@@ -617,6 +673,8 @@ def desktop_steps(command, enclave, *, foreground=None):
         )
     ):
         raise RejectedCommand("Couldn’t verify every action. Name one visible control.")
+    if len(_SEPARATE.split(req.task)) > 1:
+        goals(req.task)
     if req.app.casefold() in {"this app", "this window", "the current app", "the current window"}:
         if not foreground:
             raise RejectedCommand("Focus the application before opening TaskDive.")

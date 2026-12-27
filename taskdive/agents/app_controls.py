@@ -27,6 +27,7 @@ from taskdive.agents.desktop_language import (
     UNSAFE,
 )
 from taskdive.agents.desktop_plan import APPS
+from taskdive.agents.goals import SENSITIVE
 from taskdive.graph.uia_tree import PANEL_TYPES
 
 
@@ -47,6 +48,7 @@ class MissingNavigationTarget(DesktopError):
     def __init__(self, root, origin):
         super().__init__("No unique matching control is visible.")
         self.root, self.origin = root, origin
+        self.remaining = ()
 
 
 _ACTION = (
@@ -199,6 +201,25 @@ def _ident(text):
     return re.sub(r"[\W_]+", "", text.casefold())
 
 
+def _app_id(pid):
+    """Match packaged applications by identity even when the exe name differs."""
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return ""
+    try:
+        size = wintypes.ULONG(256)
+        value = ctypes.create_unicode_buffer(size.value)
+        if kernel.GetApplicationUserModelId(wintypes.HANDLE(handle), ctypes.byref(size), value) == 0:
+            return value.value
+        return ""
+    finally:
+        kernel.CloseHandle(wintypes.HANDLE(handle))
+
+
 def _window_matches(desktop, window, app, plan=None):
     if not window or not window.NativeWindowHandle:
         return False
@@ -206,6 +227,15 @@ def _window_matches(desktop, window, app, plan=None):
     if native:
         return desktop.identify(window) == native
     pid = window.ProcessId
+    if plan and plan.kind == "aumid":
+        if window.ClassName == "ApplicationFrameWindow":
+            # Windows may host a UWP app in ApplicationFrameHost.exe. Never
+            # bind by the shared host's process or a localized window title.
+            children = [c for c in window.GetChildren() if c.ClassName == "Windows.UI.Core.CoreWindow"]
+            if len(children) != 1:
+                return False
+            pid = children[0].ProcessId
+        return _app_id(pid).casefold() == plan.executable.casefold()
     exe = next(
         (p.exeName for p in desktop.auto.GetProcesses(False) if p.pid == pid), ""
     )
@@ -376,16 +406,36 @@ def _bind(desktop, app, *, plan=None, search=None):
         raise DesktopError("Open the file first, then use ‘in this app’.")
     if _ident(plan.display_name) != _ident(app.removesuffix(".exe")):
         raise DesktopError("Use the exact installed desktop app name.")
+    if plan.kind == "aumid" and _window_matches(desktop, current, app, plan):
+        desktop.hwnd = current.NativeWindowHandle
+        return current
     desktop.check()
     try:
         execute_launch_resolution(plan)
     except AppLaunchError as exc:
         raise DesktopError(str(exc)) from exc
 
+    restored = False
+
+    @_refreshable
     def active():
+        nonlocal restored
         window = desktop.auto.GetForegroundControl()
         if _window_matches(desktop, window, app, plan):
             return window
+        if plan.kind == "aumid" and not restored:
+            from taskdive.agents.executor import _focus_win32_window
+
+            # Minimized UWP hosts can have an empty UIA tree. A title can
+            # identify a candidate to restore, never authorize input. Verify
+            # the child app ID on the next observation before binding.
+            windows = [w for w in desktop.auto.GetRootControl().GetChildren()
+                       if w.NativeWindowHandle and w.ClassName == "ApplicationFrameWindow"
+                       and w.Name == plan.display_name]
+            if len(windows) == 1:
+                desktop.check()
+                restored = True
+                _focus_win32_window(windows[0].NativeWindowHandle)
         return None
 
     window = desktop.wait(active, "Couldn’t verify the requested application.", 10)
@@ -393,7 +443,7 @@ def _bind(desktop, app, *, plan=None, search=None):
     return window
 
 
-def _scan(root, limit=1400, *, check=None, exhaustive=False, panel=""):
+def _scan(root, limit=1400, *, check=None, exhaustive=False, panel="", nested=False):
     """Walk visible controls, including links nested inside accessible headings."""
     queue = deque([(root, not panel)])
     panel = _name(panel)
@@ -424,7 +474,7 @@ def _scan(root, limit=1400, *, check=None, exhaustive=False, panel=""):
             scoped = name == panel or bool(
                 re.fullmatch(rf"{re.escape(panel)} {_PANEL_KIND}", name)
             )
-        if kind not in {
+        if (nested and kind == "ButtonControl") or kind not in {
             "EditControl",
             "ImageControl",
             "HyperlinkControl",
@@ -525,8 +575,22 @@ def _find(desktop, root, request):
     return found
 
 
+def _label(node):
+    """Prefer the actual accessible label. Never use field contents as a label."""
+    name = node.Name.strip()
+    if name:
+        return name
+    label = getattr(node, "LabeledBy", None)
+    if label:
+        return label.Name.strip()
+    ident = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", getattr(node, "AutomationId", "").replace("_", " "))
+    return re.sub(
+        r" (?:button|toggle|tab|item|field|edit)$", "", ident, flags=re.I
+    ).strip()
+
+
 def _matches(control, request):
-    name = _name(control.Name)
+    name = _name(_label(control))
     if request.operation == "search":
         return name in {
             "search",
@@ -651,7 +715,12 @@ def control_sequence(desktop, requests):
             _check_root(desktop, root, origin)
             result = "Opened the requested search page"
         else:
-            result = _perform_control(desktop, request, root, origin)
+            try:
+                result = _perform_control(desktop, request, root, origin)
+            except MissingNavigationTarget as exc:
+                # The successful prefix must never be dispatched twice.
+                exc.remaining = requests[index:]
+                raise
     return result
 
 
@@ -757,6 +826,8 @@ def _perform_control(desktop, request, root, origin, *, background_guard=None):
         navigation = (
             not scoped and not background_guard and request.operation in {
                 "open the", "switch to", "select", "choose", "enable", "turn on",
+                "disable", "turn off", "switch off", "switch on",
+                "fill",
             } and not UNSAFE.search(request.label)
         )
         failure = MissingNavigationTarget(root, origin) if navigation else (
@@ -805,8 +876,8 @@ def _perform_control(desktop, request, root, origin, *, background_guard=None):
         desktop.wait_for_change(before, "Couldn’t verify the result opened.")
         return "Opened the matching result"
     if op in {"fill", "search"}:
-        if control.IsPassword:
-            raise DesktopError("Password fields require manual entry.")
+        if control.IsPassword or (op == "fill" and SENSITIVE.search(_label(control))):
+            raise DesktopError("Password and sensitive fields require manual entry.")
         value = control.GetPattern(auto.PatternId.ValuePattern)
         if not value or value.IsReadOnly or value.Value:
             raise DesktopError("Use an empty, editable text field.")
@@ -815,6 +886,7 @@ def _perform_control(desktop, request, root, origin, *, background_guard=None):
         desktop.wait(
             lambda: value.Value == request.value, "Check the field before retrying."
         )
+        guard()
         if op == "search":
             check()
             button = _find(

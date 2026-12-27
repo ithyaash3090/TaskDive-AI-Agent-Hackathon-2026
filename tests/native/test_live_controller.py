@@ -844,3 +844,68 @@ def test_do_now_camera_photo(tools_window):
     _, controller, run = tools_window
     run("open camera and take photo")
     controller.perform.assert_called_once_with(CameraPhoto())
+
+
+@pytest.mark.parametrize("frequency", [None, "Never", "Daily"])
+def test_hybrid_goals_keep_full_request_in_all_run_modes(
+    tools_window, monkeypatch, frequency
+):
+    tools, controller, run = tools_window
+    window = tools.window
+    fallback = Mock()
+    window.controller.vision_fallback = fallback
+    bound = Mock()
+
+    def bind(app_desktop, app):
+        assert app_desktop is controller and app == "Studio"
+        app_desktop.hwnd = 135
+        return bound
+
+    monkeypatch.setattr(desktop, "AppInput", bind)
+    goal = "go to Layout then change theme to dark then turn off Smart Guides"
+    command = "Open Studio and " + goal
+    if frequency is None:
+        window.command.setText(command)
+        window.submit()
+    else:
+        section = tools.section
+        section.toggle.click()
+        section.text.setText(command)
+        section.when.setText("1 minute")
+        section.repeat.setCurrentText(frequency)
+        section.submit.click()
+        assert tools.store.pending()[0][2:] == (command, 1)
+        tools.store.query("UPDATE schedule SET due=?", (time.time() - 1,))
+        tools.tick()
+        assert bool(tools.store.pending()) == (frequency == "Daily")
+    wait_for(lambda: fallback.run_sync.called)
+    fallback.run_sync.assert_called_once_with(
+        window.session.run_id, goal, target_hwnd=135, app_input=bound
+    )
+    controller.perform.assert_not_called()
+    assert window.session.state != AgentState.COMPLETED
+    window.session.interrupt()
+
+
+def test_control_continuation_only_runs_unfinished_steps(live_window, monkeypatch):
+    window, controller = live_window
+    fallback = Mock()
+    window.controller.vision_fallback = fallback
+    bound = Mock()
+    monkeypatch.setattr(desktop, "AppInput", Mock(return_value=bound))
+
+    def perform(step):
+        missing = desktop.MissingNavigationTarget(Mock(), None)
+        missing.remaining = step.controls[1:]
+        raise missing
+
+    controller.perform.side_effect = perform
+    window.command.setText(
+        "Open Studio and click Layout then enable Guides then disable Sounds"
+    )
+    window.submit()
+    wait_for(lambda: fallback.run_sync.called)
+    controller.perform.assert_called_once()
+    assert fallback.run_sync.call_args.args[1] == "enable Guides then disable Sounds"
+    assert window.session.state != AgentState.COMPLETED
+    window.session.interrupt()

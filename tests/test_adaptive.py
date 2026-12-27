@@ -308,7 +308,9 @@ def test_app_scope_stops_before_input_if_origin_changes(scene):
 
 
 @pytest.mark.parametrize("operator_acted", [False, True])
-def test_background_focus_recovery_never_overrides_operator(scene, monkeypatch, operator_acted):
+def test_background_focus_recovery_never_overrides_operator(
+    scene, monkeypatch, operator_acted
+):
     auto = scene.desktop.auto
     previous = NS(NativeWindowHandle=3)
     active = [previous]
@@ -366,3 +368,110 @@ def test_one_frame_flash_does_not_count_as_success():
         WindowsDesktop.wait_for_change(desktop, black, "unchanged")
     desktop.frame = Mock(side_effect=[black, white, white])
     WindowsDesktop.wait_for_change(desktop, black, "unchanged")
+
+
+def test_multi_goal_unknown_app_replans_and_verifies_all_requested_states(scene):
+    mode = NS(IsSelected=False)
+    mode.Select = Mock(side_effect=lambda: setattr(mode, "IsSelected", True))
+    toggle = NS(ToggleState=1)
+    toggle.Toggle = Mock(side_effect=lambda: setattr(toggle, "ToggleState", 0))
+    option = control("Compact", "RadioButton", select=mode)
+    switch = control("", "CheckBox", toggle=toggle)
+    switch.AutomationId = "SmartGuidesToggle"
+    panel = NS(IsSelected=False)
+    tab = control("Studio", "TabItem", select=panel)
+
+    def select():
+        panel.IsSelected = True
+        scene.root.children = [tab, option, switch]
+
+    panel.Select = select
+    scene.root.children = [tab]
+    result = scene.run("change layout to Compact then turn off Smart Guides")
+    assert result.final_state == AgentState.COMPLETED
+    assert [s.target_name for s in result.step_records] == [
+        "Studio",
+        "Compact",
+        "Smart Guides",
+    ]
+    scene.client.infer_vision_json.assert_called_once()
+    mode.Select.assert_called_once()
+    toggle.Toggle.assert_called_once()
+
+
+def test_failed_second_goal_never_repeats_first_or_reports_completion(scene):
+    toggle = NS(ToggleState=1)
+    toggle.Toggle = Mock(side_effect=lambda: setattr(toggle, "ToggleState", 0))
+    scene.root.children = [control("Sounds", "CheckBox", toggle=toggle)]
+    result = scene.run("disable Sounds then change layout to Compact")
+    assert result.final_state == AgentState.FAILED
+    toggle.Toggle.assert_called_once()
+    assert result.steps_verified == 1
+
+
+def test_editable_range_and_literal_field_use_no_model(scene):
+    scene.desktop.hwnd = 7
+    scene.desktop.auto.PatternId.RangeValuePattern = "range"
+    level = NS(Value=10, Minimum=0, Maximum=100, IsReadOnly=False)
+    level.SetValue = Mock(side_effect=lambda v: setattr(level, "Value", v))
+    text = NS(Value="", IsReadOnly=False)
+    text.SetValue = Mock(side_effect=lambda v: setattr(text, "Value", v))
+    field = control("Title", "Edit", value=text)
+    field.IsPassword = False
+    scene.root.children = [control("Brightness", "Slider", range=level), field]
+    result = scene.run('set Brightness to 65% then fill Title with "Summer then Fall"')
+    assert result.final_state == AgentState.COMPLETED
+    level.SetValue.assert_called_once_with(65)
+    text.SetValue.assert_called_once_with("Summer then Fall")
+    assert result.steps_verified == 2
+    assert "Summer then Fall" not in str(result)
+    scene.client.infer_vision_json.assert_not_called()
+    assert scene.run("Set brightness to 101%").final_state == AgentState.FAILED
+    level.SetValue.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "delete everything",
+        "turn off Firewall",
+        "turn on permissions",
+        'fill Password with "test"',
+        "send it",
+        "buy item",
+        "open Admin",
+    ],
+)
+def test_validate_all_goals_before_any_action(scene, tail):
+    change = Mock()
+    scene.root.children = [control("Settings", invoke=change)]
+    assert scene.run("go to Settings then " + tail).final_state == AgentState.FAILED
+    change.Invoke.assert_not_called()
+    scene.client.infer_vision_json.assert_not_called()
+
+
+def test_off_is_not_satisfied_by_on_or_by_an_unrelated_heading(scene):
+    toggle = NS(ToggleState=1)
+    toggle.Toggle = Mock()
+    scene.root.children = [control("Preview", "CheckBox", toggle=toggle)]
+    assert scene.run("turn off Preview").final_state == AgentState.FAILED
+    toggle.Toggle.assert_called_once()
+    toggle.Toggle.reset_mock()
+    toggle.ToggleState = 0
+    assert scene.run("disable Preview").final_state == AgentState.COMPLETED
+    toggle.Toggle.assert_not_called()
+
+
+def test_dynamic_label_must_match_again_immediately_before_use(scene):
+    switch = NS(ToggleState=0, Toggle=Mock())
+    target = control("", "CheckBox", toggle=switch)
+    target.LabeledBy = NS(Name="Hints")
+    scene.root.children = [target]
+
+    def replace(a, b):
+        target.LabeledBy.Name = "Send"
+        return True
+
+    scene.desktop.auto.ControlsAreSame = replace
+    assert scene.run("Enable Hints").final_state == AgentState.FAILED
+    switch.Toggle.assert_not_called()

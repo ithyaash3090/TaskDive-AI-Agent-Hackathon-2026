@@ -266,10 +266,34 @@ In Hybrid mode, try `In this app, change the theme to dark`. TaskDive reads
 accessible controls and uses local Qwen with a masked window or page image
 when the next navigation step is unclear. It checks for screen changes while
 the model responds, discards stale decisions and verifies each transition.
-It stops after five actions or three stale decisions. It needs observable
-evidence such as a selected option or new heading before reporting success.
+The same controller handles Do Now, one-time and recurring Spotlight tasks.
+For example, try `Open Studio and change layout to Compact then turn off Smart Guides`
+in an app with those settings. You can also say `Set brightness to 42% in Studio`
+for a labeled slider with a 0–100 range. For an app with a New card button
+and an empty Title field, try `Open Studio and create a new card titled "Release notes"`.
+TaskDive fills the draft without submitting it.
+
+A request can contain up to eight goals. Adaptive navigation stops after six
+actions per goal, sixteen navigation actions overall or three stale decisions
+within a goal. It checks selected options, switches, range values, text or
+new headings before continuing. Missing controls can trigger another look
+inside the same window. TaskDive does not replay completed steps or retry an
+unconfirmed click. Local Qwen chooses from visible navigation controls when
+the direct match is missing. A model response cannot declare success.
 Screen monitoring ends with the task. Apps that draw their own controls
 without exposing accessibility information may require manual interaction.
+
+For Office drafts, install the current requirements and have the desktop app
+installed. TaskDive creates a new file under `Documents/TaskDive`, reads it
+back and checks that the correct application displays its name. It never
+edits an existing Office file. Review generated content before relying on it.
+
+| Command | Expected result |
+| --- | --- |
+| `Open Excel and create a monthly expense tracker with formulas` | Local Qwen proposes headers and a numeric column. TaskDive creates a blank template with a SUM for 100 rows. |
+| `Create a spreadsheet with columns Date, Item and Amount and a total in Excel` | Uses the supplied headers and totals the final column without model inference. |
+| `Open PowerPoint and create a five-slide presentation about solar energy` | Generates a local text draft with 1–12 slides. The default is five. |
+| `Open Clock and set a timer for 10 minutes` | Creates a uniquely named timer in Windows Clock, verifies its duration and checks for the running state. Requires accessible English timer controls. |
 
 Start with `In the background,` for an already open Windows app. For example,
 `In the background, select Library in Music` needs a single matching app
