@@ -564,7 +564,9 @@ def test_workflow_names_above_fold_on_laptops(page, site, width, height):
     page.set_viewport_size({"width": width, "height": height})
     page.goto(root)
     page.evaluate("document.fonts.ready")
-    for name in page.locator(".tile strong").all():
+    names = page.locator(".tile strong")
+    expect(names).to_have_count(3)
+    for name in names.all():
         expect(name).to_be_in_viewport(ratio=1)
     assert not drafts
 
@@ -573,16 +575,20 @@ def test_inspector_selection_tracks_filter_and_keyboard(page, site):
     root, store, drafts, _ = site
     page.set_viewport_size({"width": 1100, "height": 780})
     for i, status in enumerate(["COMPLETED", "FAILED"]):
-        store.record_run(AuditRunRecord(
-            run_id=f"entry-{i}",
-            command="Desktop task",
-            created_at_utc=f"2026-02-12T12:12:0{i}Z",
-            status=status,
-        ))
-    store.record_step(AuditStepRecord(
-        run_id="entry-0", step_id="read", intent="Read total",
-        action_type="read", latency_ms=18,
-    ))
+        store.record_run(
+            AuditRunRecord(
+                run_id=f"entry-{i}",
+                command="Desktop task",
+                created_at_utc=f"2026-02-12T12:12:0{i}Z",
+                status=status,
+            )
+        )
+    store.record_step(
+        AuditStepRecord(
+            run_id="entry-0", step_id="read", intent="Read total",
+            action_type="read", latency_ms=18,
+        )
+    )
     page.goto(root)
     inspector = page.get_by_role("complementary", name="Run details")
     rows = page.locator(".row")
@@ -590,7 +596,9 @@ def test_inspector_selection_tracks_filter_and_keyboard(page, site):
     expect(page.locator(".day")).to_have_count(1)
     times = rows.locator("time").all_text_contents()
     assert len(set(times)) == 2
-    assert inspector.bounding_box()["x"] > rows.first.bounding_box()["x"]
+    row = rows.first.bounding_box()
+    assert inspector.bounding_box()["x"] >= row["x"] + row["width"]
+    expect(inspector).to_have_css("position", "sticky")
     rows.first.press("ArrowDown")
     expect(rows.last).to_be_focused()
     expect(inspector).to_contain_text("Read total")
@@ -614,6 +622,8 @@ def test_mobile_run_details_and_resize_never_replace_a_draft(page, site):
     page.set_viewport_size({"width": 320, "height": 740})
     page.goto(root)
     expect(page.locator("#inspector")).to_be_hidden()
+    expect(page.locator(".row > svg")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.locator(".row").click()
     expect(page.get_by_role("dialog")).to_contain_text("No steps recorded")
     page.set_viewport_size({"width": 1280, "height": 720})
