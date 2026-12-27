@@ -902,3 +902,23 @@ def test_whatsapp_shortforms_and_genz_slang():
     )
     assert wa.parse_whatsapp("send hi to mithun") == wa.WhatsAppMessage("mithun", "hi")
     assert wa.parse_whatsapp("dm mithun hi") == wa.WhatsAppMessage("mithun", "hi")
+
+
+def test_walk_skips_foreign_document_trees_and_ignores_non_picker_node_count():
+    foreign_doc = Node("Document", "Dashboard", *[Node("Button", f"b{i}") for i in range(600)])
+    foreign_doc.Value = "http://127.0.0.1:8765/workflows"
+    wa_doc = Node("Document", "WhatsApp")
+    wa_doc.Value = "https://web.whatsapp.com/"
+    chrome_win = Node(
+        "Window",
+        "Google Chrome",
+        *[Node("Button", f"tb{i}") for i in range(500)],
+        foreign_doc,
+        wa_doc,
+    )
+    walked = list(wa._walk(chrome_win, depth=18))
+    assert wa_doc in walked
+    assert foreign_doc in walked
+    assert not any(c in walked for c in foreign_doc.children)
+    with pytest.raises(DesktopError, match="specific contact"):
+        list(wa._walk(chrome_win, depth=18, limit=50, error_on_limit=True))
