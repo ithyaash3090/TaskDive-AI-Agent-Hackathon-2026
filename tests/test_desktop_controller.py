@@ -701,3 +701,77 @@ def test_full_statements_and_cold_office_cursor_click(monkeypatch) -> None:
     assert desk.perform(Action(action="new_tab", value="")) == "Powerpoint · new tab"
     assert moves == [(200, 180)]
     assert clicks == [(200, 180)]
+
+
+def test_notepad_repeat_expansion_and_local_generative_writing(monkeypatch) -> None:
+    from taskdive.agents.in_app import NotepadWriteRequest, desktop_steps
+    from taskdive.agents.windows_desktop import WindowsDesktop
+
+    enclave = PIIEnclave()
+    # Deterministic repetition expansion (100 times on separate lines, plus quoted comma mode)
+    rep_steps = desktop_steps("open notepad and type ithyaash 100 times", enclave)
+    assert rep_steps[0] == Action(action="open", value="notepad")
+    assert rep_steps[1].action == "type"
+    expanded = enclave.vault.detokenize(rep_steps[1].value)
+    assert expanded.splitlines() == ["ithyaash"] * 100
+
+    enclave2 = PIIEnclave()
+    comma_steps = desktop_steps('open notepad and type "hi" 4 times with commas', enclave2)
+    assert enclave2.vault.detokenize(comma_steps[1].value) == "hi, hi, hi, hi"
+
+    # Quoted generative-looking words remain literal
+    enclave3 = PIIEnclave()
+    lit_steps = desktop_steps('open notepad and write "write a poem"', enclave3)
+    assert lit_steps[1].action == "type"
+    assert enclave3.vault.detokenize(lit_steps[1].value) == "write a poem"
+
+    # Open-ended & creative Notepad requests route through NotepadWriteRequest
+    assert desktop_steps("open notepad and write a poem about AI", enclave) == [
+        Action(action="open", value="notepad"),
+        NotepadWriteRequest("write a poem about AI", new_document=False),
+    ]
+    assert desktop_steps("open notepad and explain photosynthesis", enclave) == [
+        Action(action="open", value="notepad"),
+        NotepadWriteRequest("explain photosynthesis", new_document=False),
+    ]
+    assert desktop_steps("write python code for fibonacci in a new notepad", enclave) == [
+        Action(action="open", value="notepad"),
+        NotepadWriteRequest("write python code for fibonacci", new_document=True),
+    ]
+
+    # End-to-end WindowsDesktop execution of NotepadWriteRequest via local LlamaServerClient
+    typed_payloads: list[str] = []
+
+    class FakeClient:
+        def __init__(self, *_a, **_kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+        def infer_text(self, _sys, user_prompt, **_kw):
+            return f"Generated content for: {user_prompt}"
+
+    monkeypatch.setattr(
+        "taskdive.agents.windows_desktop.LlamaServerClient", FakeClient
+    )
+    desk = WindowsDesktop(
+        SimpleNamespace(),
+        SimpleNamespace(is_set=lambda: False),
+        enclave,
+    )
+    desk.app = "notepad"
+    desk.check = lambda: None
+    desk.type_text = lambda tok: typed_payloads.append(
+        enclave.vault.detokenize(tok)
+    ) or "Text inserted in Notepad"
+
+    assert (
+        desk.perform(NotepadWriteRequest("explain AI", new_document=True))
+        == "Text inserted in Notepad"
+    )
+    assert desk.fresh_document is True
+    assert typed_payloads == ["Generated content for: explain AI"]

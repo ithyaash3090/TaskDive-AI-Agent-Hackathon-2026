@@ -26,13 +26,21 @@ from taskdive.agents.app_launcher import (
 from taskdive.agents.desktop_plan import MENUS, Action, DesktopError
 from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend, _focus_win32_window
 from taskdive.agents.gmail import GmailMessage, GmailSender
-from taskdive.agents.in_app import BackgroundRequest, ControlSequence, ViewCommand, _VIEW
+from taskdive.agents.in_app import (
+    BackgroundRequest,
+    ControlSequence,
+    NotepadWriteRequest,
+    ViewCommand,
+    _VIEW,
+)
 from taskdive.agents.media_controls import MediaPlayer, MediaRequest
 from taskdive.agents.paint import Drawing, draw
 from taskdive.agents.whatsapp import WhatsAppMessage, WhatsAppSender
 from taskdive.agents.whatsapp_actions import WhatsAppAction, WhatsAppController
+from taskdive.config import VLMConfig
 from taskdive.enclave import PIIEnclave, ScreenCapturer
 from taskdive.graph.uia_tree import UIATreeBuilder, get_window_geometry
+from taskdive.graph.vlm_client import LlamaServerClient, VLMClientError
 from taskdive.schemas import (
     BoundingBox,
     GroundSource,
@@ -604,7 +612,7 @@ class WindowsDesktop:
         if len(before) >= 65536:
             raise DesktopError("Choose a smaller document so edits can be verified.")
         text = self.enclave.vault.detokenize(value)
-        if any(ord(ch) < 32 for ch in text):
+        if any(ord(ch) < 32 and ch not in "\r\n\t" for ch in text):
             raise DesktopError("Only plain text can be inserted.")
         self.check()
         if not editor.HasKeyboardFocus:
@@ -613,10 +621,13 @@ class WindowsDesktop:
         target = editor.NativeWindowHandle
         if not target:
             raise DesktopError("Couldn’t address the Notepad editor.")
-        raw = text.encode("utf-16-le")
+        text_norm = text.replace("\r\n", "\n").replace("\r", "\n")
+        before_norm = before.replace("\r\n", "\n").replace("\r", "\n")
+        send_payload = text_norm.replace("\n", "\r")
+        raw = send_payload.encode("utf-16-le")
         for offset in range(0, len(raw), 2):
             self.check()
-            if offset % 16 == 0 and not editor.HasKeyboardFocus:
+            if offset % 32 == 0 and not editor.HasKeyboardFocus:
                 raise DesktopError("Typing stopped because the document lost focus.")
             unit = int.from_bytes(raw[offset : offset + 2], "little")
             if not ctypes.windll.user32.SendMessageTimeoutW(
@@ -627,11 +638,51 @@ class WindowsDesktop:
                 )
 
         def inserted():
-            after = pattern.DocumentRange.GetText(65536)
-            return text in after and len(after) == len(before) + len(text)
+            after_norm = (
+                pattern.DocumentRange.GetText(65536)
+                .replace("\r\n", "\n")
+                .replace("\r", "\n")
+            )
+            return text_norm in after_norm and len(after_norm) == len(before_norm) + len(
+                text_norm
+            )
 
         self.wait(inserted, "Couldn’t verify the text. Check Notepad before retrying.")
         return "Text inserted in Notepad"
+
+    def write_generated_notepad(self, request: NotepadWriteRequest) -> str:
+        """Generate requested text locally via Qwen and insert it directly into Notepad."""
+        self.check()
+        if self.app != "notepad":
+            self.open_app("notepad")
+        if request.new_document:
+            self.fresh_document = True
+        word_match = re.search(r"\b(\d{2,4})\s+words\b", request.prompt, re.I)
+        max_tokens = (
+            min(1500, max(350, int(word_match.group(1)) * 2))
+            if word_match
+            else 800
+        )
+        system = (
+            "You are TaskDive's local writing assistant. Write the exact text, answer, "
+            "letter, poem, explanation, or code requested by the user. Output only the final "
+            "plain-text content ready to paste into Notepad: no preambles like 'Sure!', "
+            "no markdown headings/bold markers unless useful for code, and never repeat sentences."
+        )
+        generated = ""
+        try:
+            with LlamaServerClient(VLMConfig(port=8080, timeout_seconds=75.0)) as client:
+                generated = client.infer_text(
+                    system, request.prompt, max_tokens=max_tokens
+                )
+        except VLMClientError as exc:
+            raise DesktopError(str(exc)) from exc
+        if not generated:
+            raise DesktopError("Local model returned empty text. Try rephrasing.")
+        if len(generated) > 8192:
+            generated = generated[:8192].rsplit(" ", 1)[0]
+        token = self.enclave.vault.tokenize("TEXT", generated)
+        return self.type_text(token)
 
     def calculate(self, expression):
         if self.app != "calculator":
@@ -718,7 +769,9 @@ class WindowsDesktop:
             )
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
-    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand):
+    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest):
+        if isinstance(step, NotepadWriteRequest):
+            return self.write_generated_notepad(step)
         if isinstance(step, GmailMessage):
             return GmailSender(self).send(step)
         if isinstance(step, ViewCommand):
