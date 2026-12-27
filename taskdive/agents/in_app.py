@@ -31,6 +31,7 @@ from taskdive.agents.desktop_plan import (
 from taskdive.agents.gmail import parse_gmail
 from taskdive.agents.media_controls import parse_media
 from taskdive.agents.paint import parse_drawing
+from taskdive.agents.sample_text import sample_request
 from taskdive.agents.whatsapp import parse_whatsapp
 from taskdive.agents.whatsapp_actions import parse_whatsapp_action
 
@@ -149,8 +150,8 @@ def parse_notepad_clear(
     return None
 
 
-def parse_notepad_generate(command: str) -> list[Action | NotepadWriteRequest] | None:
-    """Route open-ended/creative writing aimed at Notepad to local Qwen + direct typing."""
+def parse_notepad_generate(command: str, enclave) -> list[Action | NotepadWriteRequest] | None:
+    """Use local sample prose for bare counts and Qwen for open-ended writing."""
     if not command or len(command) > 800 or not command.isprintable():
         return None
     text = correct_command_typos(
@@ -190,6 +191,11 @@ def parse_notepad_generate(command: str) -> list[Action | NotepadWriteRequest] |
         task,
         flags=re.I,
     ).strip()
+    if stripped_body != task and (sample := sample_request(stripped_body)):
+        return [
+            Action(action="open", value="notepad"),
+            Action(action="type", value=enclave.vault.tokenize("TEXT", sample)),
+        ]
     # A topic after "about" asks for prose, even without a genre or word count.
     topic = re.fullmatch(
         r"(?:say|tell(?: me)?|write|type)(?: something| a few words)? about (.+)",
@@ -265,7 +271,7 @@ def _note_workflow(command, enclave):
         return None
     if re.search(r'["“”]|\b(?:if|send|share|email|delete)\b', match["writing"], re.I):
         raise RejectedCommand("Use a direct Notepad request before saving.")
-    steps = parse_notepad_generate(writing)
+    steps = parse_notepad_generate(writing, enclave)
     if not steps:
         # Only an explicitly quoted literal may be exported without generation.
         if not re.fullmatch(
@@ -409,6 +415,15 @@ def desktop_steps(command, enclave, *, foreground=None):
     text = POLITE.sub("", command.strip())
     if re.match(r"^(?:can|could|may|should) i\b", command.strip(), re.I):
         raise RejectedCommand("Use a direct desktop command.")
+    # Normalize conversational verbs only at the start of a direct request.
+    # Never rewrite these words inside a message or quoted text.
+    if re.match(r"^would (?:you|u) mind ", command.strip(), re.I):
+        text = re.sub(r"^(?:opening|launching|starting) ", "open ", text, flags=re.I)
+        text = re.sub(r"^(?:typing|writing) ", "type ", text, flags=re.I)
+        command = re.sub(
+            r"^(open [\w ]+? (?:and then|and|then) )(?:typing|writing) ",
+            r"\1type ", text, flags=re.I,
+        )
     operation = text.casefold().rstrip(" .!?")
     if foreground and operation in _VIEW:
         return [ViewCommand(operation, foreground)]
@@ -435,7 +450,7 @@ def desktop_steps(command, enclave, *, foreground=None):
     clear_steps = parse_notepad_clear(command, foreground=foreground)
     if clear_steps:
         return clear_steps
-    gen_steps = parse_notepad_generate(command)
+    gen_steps = parse_notepad_generate(command, enclave)
     if gen_steps:
         return gen_steps
     # A panel prefix or a control named "Show grid" can look like an app
@@ -478,10 +493,11 @@ def desktop_steps(command, enclave, *, foreground=None):
     if direct:
         return [direct]
     # Keep quoted Notepad content opaque, even when it contains command words.
-    if re.match(
+    target = re.sub(r"^(?:a )?(?:new|fresh|blank) ", "", req.app.casefold())
+    if target in APPS["notepad"] and re.match(
         r"^(?:type|write|enter|insert|jot down|note down)\b", req.task, re.I
-    ) and re.fullmatch(r"note ?pad|text editor", req.app, re.I):
-        return compile_command(normalized, None, enclave).steps
+    ):
+        return compile_command(f"Open Notepad and {req.task}", None, enclave).steps
     if re.search(
         r"\b(?:new|fresh|blank|empty)\s+(?:one|tab|tabs|workbook|workbooks|spreadsheet|spreadsheets|sheet|sheets|document|documents|doc|docs|docx|presentation|presentations|ppt|ppts|pptx|deck|decks|slide|slides)\b",
         req.task,

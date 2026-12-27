@@ -65,8 +65,8 @@ AMBIGUOUS = "I’m unsure what to do. Try one action and name the app."
 POLITE = re.compile(
     r"^(?:(?:yo|hey|hi|bruh|bro|dude|fam|bestie|ayy|sup|umm|uh|okay|ok|lowkey|fr|tbh|ngl|literally|"
     r"taskdive|spotlight|pls+|plz|please|kindly|just|gimme|lemme|go ahead and|help me|"
-    r"would you mind|(?:can|could|would|will) (?:you|u|we)(?: (?:please|pls+|plz))?|"
-    r"i(?:'d like| want| need) (?:you|u) to|can i|could i)[:, ]+)+",
+    r"would (?:you|u) mind|(?:can|could|would|will) (?:you|u|we)(?: (?:please|pls+|plz))?|"
+    r"i(?:['’]d like| would like| want| need) (?:you|u) to|can i|could i)[:, ]+)+",
     re.I,
 )
 ENDING = re.compile(
@@ -385,6 +385,8 @@ def _phrase(original, token, apps, menus):
     if action == "type":
         if not token or app not in (None, "notepad"):
             raise DesktopError("Give the text to insert in Notepad.")
+        if app == "notepad" and re.search(r"\b(?:new|fresh|blank) appname\b", text):
+            return f"open notepad and type {token}"
         if not app and re.fullmatch(r'(?i)(?:type|write) "?\[TEXT_\d+\]"?', clean):
             return clean
         verb = "type " + token

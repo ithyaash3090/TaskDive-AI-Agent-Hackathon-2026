@@ -70,7 +70,7 @@ You can also request a standalone launch of an app in the
 [app catalog](../taskdive/agents/app_catalog.json), such as WhatsApp or Spotify.
 Some launches open the web version if the desktop app is unavailable.
 Those websites may use the internet. Model inference stays local. Use
-English menu labels. Use up to 512 characters for a Notepad insertion or a
+English menu labels. Use up to 512 characters for literal Notepad text or a
 WhatsApp message. Copy changes the system clipboard. The controller does not
 run shell commands, delete files, submit forms or accept arbitrary coordinates.
 
@@ -88,6 +88,11 @@ share it yourself after review. For exact wording, try
 `Open Notepad and type "Practice starts at five" and save it`.
 Only a new file from the same run can be attached. If submission is uncertain,
 check WhatsApp before retrying.
+
+For sample writing, try `Open Notepad and type 100 words` or `Write a 50-word intro in a new Notepad`.
+TaskDive assembles a fictional introduction locally from complete sentences.
+You can request 1 to 200 words. To type the phrase itself, use quotes
+as in `Open Notepad and type "100 words"`.
 
 ### Command history
 
