@@ -262,6 +262,7 @@ def test_subscriber_failure_does_not_escape_qt(hud):
 
 
 def test_live_spotlight_stays_capturable_without_display_affinity(qt, monkeypatch):
+    monkeypatch.setattr("taskdive.hud.spotlight.transparency_enabled", lambda: False)
     if hasattr(ctypes_mod := __import__("ctypes"), "windll"):
         calls = []
         monkeypatch.setattr(
@@ -282,6 +283,30 @@ def test_live_spotlight_stays_capturable_without_display_affinity(qt, monkeypatc
     finally:
         live_hud.close()
         live_hud.deleteLater()
+        qt.processEvents()
+
+
+def test_translucent_spotlight_follows_app_theme(qt, monkeypatch):
+    from taskdive.hud.styles.appearance import DARK, LIGHT
+
+    monkeypatch.setattr("taskdive.hud.spotlight.transparency_enabled", lambda: True)
+    colors = DARK
+    monkeypatch.setattr("taskdive.hud.spotlight.system_colors", lambda: colors)
+    window = Spotlight(HudSession(InMemoryEventBus()), live=True)
+    try:
+        window.show()
+        qt.processEvents()
+        assert window.testAttribute(Qt.WA_TranslucentBackground)
+        assert window.mask().isEmpty()
+        assert "rgba(35, 38, 48, 227)" in window.styleSheet()
+        window.command.setText("Open Calculator")
+        colors = LIGHT
+        window.sync_appearance()
+        assert "rgba(255, 255, 255, 234)" in window.styleSheet()
+        assert window.command.text() == "Open Calculator"
+    finally:
+        window.close()
+        window.deleteLater()
         qt.processEvents()
 
 

@@ -35,7 +35,7 @@ from .overlay import TargetOverlay
 from .pill import ApprovalPill
 from .session import HudSession
 from .styles import map_agent_state_to_hud_state, render_qss
-from .styles.appearance import system_colors
+from .styles.appearance import glass_colors, system_colors, transparency_enabled
 
 WM_SETTINGCHANGE = 0x001A
 WM_THEMECHANGED = 0x031A
@@ -115,6 +115,20 @@ QPushButton#openWorkflows { background: transparent; color: {{muted}};
 QPushButton#openWorkflows:hover { background: {{inset}}; color: {{ink}}; }
 """
 
+GLASS_STYLE = """
+QFrame#card {
+    background: qlineargradient(x1:0, y1:0, x2:0.65, y2:1,
+        stop:0 {{glass-top}}, stop:1 {{glass-bottom}});
+    border: 1px solid {{glass-rim}};
+    border-top-color: {{glass-edge}};
+    border-radius: {{r-hud}};
+}
+QLineEdit { background: {{glass-well}}; border-color: {{glass-rim}}; }
+QLineEdit:focus { border-color: {{glass-focus}}; }
+QPushButton#primary:disabled { background: {{glass-well}}; border-color: {{glass-rim}}; }
+QPushButton#section:hover, QPushButton#openWorkflows:hover { background: {{glass-well}}; }
+"""
+
 
 class Spotlight(QWidget):
     def __init__(self, session: HudSession, *, demo=False, live=False):
@@ -130,6 +144,9 @@ class Spotlight(QWidget):
         self.session = session
         self.demo = demo
         self.live = live
+        self.glass = live and transparency_enabled()
+        if self.glass:
+            self.setAttribute(Qt.WA_TranslucentBackground)
         self.compact = False
         self._positions: dict[str, QPoint] = {}
         self._drag_offset = None
@@ -145,7 +162,8 @@ class Spotlight(QWidget):
         # Commands can contain private messages. History lives only in this window.
         self.task_history = self.command.history.copy()
         self.reminder_history = self.command.history.copy()
-        self._panels = [(self, STYLE)]
+        self._panels = [(self, STYLE + GLASS_STYLE if self.glass else STYLE)]
+        self._system_colors = None
         self.colors = None
         self.sync_appearance()
         QApplication.instance().paletteChanged.connect(self.sync_appearance)
@@ -154,8 +172,9 @@ class Spotlight(QWidget):
         self.card = QFrame(objectName="card")
         outer.addWidget(self.card)
         self.layout_card = QVBoxLayout(self.card)
-        self.layout_card.setContentsMargins(16, 10, 16, 10)
-        self.layout_card.setSpacing(10)
+        margins = (18, 13, 18, 12) if self.glass else (16, 10, 16, 10)
+        self.layout_card.setContentsMargins(*margins)
+        self.layout_card.setSpacing(9 if self.glass else 10)
         header_row = QHBoxLayout()
         self.header = QWidget()
         self.header.setCursor(Qt.OpenHandCursor)
@@ -235,8 +254,7 @@ class Spotlight(QWidget):
         self.refresh()
         if sys.platform == "win32" and QApplication.platformName() == "windows":
             with suppress(Exception):
-                # The Qt mask owns the rounded edge. Suppress the second,
-                # system-colored outline on Windows versions that draw one.
+                # Qt draws the rounded edge and border.
                 border = wintypes.DWORD(DWMWA_COLOR_NONE)
                 ctypes.windll.dwmapi.DwmSetWindowAttribute(
                     wintypes.HWND(int(self.winId())),
@@ -251,10 +269,13 @@ class Spotlight(QWidget):
 
     def sync_appearance(self):
         colors = system_colors()
-        if hasattr(self, "motion") and colors is self.colors:
-            self.motion.sync(self.mark.tone)
-        if colors is self.colors:
+        if colors is self._system_colors:
+            if hasattr(self, "motion"):
+                self.motion.sync(self.mark.tone)
             return
+        self._system_colors = colors
+        if self.glass:
+            colors = glass_colors(colors)
         self.colors = colors
         # Restyle in place. Rebuilding the bar would discard an in-progress edit.
         for panel, template in self._panels:
@@ -447,10 +468,11 @@ class Spotlight(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        path = QPainterPath()
-        radius = int(self.colors["r-hud"].removesuffix("px"))
-        path.addRoundedRect(QRectF(self.rect()), radius, radius)
-        self.setMask(QRegion(path.toFillPolygon().toPolygon()))
+        if not self.glass:
+            path = QPainterPath()
+            radius = int(self.colors["r-hud"].removesuffix("px"))
+            path.addRoundedRect(QRectF(self.rect()), radius, radius)
+            self.setMask(QRegion(path.toFillPolygon().toPolygon()))
         if not hasattr(self, "preview"):
             return
         if self._positions and self._drag_offset is None and self.overlay.home is None:
