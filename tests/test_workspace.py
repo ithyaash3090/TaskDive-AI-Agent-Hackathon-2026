@@ -313,14 +313,25 @@ def test_artwork_impulse_ripple_and_scroll_settle(page, site):
             for (let i = 3; i < data.length; i += 4) sum += data[i];
             return sum / 100;
         };
+        // Sample from the first frame of the click. A slow round trip back
+        // to the test runner can otherwise miss the brief spring displacement.
+        document.querySelector('#particles').addEventListener('pointerdown', () => {
+            window.minPiece = 255;
+            window.maxRipple = 0;
+            function measure() {
+                window.minPiece = Math.min(minPiece, opacityAt('#particles', .5, .52));
+                window.maxRipple = Math.max(maxRipple, opacityAt('#liquid', .5, .32));
+                if (minPiece >= 140 || maxRipple <= 40) requestAnimationFrame(measure);
+            }
+            requestAnimationFrame(measure);
+        }, {once: true});
     }""")
     initial = page.evaluate("opacityAt('#particles', .5, .52)")
     assert initial > 220
     box = art.bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.28)
     page.mouse.down()
-    page.wait_for_function("() => opacityAt('#particles', .5, .52) < 140")
-    page.wait_for_function("() => opacityAt('#liquid', .5, .32) > 40")
+    page.wait_for_function("() => window.minPiece < 140 && window.maxRipple > 40")
     page.mouse.up()
     page.mouse.move(0, 0)
     page.wait_for_function(
