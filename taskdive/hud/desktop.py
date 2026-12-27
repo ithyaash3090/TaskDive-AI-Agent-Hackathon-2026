@@ -15,7 +15,7 @@ from taskdive.agents.desktop_plan import (
     DesktopError,
     start_language_server,
 )
-from taskdive.agents.in_app import InAppTask, NotepadWriteRequest, desktop_steps
+from taskdive.agents.in_app import InAppTask, NotepadWriteRequest, SaveNote, SendNote, desktop_steps
 from taskdive.agents.windows_desktop import AppInput, WindowsDesktop
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import (
@@ -152,10 +152,16 @@ class DesktopRunner(QObject):
                             run_id, step.task, target_hwnd=desktop.hwnd, app_input=app_input
                         )
                         return
+                    stage = {
+                        NotepadWriteRequest: "Writing in Notepad",
+                        SaveNote: "Saving and checking the file",
+                        SendNote: "Attaching the file in WhatsApp",
+                    }.get(type(step))
+                    progress = f"Step {index} of {len(steps)}"
                     self._publish(
                         run_id,
                         AgentState.EXECUTING,
-                        f"Step {index} of {len(steps)}",
+                        f"{progress} · {stage}" if stage else progress,
                     )
                     try:
                         result = desktop.perform(step)

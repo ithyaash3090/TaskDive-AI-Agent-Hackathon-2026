@@ -57,6 +57,17 @@ class NotepadWriteRequest:
     new_document: bool = False
 
 
+@dataclass(frozen=True)
+class SaveNote:
+    """Save only the verified output of this run."""
+
+
+@dataclass(frozen=True, repr=False)
+class SendNote:
+    recipient: str
+    web: bool = False
+
+
 _NOTEPAD_NAME = r"(?:(?:a |the )?(?:(?P<new_doc>new|fresh|blank) )?(?:note ?pad|np|notepd|text editor))"
 _NOTEPAD_GEN_LEAD = re.compile(
     rf"^(?:(?:open|launch|start|use|switch to|go to) )?{_NOTEPAD_NAME}"
@@ -142,6 +153,78 @@ def parse_notepad_generate(command: str) -> list[Action | NotepadWriteRequest] |
     if re.fullmatch(r"(?:about\s+(?:your ?self|ur ?self)(?:\s+.*)?)", prompt, re.I):
         prompt = "write " + prompt
     return [Action(action="open", value="notepad"), NotepadWriteRequest(prompt, new_doc)]
+
+
+_NOTE_JOIN = r"(?:\s*[,;.]\s*|\s+)(?:and then |then |and |& )?"
+_SAVE_NOTE = re.compile(
+    rf"(?P<writing>.+?)(?P<join>{_NOTE_JOIN})save(?: (?:it|(?:the |this |that )?(?:file|document|note)))?"
+    rf"(?P<rest>\b.*)",
+    re.I,
+)
+_SEND_NOTE = re.compile(
+    rf"{_NOTE_JOIN}send (?:it|(?:the |that |this )?(?:saved )?(?:file|document|note)) "
+    r"to (?P<name>.+?)(?: (?:on|via|using|in|through) (?:whats ?app|wa|wp)(?P<web> web)?)?",
+    re.I,
+)
+
+
+def _note_workflow(command, enclave):
+    """Plan the entire chain from operator input before generating any content."""
+    text = command.strip().rstrip(".!?")
+    if not re.search(r"\bsave\b", text, re.I) or not re.search(
+        r"\b(?:note ?pad|np|notepd|text editor)\b", text, re.I
+    ):
+        return None
+    if len(command) > 800 or not command.isprintable():
+        raise RejectedCommand("Use a single short Notepad request.")
+    # Mask quotes before splitting so a literal can itself contain "save and send".
+    masked = re.sub(
+        r""""[^"]*"|“[^”]*”|(?<!\w)'[^']*'(?!\w)""", lambda m: "_" * len(m[0]), text
+    )
+    match = _SAVE_NOTE.fullmatch(masked)
+    if not match:
+        return None
+    writing = text[: match.end("writing")]
+    if not match["join"].strip() and not _NOTEPAD_GEN_TRAIL.fullmatch(writing):
+        # "Write about how to save water" is a topic, not a save command.
+        return None
+    if re.search(r'["“”]|\b(?:if|send|share|email|delete)\b', match["writing"], re.I):
+        raise RejectedCommand("Use a direct Notepad request before saving.")
+    steps = parse_notepad_generate(writing)
+    if not steps:
+        # Only an explicitly quoted literal may be exported without generation.
+        if not re.fullmatch(
+            rf'(?:open|launch|start) {_NOTEPAD_NAME}{_NOTE_JOIN}(?:type|write) (?:"[^"]+"|“[^”]+”|'
+            r"'[^']+')",
+            POLITE.sub("", writing),
+            re.I,
+        ):
+            raise RejectedCommand(
+                "Write about a topic or quote the text to save in Notepad."
+            )
+        try:
+            steps = compile_command(writing, None, enclave).steps
+        except DesktopError as exc:
+            raise RejectedCommand("Couldn’t verify the text to save.") from exc
+        actions = [step.action for step in steps]
+        if actions != ["open", "type"] or steps[0].value != "notepad":
+            raise RejectedCommand("Only a new Notepad note can be saved this way.")
+    steps.append(SaveNote())
+    if match["rest"]:
+        send = _SEND_NOTE.fullmatch(text[match.start("rest") :])
+        if (
+            not send
+            or not re.fullmatch(r"[\w .'’\-]{2,80}", send["name"])
+            or re.search(
+                r"\b(?:and|or|then|to|on|via|using|in|everyone|them|him|her|me|group|send|email|whatsapp)\b",
+                send["name"],
+                re.I,
+            )
+            or not any(c.isalpha() for c in send["name"])
+        ):
+            raise RejectedCommand("Specify one saved WhatsApp contact by full name.")
+        steps.append(SendNote(send["name"], bool(send["web"])))
+    return steps
 
 
 @dataclass(frozen=True, repr=False)
@@ -270,6 +353,9 @@ def desktop_steps(command, enclave, *, foreground=None):
     )
     if direct:
         return [direct]
+    workflow = _note_workflow(command, enclave)
+    if workflow:
+        return workflow
     gen_steps = parse_notepad_generate(command)
     if gen_steps:
         return gen_steps

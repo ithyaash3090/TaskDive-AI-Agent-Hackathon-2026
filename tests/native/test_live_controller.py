@@ -81,6 +81,33 @@ def test_notepad_topic_starts_local_model_before_opening_editor(live_window):
     )
 
 
+@pytest.mark.parametrize("fail_save", [False, True])
+def test_note_workflow_stops_before_send_on_save_failure(live_window, fail_save):
+    window, controller = live_window
+    controller.perform.side_effect = [
+        "Opened", "Written",
+        desktop.DesktopError("Save failed.") if fail_save else "Saved",
+        "Submitted",
+    ]
+    fallback = Mock()
+    window.controller.vision_fallback = fallback
+    window.command.setText("say about Kohli in Notepad save the file and send that file to Pranav CCE")
+    QTest.keyClick(window.command, Qt.Key_Return)
+    wait_for(lambda: not window.session.active)
+    calls = [call.args[0] for call in controller.perform.call_args_list]
+    assert calls[0].action == "open"
+    assert isinstance(calls[1], desktop.NotepadWriteRequest)
+    assert calls[2] == desktop.SaveNote()
+    if fail_save:
+        assert len(calls) == 3
+        assert window.session.state == AgentState.FAILED
+    else:
+        assert calls[3:] == [desktop.SendNote("Pranav CCE")]
+        assert window.session.state == AgentState.COMPLETED
+    assert "Pranav" not in repr(window.session.bus.history())
+    fallback.run_sync.assert_not_called()
+
+
 def test_live_enter_dispatches_and_hides_literal_from_bus(live_window):
     window, controller = live_window
     assert window.compare.isHidden()

@@ -30,10 +30,13 @@ from taskdive.agents.in_app import (
     BackgroundRequest,
     ControlSequence,
     NotepadWriteRequest,
+    SaveNote,
+    SendNote,
     ViewCommand,
     _VIEW,
 )
 from taskdive.agents.media_controls import MediaPlayer, MediaRequest
+from taskdive.agents.note_files import save_note
 from taskdive.agents.paint import Drawing, draw
 from taskdive.agents.whatsapp import WhatsAppMessage, WhatsAppSender
 from taskdive.agents.whatsapp_actions import WhatsAppAction, WhatsAppController
@@ -286,6 +289,8 @@ class WindowsDesktop:
         self.hwnd = 0
         self.app = ""
         self.fresh_document = False
+        self._note_token: str | None = None
+        self._saved_note: Path | None = None
         self.input = GuardedInput(self.check)
         self.executor = OSKinematicsExecutor(
             vault=enclave.vault, backend=self.input, move_duration_s=0.05
@@ -590,6 +595,7 @@ class WindowsDesktop:
         )
 
     def type_text(self, value):
+        self._note_token = self._saved_note = None
         editor = self.notepad_editor()
         pattern = editor.GetTextPattern()
         if self.fresh_document and pattern.DocumentRange.GetText(10).strip("\r\n"):
@@ -648,6 +654,8 @@ class WindowsDesktop:
             )
 
         self.wait(inserted, "Couldn’t verify the text. Check Notepad before retrying.")
+        if not before_norm.strip("\n"):
+            self._note_token = value
         return "Text inserted in Notepad"
 
     def write_generated_notepad(self, request: NotepadWriteRequest) -> str:
@@ -769,7 +777,20 @@ class WindowsDesktop:
             )
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
-    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest):
+    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | SaveNote | SendNote):
+        if isinstance(step, (SaveNote, SendNote)):
+            self.check()
+            if not self._note_token:
+                raise DesktopError("No verified new note to save or send.")
+            text = self.enclave.vault.detokenize(self._note_token)
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+            if isinstance(step, SaveNote):
+                self._saved_note = save_note(self, text)
+                return f"Saved Documents/TaskDive/{self._saved_note.name}"
+            if not self._saved_note:
+                raise DesktopError("No verified saved file to send.")
+            path, self._saved_note = self._saved_note, None
+            return WhatsAppSender(self).send_note(step.recipient, step.web, path, text)
         if isinstance(step, NotepadWriteRequest):
             return self.write_generated_notepad(step)
         if isinstance(step, GmailMessage):
