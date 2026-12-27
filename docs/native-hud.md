@@ -102,12 +102,23 @@ for Later** (**Alt + S**) to plan something without leaving the bar.
 
 1. Choose **Task** for a desktop command or saved shortcut, or **Reminder** for a notification.
 2. Enter the task or message, then press **Enter** to move to **When**.
-   You can also include the time in the task and press **Enter** to schedule it directly.
+   You can also include the time in the task. In that case, choose **Repeat**
+   before pressing **Enter**, since Enter saves a complete command.
 3. Type a duration like `15 minutes`, a time like `6 PM`, or a date and time
-   like `2027-05-21 at 9 AM`. Choose **Schedule** or press **Enter**.
+   like `2027-05-21 at 9 AM`.
+4. Leave **Repeat** at **Never** for a single occurrence, or choose **Every hour**,
+   **Daily**, **Every weekday**, **Weekly**, **Monthly**, or **Custom** (every
+   1–365 days). Choose **Schedule** or press **Enter**.
+
+Spotlight runs repeating tasks automatically, including message sends.
+Use **Reminder** for a notification instead. Workflows schedules still open
+drafts for review. Both follow the PC's local clock. A weekday schedule skips
+weekends. A monthly schedule set for the 31st uses the last day of shorter
+months and returns to the 31st when available.
 
 **Upcoming** shows the local date and time with a live countdown below it.
-Select an item and choose **Edit** or **Cancel**. Pressing **Enter** on a
+Select an item and choose **Edit** or **Cancel**. For repeating items, **Cancel**
+stops the whole series. Missed intervals never run in a batch. Pressing **Enter** on a
 row opens it for editing. **Esc** discards an edit or collapses the section.
 You can also type the full commands in the normal command field.
 

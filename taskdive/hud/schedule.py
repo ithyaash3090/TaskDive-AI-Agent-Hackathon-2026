@@ -8,11 +8,12 @@ from PyQt5.QtCore import QEvent, QPointF, Qt, QTimer
 from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (
     QButtonGroup,
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -24,6 +25,26 @@ from taskdive.agents.personal import (
     schedule_when,
     split_schedule,
 )
+from taskdive.schedules import Recurrence
+
+from .motion import CommandEdit
+
+
+FREQUENCIES = {
+    "": "Never",
+    "hourly": "Every hour",
+    "daily": "Daily",
+    "weekdays": "Every weekday",
+    "weekly": "Weekly",
+    "monthly": "Monthly",
+    "custom": "Custom",
+}
+
+
+def repeat_label(rule):
+    if rule.repeat == "custom":
+        return f"Every {rule.days} days" if rule.days > 1 else "Every day"
+    return FREQUENCIES[rule.repeat]
 
 
 def remaining_time(seconds):
@@ -130,7 +151,8 @@ class ScheduleSection(QWidget):
         self.discard.clicked.connect(self.reset)
         choices.addWidget(self.discard)
         layout.addLayout(choices)
-        self.text = QLineEdit()
+        self.text = CommandEdit()
+        self.text.history = bar.task_history
         self.text.setClearButtonEnabled(True)
         self.text.setMaxLength(800)
         self.text.setAccessibleName("Task or reminder")
@@ -138,7 +160,8 @@ class ScheduleSection(QWidget):
         layout.addWidget(self.text)
         time_row = QHBoxLayout()
         time_row.addWidget(QLabel("When"))
-        self.when = QLineEdit()
+        self.when = CommandEdit()
+        self.when.setClearButtonEnabled(True)
         self.when.setAccessibleName("When, local time")
         self.when.setMaxLength(60)
         self.when.setPlaceholderText("In 15 minutes, 6 PM or YYYY-MM-DD at 9 AM")
@@ -151,17 +174,47 @@ class ScheduleSection(QWidget):
             field.setInputMethodHints(Qt.ImhNoPredictiveText)
             bar.command_fields.append(field)
         time_row.addWidget(self.when, 1)
+        layout.addLayout(time_row)
+        repeat_row = QHBoxLayout()
+        repeat_row.addWidget(QLabel("Repeat"))
+        self.repeat = QComboBox()
+        self.repeat.setAccessibleName("Repeat")
+        for value, label in FREQUENCIES.items():
+            self.repeat.addItem(label, value)
+        repeat_row.addWidget(self.repeat, 1)
+        self.days = QSpinBox()
+        self.days.setAccessibleName("Repeat interval in days")
+        self.days.setRange(1, 365)
+        self.days.setPrefix("Every ")
+        self.days.setSuffix(" days")
+        repeat_row.addWidget(self.days)
+        bar.style_panel(
+            self,
+            """
+            QComboBox, QSpinBox { color: {{ink}}; background: {{surface}};
+                border: 1px solid {{control}}; border-radius: 7px; padding: 6px 10px; }
+            QComboBox:focus, QSpinBox:focus { border-color: {{signal}}; }
+            QComboBox QAbstractItemView { color: {{ink}}; background: {{surface}};
+                selection-background-color: {{primary}}; selection-color: white; }
+        """,
+        )
         self.submit = QPushButton("Schedule", objectName="primary")
         self.submit.clicked.connect(self.save)
-        time_row.addWidget(self.submit)
-        layout.addLayout(time_row)
+        repeat_row.addWidget(self.submit)
+        layout.addLayout(repeat_row)
+        self.repeat_hint = QLabel(objectName="hint")
+        self.repeat_hint.setWordWrap(True)
+        layout.addWidget(self.repeat_hint)
         self.feedback = QLabel(objectName="hint")
         self.feedback.setTextFormat(Qt.PlainText)
         self.feedback.setWordWrap(True)
         layout.addWidget(self.feedback)
+        self.reminder.toggled.connect(self.select_history)
         self.reminder.toggled.connect(self.update_fields)
         self.text.textChanged.connect(self.update_fields)
         self.when.textChanged.connect(self.update_fields)
+        self.repeat.currentIndexChanged.connect(self.update_fields)
+        self.days.valueChanged.connect(self.update_fields)
         self.reset()
         self.hide()
         bar.installEventFilter(self)
@@ -201,7 +254,7 @@ class ScheduleSection(QWidget):
             self.countdown.stop()
             self.tools.panel.dismiss()
             self.bar.command.setFocus()
-        self.bar.adjustSize()
+        self.bar.fit_content()
         if checked and self.bar.isVisible():
             self.bar._place_on(self.bar.screen())
 
@@ -225,8 +278,21 @@ class ScheduleSection(QWidget):
             return
         super().keyPressEvent(event)
 
+    def select_history(self, reminder):
+        self.text.history = self.bar.reminder_history if reminder else self.bar.task_history
+        self.text.reset_cursor()
+
     def update_fields(self):
         reminder = self.reminder.isChecked()
+        frequency = self.repeat.currentData()
+        self.days.setVisible(frequency == "custom")
+        self.days.setSuffix(" day" if self.days.value() == 1 else " days")
+        self.repeat_hint.setVisible(bool(frequency))
+        self.repeat_hint.setText(
+            "Repeats until you cancel it in Upcoming."
+            if reminder
+            else "Runs automatically each time, including message sends. Cancel in Upcoming."
+        )
         self.text.setPlaceholderText(
             "What should I remind you about?"
             if reminder
@@ -238,21 +304,27 @@ class ScheduleSection(QWidget):
         )
         if not self.feedback.isHidden():
             self.feedback.hide()
+        if self.isVisible():
             self.bar.adjustSize()
 
     def reset(self):
         self.editing = None
+        self.original = None
         self.discard.hide()
         self.submit.setText("Schedule")
         self.task.setChecked(True)
         self.text.clear()
         self.when.clear()
+        self.repeat.setCurrentIndex(0)
+        self.days.setValue(2)
         if self.draft is not None:
-            reminder, text, when = self.draft
+            reminder, text, when, repeat, days = self.draft
             self.draft = None
             (self.reminder if reminder else self.task).setChecked(True)
             self.text.setText(text)
             self.when.setText(when)
+            self.repeat.setCurrentIndex(repeat)
+            self.days.setValue(days)
         self.update_fields()
         if self.isVisible():
             self.bar.adjustSize()
@@ -290,42 +362,85 @@ class ScheduleSection(QWidget):
                 raise RejectedCommand("Use a shorter, single-line task.")
             store = self.tools.store
             due, task, launch = parse_schedule(command, datetime.now(), store.lookup)
+            rule = None
+            frequency = self.repeat.currentData()
+            if frequency:
+                start = due
+                if self.original:
+                    previous_due, previous_rule = self.original
+                    if (
+                        frequency == previous_rule.repeat == "monthly"
+                        and due == previous_due
+                    ):
+                        # Keep the original day of month across short months.
+                        start = previous_rule.start
+                rule = Recurrence(start=start, repeat=frequency, days=self.days.value())
+                due = rule.next_at(due)
+                if not due:
+                    raise RejectedCommand("Choose an earlier start date.")
             self.tools.runner.undo = store.schedule(
-                due, task, launch, replace_id=self.editing
+                due, task, launch, replace_id=self.editing, recurrence=rule
             )
         except RejectedCommand as exc:
             self.message(str(exc))
             return
-        self.bar.remember_command(command)
+        self.text.remember(self.text.text().strip())
+        self.when.remember(self.when.text().strip())
+        if not rule:
+            self.bar.remember_command(command)
+        keep_reminder = self.reminder.isChecked() and self.editing is None
         self.reset()
-        self.message(due.strftime("Scheduled for %d %b %Y at %H:%M:%S · local time"))
+        if keep_reminder:
+            self.reminder.setChecked(True)
+        label = repeat_label(rule) + " · Next" if rule else "Scheduled for"
+        self.message(label + due.strftime(" %d %b %Y at %H:%M:%S · local time"))
         self.refresh()
         self.text.setFocus()
 
     def refresh(self):
         self.countdown.stop()
         try:
-            jobs = self.tools.store.pending()
+            jobs = self.tools.store.jobs()
         except RejectedCommand as exc:
             self.tools.panel.dismiss()
             self.message(str(exc))
             return
-        rows = [
-            (f"#{key}  {'Task' if launch else 'Reminder'} · {task}", "", key)
-            for key, _, task, launch in jobs
-        ]
+        rows = []
+        rules = {}
+        for key, _, task, launch, raw in jobs:
+            label = "Task" if launch else "Reminder"
+            if raw:
+                try:
+                    rules[key] = Recurrence.model_validate_json(raw)
+                    label += " · " + repeat_label(rules[key])
+                except ValueError:
+                    label += " · Invalid repeat"
+            separator = "\n" if raw else " · "
+            rows.append((f"#{key}  {label}{separator}{task}", "", key))
 
         def edit(key):
-            _, due, task, launch = next(job for job in jobs if job[0] == key)
+            _, due, task, launch, _ = next(job for job in jobs if job[0] == key)
             if self.editing is None:
                 self.draft = (
                     self.reminder.isChecked(),
                     self.text.text(),
                     self.when.text(),
+                    self.repeat.currentIndex(),
+                    self.days.value(),
                 )
             self.editing = key
             (self.task if launch else self.reminder).setChecked(True)
             self.text.setText(task)
+            rule = rules.get(key)
+            self.original = (
+                (datetime.fromtimestamp(due).replace(microsecond=0), rule)
+                if rule
+                else None
+            )
+            self.repeat.setCurrentIndex(
+                self.repeat.findData(rule.repeat if rule else "")
+            )
+            self.days.setValue(rule.days if rule else 2)
             self.when.setText(
                 datetime.fromtimestamp(due).strftime("%Y-%m-%d at %H:%M:%S")
             )
@@ -355,7 +470,7 @@ class ScheduleSection(QWidget):
             tree = self.tools.panel.rows
             font = tree.font()
             font.setPixelSize(12)
-            for index, (_, due, _, _) in enumerate(jobs):
+            for index, (_, due, _, _, _) in enumerate(jobs):
                 item = tree.topLevelItem(index)
                 item.setData(1, Qt.UserRole, due)
                 item.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)

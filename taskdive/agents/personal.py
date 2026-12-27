@@ -24,6 +24,7 @@ from taskdive.agents.in_app import desktop_steps
 from taskdive.agents.shortcuts import ShortcutRequest
 from taskdive.agents.whatsapp import WhatsAppMessage, scheduled_whatsapp
 from taskdive.enclave import PIIEnclave
+from taskdive.schedules import Recurrence
 
 
 _DAY = r"(?:today|tomorrow|(?:on )?\d{4}-\d{2}-\d{2})"
@@ -185,17 +186,26 @@ class PersonalStore:
 
     def __init__(self, path):
         self.path = path
+        self._initialized = False
 
     def query(self, sql, args=()):
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with closing(sqlite3.connect(self.path, timeout=1)) as db, db:
-                db.execute(
-                    "CREATE TABLE IF NOT EXISTS shortcuts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, task TEXT)"
-                )
-                db.execute(
-                    "CREATE TABLE IF NOT EXISTS schedule (id INTEGER PRIMARY KEY AUTOINCREMENT, due REAL, task TEXT, launch INTEGER)"
-                )
+                if not self._initialized:
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute(
+                        "CREATE TABLE IF NOT EXISTS shortcuts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, task TEXT)"
+                    )
+                    db.execute(
+                        "CREATE TABLE IF NOT EXISTS schedule (id INTEGER PRIMARY KEY AUTOINCREMENT, due REAL, task TEXT, launch INTEGER, recurrence TEXT)"
+                    )
+                    if "recurrence" not in {
+                        r[1] for r in db.execute("PRAGMA table_info(schedule)")
+                    }:
+                        db.execute("ALTER TABLE schedule ADD COLUMN recurrence TEXT")
+                    db.commit()
+                    self._initialized = True
                 cursor = db.execute(sql, args)
                 if cursor.description:
                     return cursor.fetchall()
@@ -234,26 +244,59 @@ class PersonalStore:
             self.query("INSERT INTO shortcuts(name,task) VALUES (?,?)", (name, task)),
         )
 
-    def schedule(self, due, task, launch, *, replace_id=None):
+    def schedule(self, due, task, launch, *, replace_id=None, recurrence=None):
+        values = (
+            due.timestamp(),
+            task,
+            launch,
+            recurrence.model_dump_json() if recurrence else None,
+        )
         if replace_id is not None:
             if not self.query(
-                "UPDATE schedule SET due=?,task=?,launch=? WHERE id=?",
-                (due.timestamp(), task, launch, replace_id),
+                "UPDATE schedule SET due=?,task=?,launch=?,recurrence=? WHERE id=?",
+                (*values, replace_id),
             ):
                 raise RejectedCommand("This item is no longer pending.")
             return None
         return Created(
             "schedule",
             self.query(
-                "INSERT INTO schedule(due,task,launch) VALUES (?,?,?)",
-                (due.timestamp(), task, launch),
+                "INSERT INTO schedule(due,task,launch,recurrence) VALUES (?,?,?,?)",
+                values,
             ),
         )
 
     def pending(self):
+        return [row[:4] for row in self.jobs()]
+
+    def jobs(self):
         if not self.path.exists():
             return []
-        return self.query("SELECT id,due,task,launch FROM schedule ORDER BY due,id")
+        return self.query(
+            "SELECT id,due,task,launch,recurrence FROM schedule ORDER BY due,id"
+        )
+
+    def claim(self, job, now):
+        """Advance before dispatch so a restart or a second worker can't replay a send."""
+        _, due, _, _, raw = job
+        if due > now:
+            return False
+        where = " WHERE id=? AND due=? AND task=? AND launch=? AND recurrence IS ?"
+        if raw:
+            try:
+                rule = Recurrence.model_validate_json(raw)
+                earliest = datetime.fromtimestamp(now) + timedelta(microseconds=1)
+                following = rule.next_at(earliest)
+                if following:
+                    return bool(
+                        self.query(
+                            "UPDATE schedule SET due=?" + where,
+                            (following.timestamp(), *job),
+                        )
+                    )
+            except (ValueError, OverflowError, OSError) as exc:
+                raise RejectedCommand("Check the repeat interval in Upcoming.") from exc
+        return bool(self.query("DELETE FROM schedule" + where, job))
 
     def remove(self, entry):
         if entry.table not in {"schedule", "shortcuts"}:

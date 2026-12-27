@@ -202,6 +202,59 @@ def test_schedule_dropdown_keyboard_and_history(tools_window):
     controller.perform.assert_called_once()
 
 
+def test_repeat_controls_edit_cancel_and_draft(tools_window):
+    tools, controller, _ = tools_window
+    section = tools.section
+    section.toggle.click()
+    assert section.repeat.currentText() == "Never"
+    assert section.days.isHidden()
+    section.reminder.click()
+    section.text.setText("Water plants")
+    section.when.setText("in 10 seconds")
+    section.repeat.setCurrentText("Custom")
+    assert section.days.isVisible()
+    section.days.setValue(3)
+    section.submit.click()
+    assert section.repeat.currentText() == "Never"
+    assert "Every 3 days" in tools.panel.rows.topLevelItem(0).text(0)
+    section.repeat.setCurrentText("Weekly")
+    tools.panel.edit.click()
+    assert section.repeat.currentText() == "Custom" and section.days.value() == 3
+    section.repeat.setCurrentText("Daily")
+    section.submit.click()
+    assert section.repeat.currentText() == "Weekly"
+    assert "Daily" in tools.panel.rows.topLevelItem(0).text(0)
+    tools.panel.action.click()
+    assert not tools.store.pending()
+    controller.perform.assert_not_called()
+
+
+@pytest.mark.parametrize("reminder", [True, False])
+def test_repeat_automatic_dispatch(tools_window, monkeypatch, reminder):
+    tools, controller, _ = tools_window
+    section = tools.section
+    section.toggle.click()
+    if reminder:
+        section.reminder.click()
+    section.text.setText(
+        "Stretch" if reminder else "Open WhatsApp and text Pranav CCE: Hi"
+    )
+    section.when.setText("in 10 seconds")
+    section.repeat.setCurrentText("Every hour")
+    section.submit.click()
+    key, due, task, launch = tools.store.pending()[0]
+    monkeypatch.setattr("taskdive.hud.personal.time.time", lambda: due + 1)
+    tools.tick()
+    wait_for(lambda: not tools.window.session.active)
+    tools.tick()
+    if reminder:
+        assert "Stretch" in tools.panel.rows.topLevelItem(0).text(0)
+        controller.perform.assert_not_called()
+    else:
+        controller.perform.assert_called_once_with(WhatsAppMessage("Pranav CCE", "Hi"))
+    assert tools.store.pending() == [(key, due + 3600, task, launch)]
+
+
 def test_schedule_inline_edit_cancel_and_draft(tools_window):
     tools, controller, _ = tools_window
     section = tools.section

@@ -148,7 +148,8 @@ class PersonalTools:
             else:
                 busy = self.panel.isVisible()
             busy = busy or bool(self.window.command.text())
-            for key, due, task, launch in self.store.pending():
+            for job in self.store.jobs():
+                key, due, task, launch, _ = job
                 if due > now:
                     return
                 if launch and busy:
@@ -162,7 +163,8 @@ class PersonalTools:
             run = launch and now - due < 300
             if not run and not notify and busy:
                 return
-            self.store.remove(Created("schedule", key))
+            if not self.store.claim(job, now):
+                return
             if self.runner.undo == Created("schedule", key):
                 self.runner.undo = None
             if expanded:

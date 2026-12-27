@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import threading
 from datetime import datetime, timedelta
 from unittest.mock import Mock
@@ -19,6 +20,7 @@ from taskdive.agents.personal import (
 from taskdive.agents.task_undo import NoteUndo, WindowUndo
 from taskdive.agents.whatsapp import WhatsAppMessage
 from taskdive.enclave import PIIEnclave
+from taskdive.schedules import Recurrence
 
 
 NOW = datetime(2026, 12, 27, 14, 0)
@@ -102,6 +104,46 @@ def test_when_field():
     assert schedule_time("2027-01-02 09:05:12", NOW) == datetime(2027, 1, 2, 9, 5, 12)
     with pytest.raises(RejectedCommand):
         schedule_time("2026-15-01 at 9 AM", NOW)
+
+
+def test_upgrade_existing_schedule_and_claim_once(tmp_path):
+    path = tmp_path / "personal.sqlite3"
+    db = sqlite3.connect(path)
+    db.execute(
+        "CREATE TABLE schedule(id INTEGER PRIMARY KEY, due REAL, task TEXT, launch INTEGER)"
+    )
+    db.execute("INSERT INTO schedule VALUES(1, 1, 'old reminder', 0)")
+    db.commit()
+    db.close()
+    store = PersonalStore(path)
+    (job,) = store.jobs()
+    assert job == (1, 1, "old reminder", 0, None)
+    assert store.claim(job, NOW.timestamp())
+    assert not store.claim(job, NOW.timestamp())
+    assert not store.pending()
+
+
+def test_recurring_claim_after_restart_skips_backlog_and_preserves_month_end(tmp_path):
+    store = PersonalStore(tmp_path / "personal.sqlite3")
+    start = datetime(2028, 1, 31, 9, 15, 12)
+    rule = Recurrence(start=start, repeat="monthly")
+    entry = store.schedule(start, "Open Calculator", True, recurrence=rule)
+    (job,) = store.jobs()
+    restarted = PersonalStore(store.path)
+    assert not restarted.claim(job, start.timestamp() - 1)
+    assert restarted.claim(job, start.timestamp())
+    assert not store.claim(job, start.timestamp())
+    (feb,) = restarted.jobs()
+    assert datetime.fromtimestamp(feb[1]) == datetime(2028, 2, 29, 9, 15, 12)
+    assert restarted.claim(feb, feb[1])
+    (march,) = restarted.jobs()
+    assert datetime.fromtimestamp(march[1]) == datetime(2028, 3, 31, 9, 15, 12)
+    assert restarted.claim(march, datetime(2028, 6, 30, 12).timestamp())
+    assert datetime.fromtimestamp(store.pending()[0][1]) == datetime(
+        2028, 7, 31, 9, 15, 12
+    )
+    store.remove(entry)
+    assert restarted.pending() == []
 
 
 def test_persist_and_cancel(tmp_path):
