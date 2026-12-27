@@ -32,6 +32,30 @@ def test_literal_send(command, name, text):
 
 
 @pytest.mark.parametrize(
+    "phrase",
+    [
+        "open whatsapp and send hi to the Blue Team Lab group",
+        "send hi in Blue Team Lab on WhatsApp",
+        "send hi in group Blue Team Lab via WhatsApp",
+        "send hi to the WhatsApp group Blue Team Lab",
+        'send "hi" to group Blue Team Lab on WhatsApp',
+    ],
+)
+def test_group_wording(phrase):
+    assert wa.parse_whatsapp(phrase) == wa.WhatsAppMessage(
+        "Blue Team Lab", "hi", group=True
+    )
+
+
+def test_group_and_message_literals_are_separate():
+    assert wa.parse_whatsapp(
+        "send see you in class to Jo on WhatsApp"
+    ) == wa.WhatsAppMessage("Jo", "see you in class")
+    with pytest.raises(RejectedCommand):
+        wa.parse_whatsapp("send hi to the group on WhatsApp")
+
+
+@pytest.mark.parametrize(
     "command",
     [
         "open whatsapp",
@@ -324,6 +348,201 @@ def walk_nodes(root, maxDepth, includeTop=False):
 
 
 @pytest.fixture
+def chat_list(monkeypatch):
+    d = FakeDesktop(monkeypatch, False)
+    d.name = d.title.Name = "Blue Team Lab"
+    d.editor.Name = "Type a message to Blue Team Lab"
+    d.auto.WalkControl = walk_nodes
+    d.auto.GetForegroundWindow = lambda: d.hwnd
+    d.auto.PatternId = SimpleNamespace(
+        TogglePattern="toggle", InvokePattern="invoke", ExpandCollapsePattern="expand"
+    )
+    d.chat_search = Node("Edit", "Search or start a new chat")
+    d.chats = Node("Button", "Chats")
+    d.chats.GetPattern = lambda pattern: SimpleNamespace(ToggleState=1)
+    title = Node(
+        "Group",
+        "",
+        *(Node("Text", token) for token in ("Blue", " ", "Team", " ", "Lab")),
+    )
+    cell = Node(
+        "DataItem",
+        "",
+        Node("Text", "unread"),
+        title,
+        Node("Group", "", Node("Text", "today")),
+    )
+    d.focus = Node("DataItem", "", Node("Group", "", cell))
+    d.focus.IsKeyboardFocusable = True
+    d.focus.SetFocus = Mock()
+    d.match = Node("DataItem", "", d.focus, role="row")
+    d.grid = Node(
+        "DataGrid",
+        "Search results",
+        Node("DataItem", "", Node("Text", "Chats", role="heading"), role="row"),
+        d.match,
+        Node("DataItem", "", Node("Text", "Messages", role="heading"), role="row"),
+        Node("DataItem", "", d.focus, role="row"),
+    )
+    d.site.children.extend(
+        [d.chats, d.chat_search, Node("Group", "", d.grid, aid="pane-side")]
+    )
+    d.auto.SendKeys = Mock(
+        side_effect=lambda *args, **kwargs: d.site.children.append(d.main)
+    )
+    return d
+
+
+def test_normal_send_prefers_existing_group_to_contact_picker(chat_list):
+    from taskdive.agents.in_app import desktop_steps
+    from taskdive.enclave import PIIEnclave
+
+    d = chat_list
+    (request,) = desktop_steps(
+        "open whatsapp and send hi to blue team lab", PIIEnclave()
+    )
+    assert request == wa.WhatsAppMessage("blue team lab", "hi")
+    wa.WhatsAppSender(d).send(request)
+    d.start.Invoke.assert_not_called()
+    d.auto.SendKeys.assert_called_once_with("{Enter}", waitTime=0.2)
+    d.type_text.assert_called_once_with("hi")
+    d.send.Invoke.assert_called_once()
+    assert d.chat_search.Value == ""
+
+
+def test_recover_from_new_chat_picker(chat_list):
+    d = chat_list
+    back = Node("Button", "Back")
+    overlay = Node("Group", "", back, Node("Text", "New chat"), d.search)
+    d.site.children.remove(d.chat_search)
+    d.site.children.append(overlay)
+
+    def leave():
+        d.site.children.remove(overlay)
+        d.site.children.extend([Node("Button", "All"), d.chat_search])
+
+    back.Invoke.side_effect = leave
+    wa.WhatsAppSender(d).send(wa.WhatsAppMessage(d.name, "hi"))
+    back.Invoke.assert_called_once()
+    d.start.Invoke.assert_not_called()
+    d.send.Invoke.assert_called_once()
+
+
+def test_partial_contact_still_uses_picker_after_chats(chat_list, monkeypatch):
+    d = chat_list
+    sender = wa.WhatsAppSender(d)
+    sender.document = d.site
+    sender._select = Mock(return_value="Alex Smith")
+    monkeypatch.setattr(
+        wa, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 1, 2]))
+    )
+    assert sender._message_target(wa.WhatsAppMessage("Alex S", "hi")) == "Alex Smith"
+    sender._select.assert_called_once_with("Alex S")
+    d.auto.SendKeys.assert_not_called()
+    assert not d.chat_search.Value
+
+
+def test_explicit_group_uses_overflow_filter(chat_list):
+    d = chat_list
+    more = Node("Button", "More lists")
+    groups = Node("CheckBox", "Groups")
+    expanded = SimpleNamespace(
+        ExpandCollapseState=0,
+        Expand=Mock(side_effect=lambda: d.site.children.append(groups)),
+    )
+    more.GetPattern = lambda _: expanded
+    toggle = SimpleNamespace(
+        ToggleState=0,
+        Toggle=Mock(
+            side_effect=lambda: setattr(d.chat_search, "Name", "Search group chats")
+        ),
+    )
+    groups.GetPattern = lambda _: toggle
+    d.site.children.append(more)
+    wa.WhatsAppSender(d).send(wa.WhatsAppMessage(d.name, "hi", group=True))
+    expanded.Expand.assert_called_once()
+    toggle.Toggle.assert_called_once()
+    d.send.Invoke.assert_called_once()
+    d.start.Invoke.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "issue",
+    [
+        "duplicate",
+        "lost focus",
+        "row replaced",
+        "changed search",
+        "wrong header",
+        "draft",
+    ],
+)
+def test_group_lookup_stops_on_change(chat_list, issue):
+    d = chat_list
+    if issue == "duplicate":
+        d.grid.children.insert(1, d.match)
+    elif issue == "lost focus":
+        d.focus.HasKeyboardFocus = False
+    elif issue == "row replaced":
+        d.focus.SetFocus.side_effect = lambda: d.grid.children.pop(1)
+    elif issue == "changed search":
+        d.focus.SetFocus.side_effect = lambda: d.chat_search.SetValue("other query")
+    elif issue == "wrong header":
+        d.title.Name = "Other"
+    else:
+        d.editor.Value = "private draft"
+    with pytest.raises(DesktopError):
+        wa.WhatsAppSender(d).send(wa.WhatsAppMessage(d.name, "hi"))
+    if issue == "changed search":
+        assert d.chat_search.Value == "other query"
+    d.type_text.assert_not_called()
+    d.send.Invoke.assert_not_called()
+    d.start.Invoke.assert_not_called()
+
+
+def test_group_search_never_falls_back_to_contact_or_messages(chat_list, monkeypatch):
+    d = chat_list
+    d.grid.children.pop(1)
+    d.chat_search.Name = "Search group chats"
+    sender = wa.WhatsAppSender(d)
+    sender._select = Mock()
+    monkeypatch.setattr(
+        wa, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 1, 2, 5]))
+    )
+    with pytest.raises(DesktopError, match="group"):
+        sender.send(wa.WhatsAppMessage(d.name, "hi", group=True))
+    sender._select.assert_not_called()
+    d.auto.SendKeys.assert_not_called()
+
+
+@pytest.mark.parametrize("same", [False, True])
+def test_webview_handoff_requires_same_document(chat_list, same):
+    d = chat_list
+    sender = wa.WhatsAppSender(d)
+    sender.document = d.site
+    sender._host_hwnd = d.hwnd = 517
+    page = d.site if same else Node("Document")
+    page.Value = d.site.Value
+    window = Node("Window", "", page)
+    window.NativeWindowHandle = 809
+    window.ClassName = "Chrome_RenderWidgetHostHWND"
+    d.auto.GetForegroundWindow = lambda: 809
+    d.auto.GetForegroundControl = lambda: window
+
+    def check():
+        if d.hwnd != 809:
+            raise DesktopError("focus changed")
+
+    d.check = check
+    if same:
+        sender._check()
+        assert d.hwnd == 809
+    else:
+        with pytest.raises(DesktopError, match="focus"):
+            sender._check()
+
+
+@pytest.fixture
 def controller(monkeypatch):
     d = FakeDesktop(monkeypatch, False)
     d.auto.GetForegroundWindow = lambda: d.hwnd
@@ -562,7 +781,9 @@ def test_whatsapp_sender_reuses_open_window_without_relaunch(monkeypatch):
         kind="browser_url",
         executable=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     )
-    monkeypatch.setattr(wa.DesktopAppResolver, "resolve_launch_plan", Mock(return_value=plan))
+    monkeypatch.setattr(
+        wa.DesktopAppResolver, "resolve_launch_plan", Mock(return_value=plan)
+    )
     launch = Mock()
     monkeypatch.setattr(wa, "execute_launch_resolution", launch)
 
