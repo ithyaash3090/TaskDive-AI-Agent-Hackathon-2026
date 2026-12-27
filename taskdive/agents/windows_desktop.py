@@ -849,56 +849,96 @@ class WindowsDesktop:
         walk = getattr(self.auto, "WalkControl", None)
         if not callable(walk):
             return False
-        for attempt in range(15):
-            self.check()
+
+        def scan_backstage():
+            title = ""
             backstage = False
             saw_com_error = False
+            found_ctrl = None
             try:
                 root = self.auto.ControlFromHandle(self.hwnd) if self.hwnd else None
                 if root is None:
-                    saw_com_error = True
-                else:
-                    for ctrl, _ in walk(root, maxDepth=10):
-                        try:
-                            ctype = ctrl.ControlTypeName
-                            name = (ctrl.Name or "").strip().casefold()
-                            offscreen = getattr(ctrl, "IsOffscreen", False)
-                            enabled = getattr(ctrl, "IsEnabled", True)
-                        except _COM_ERRORS:
-                            saw_com_error = True
-                            continue
-                        if name in {"home", "new", "open", wanted} and not offscreen:
-                            backstage = True
-                        if (
-                            ctype
-                            not in {"ButtonControl", "ListItemControl", "MenuItemControl"}
-                            or offscreen
-                            or not enabled
-                            or name != wanted
-                        ):
-                            continue
-                        try:
-                            invoke = getattr(ctrl, "GetInvokePattern", None)
-                            pattern = invoke() if callable(invoke) else None
-                            if pattern is not None:
-                                pattern.Invoke()
-                                return True
-                        except _COM_ERRORS:
-                            pass
-                        try:
-                            box = getattr(ctrl, "BoundingRectangle", None)
-                            if box and box.right > box.left and box.bottom > box.top:
-                                self.auto.Click(
-                                    (box.left + box.right) // 2,
-                                    (box.top + box.bottom) // 2,
-                                    waitTime=0.2,
-                                )
-                                return True
-                        except _COM_ERRORS:
-                            saw_com_error = True
+                    return "", False, True, None
+                title = (getattr(root, "Name", "") or "").strip()
+                for ctrl, _ in walk(root, maxDepth=10):
+                    try:
+                        ctype = ctrl.ControlTypeName
+                        name = (ctrl.Name or "").strip().casefold()
+                        offscreen = getattr(ctrl, "IsOffscreen", False)
+                        enabled = getattr(ctrl, "IsEnabled", True)
+                    except _COM_ERRORS:
+                        saw_com_error = True
+                        continue
+                    if name in {"home", "new", "open", wanted} and not offscreen:
+                        backstage = True
+                    if (
+                        ctype in {"ButtonControl", "ListItemControl", "MenuItemControl"}
+                        and not offscreen
+                        and enabled
+                        and name == wanted
+                    ):
+                        found_ctrl = ctrl
+                        break
             except _COM_ERRORS:
                 saw_com_error = True
-            if not backstage and not saw_com_error and attempt >= 1:
+            return title, backstage, saw_com_error, found_ctrl
+
+        # Wait up to 6.0s for a cold-launched Office Backstage Start screen to paint.
+        for attempt in range(30):
+            self.check()
+            title, backstage, saw_com_error, ctrl = scan_backstage()
+            if ctrl is not None:
+                used_pointer = False
+                activated = False
+                try:
+                    box = getattr(ctrl, "BoundingRectangle", None)
+                    if box and box.right > box.left and box.bottom > box.top:
+                        cx = (box.left + box.right) // 2
+                        cy = (box.top + box.bottom) // 2
+                        self.input.move_to(cx, cy)
+                        self.input.click(cx, cy)
+                        used_pointer = True
+                        activated = True
+                except _COM_ERRORS:
+                    pass
+                if not activated:
+                    try:
+                        invoke = getattr(ctrl, "GetInvokePattern", None)
+                        pattern = invoke() if callable(invoke) else None
+                        if pattern is not None:
+                            pattern.Invoke()
+                            activated = True
+                    except _COM_ERRORS:
+                        pass
+                if activated:
+                    if not used_pointer:
+                        return True
+                    # Wait briefly for the Backstage tile to open the blank editor;
+                    # if the first click only focused the window, retry once cleanly.
+                    for wait_idx in range(10):
+                        time.sleep(0.2)
+                        self.check()
+                        cur_title, still_backstage, _, still_ctrl = scan_backstage()
+                        if " - " in cur_title or (
+                            not still_backstage and still_ctrl is None
+                        ):
+                            return True
+                        if wait_idx == 3 and still_ctrl is not None:
+                            try:
+                                b2 = getattr(still_ctrl, "BoundingRectangle", None)
+                                if b2 and b2.right > b2.left and b2.bottom > b2.top:
+                                    self.input.move_to(
+                                        (b2.left + b2.right) // 2,
+                                        (b2.top + b2.bottom) // 2,
+                                    )
+                                    self.input.click(
+                                        (b2.left + b2.right) // 2,
+                                        (b2.top + b2.bottom) // 2,
+                                    )
+                            except _COM_ERRORS:
+                                pass
+                    return True
+            if " - " in title and not backstage and not saw_com_error:
                 return False
             time.sleep(0.2)
         return False

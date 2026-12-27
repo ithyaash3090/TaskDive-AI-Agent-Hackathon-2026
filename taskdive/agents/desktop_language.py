@@ -262,6 +262,11 @@ def _phrase(original, token, apps, menus):
                 r"\b(?:workbook|spreadsheet|xl|sheet|docx)\b", text
             ):
                 return "new tab"
+    if re.fullmatch(
+        r"(?:(?:open|create|start|launch|make|add)(?: a| an)? )?(?:(?:new|fresh|blank|empty|another) )+one",
+        text,
+    ):
+        return "new tab one"
     text, app = _app_slot(text, apps)
     menu = None
     if token and token.lower() in text:
@@ -391,6 +396,27 @@ def normalize_request(safe: str, token: str | None, apps, menus, native_apps) ->
     if len(pieces) > 8:
         raise DesktopError(AMBIGUOUS)
     phrases = [_phrase(part, token, apps, menus) for part in pieces]
+    context_apps = (
+        "powerpoint",
+        "excel",
+        "word",
+        "notepad",
+        "chrome",
+        "edge",
+        "brave",
+        "firefox",
+        "explorer",
+    )
+    has_blank_context = False
+    for index, phrase in enumerate(phrases):
+        if phrase == "new tab one":
+            if not has_blank_context:
+                raise DesktopError(AMBIGUOUS)
+            phrases[index] = "new tab"
+        elif any(
+            apps[k][0] in phrase.lower() for k in context_apps if k in apps
+        ):
+            has_blank_context = True
     if len(pieces) == 1 and phrases == ["new tab"]:
         if re.search(
             r"\b(?:ppt|ppts|pptx|presentation|presentations|deck|decks|slide|slides)\b",

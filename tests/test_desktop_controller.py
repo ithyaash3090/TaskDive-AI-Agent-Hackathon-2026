@@ -628,3 +628,76 @@ def test_genz_shortforms_and_comerror_step2_recovery(monkeypatch) -> None:
     assert desk.perform(Action(action="new_tab", value="")) == "Powerpoint · new tab"
     assert attempts == 2
     assert invoked == ["ppt_blank"]
+
+
+def test_full_statements_and_cold_office_cursor_click(monkeypatch) -> None:
+    from taskdive.agents.in_app import desktop_steps
+    from taskdive.agents.windows_desktop import WindowsDesktop
+
+    enclave = PIIEnclave()
+    assert desktop_steps(
+        "Could you please open PowerPoint and open a blank presentation for me",
+        enclave,
+    ) == [Action(action="open", value="powerpoint"), Action(action="new_tab", value="")]
+    assert desktop_steps("open powerpoint and open a blank one", enclave) == [
+        Action(action="open", value="powerpoint"),
+        Action(action="new_tab", value=""),
+    ]
+    assert desktop_steps("open excel and create a new one", enclave) == [
+        Action(action="open", value="excel"),
+        Action(action="new_tab", value=""),
+    ]
+    assert desktop_steps("open chrome and open a new tab", enclave) == [
+        Action(action="open", value="chrome"),
+        Action(action="new_tab", value=""),
+    ]
+    with pytest.raises(DesktopError):
+        desktop_steps("open a blank one", enclave)
+
+    # Simulate cold-start PowerPoint where Backstage finishes loading after 2 scans
+    # and moves cursor onto Blank Presentation BoundingRectangle to click it.
+    scans = 0
+    moves: list[tuple[int, int]] = []
+    clicks: list[tuple[int, int]] = []
+
+    class DelayedTile:
+        ControlTypeName = "ListItemControl"
+        IsOffscreen = False
+        IsEnabled = True
+        Name = "Blank Presentation"
+        BoundingRectangle = SimpleNamespace(left=100, top=100, right=300, bottom=260)
+
+    def delayed_walk(_root, maxDepth=10):
+        nonlocal scans
+        scans += 1
+        if scans <= 2:
+            return []
+        if scans == 3:
+            return [(DelayedTile(), 1)]
+        return []
+
+    def fake_ctrl(_hwnd):
+        title = "Presentation1 - PowerPoint" if scans >= 4 else "PowerPoint"
+        return SimpleNamespace(Name=title)
+
+    desk = WindowsDesktop(
+        SimpleNamespace(ControlFromHandle=fake_ctrl, WalkControl=delayed_walk),
+        SimpleNamespace(is_set=lambda: False),
+        enclave,
+    )
+    desk.app = "powerpoint"
+    desk.hwnd = 303
+    desk.check = lambda: None
+    desk.frame = lambda: "frame"
+    desk.window_target = lambda: SimpleNamespace(bounds=None)
+    desk.wait = lambda fn, _msg="": fn()
+    desk.wait_for_change = lambda _before, _msg="": None
+    desk.input = SimpleNamespace(
+        move_to=lambda x, y: moves.append((x, y)),
+        click=lambda x, y: clicks.append((x, y)),
+    )
+    monkeypatch.setattr("taskdive.agents.windows_desktop.time.sleep", lambda _s: None)
+
+    assert desk.perform(Action(action="new_tab", value="")) == "Powerpoint · new tab"
+    assert moves == [(200, 180)]
+    assert clicks == [(200, 180)]
