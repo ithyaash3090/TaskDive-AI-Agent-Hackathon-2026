@@ -106,7 +106,7 @@ _LAST = (
 
 
 _BARE_CALL = re.compile(
-    r"^(?:make |start |place )?(?:a )?(?:(voice|audio|video|phone)[ -]?)?call "
+    r"^(?:(?:make |start |place )?(?:a )?(?:(voice|audio|video|phone)[ -]?)?(?:call|ring|dial)|(?P<vc>vc)) "
     r"(?:to |with )?(?P<name>[\w .'’\-]{1,80})(?: (?:on|by|using|via) (video|voice|audio))?$",
     re.I,
 )
@@ -121,7 +121,12 @@ _BARE_CALL_STOPWORDS = re.compile(
 def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
     """Require an explicit WhatsApp context, one intent and a named contact."""
     text = POLITE.sub("", command.strip()).strip(" .!?").replace("’", "'")
-    clean_end = re.sub(r" +please$", "", text, flags=re.I).strip()
+    clean_end = re.sub(
+        r"(?:[, ]+(?:please|pls+|plz|rn|right now|fr|asap|quick|fast|already|bro|dude))+$",
+        "",
+        text,
+        flags=re.I,
+    ).strip()
     if NON_REQUEST.search(clean_end):
         if re.search(rf"\b{_APP}\b", clean_end, re.I):
             raise RejectedCommand("Use one direct WhatsApp command.")
@@ -142,9 +147,9 @@ def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
             name = bare.group("name").strip()
             if not any(len(part) >= 2 for part in _words(name)) or _BARE_CALL_STOPWORDS.search(name):
                 raise RejectedCommand("Specify one saved WhatsApp contact by name.")
-            if bare[1] and bare[3]:
+            if bare[1] and bare[4]:
                 raise RejectedCommand("Specify either voice or video.")
-            kind = (bare[1] or bare[3] or "voice").lower()
+            kind = "video" if bare.group("vc") else (bare[1] or bare[4] or "voice").lower()
             return WhatsAppAction(
                 "video" if kind == "video" else "voice", name, False
             )
@@ -159,7 +164,7 @@ def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
         rf" ((?:on|in|via|using) {_APP}) (for {_SCOPE})$", r" \2 \1", text, flags=re.I
     )
     prefix = re.fullmatch(
-        rf"(?:(?:open|start|launch|go to|switch to|bring up|pull up) )?({_APP})(?:,? (?:and then|then|and) |[:,]? )(.+)",
+        rf"(?:(?:open|start|launch|go to|switch to|bring up|pull up|hop on|fire up) )?({_APP})(?:,? (?:and then|then|and) |[:,]? )(.+)",
         text,
         re.I,
     )
@@ -245,14 +250,14 @@ def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
         return WhatsAppAction(action, name, web)
 
     if match := re.fullmatch(
-        r"(?:make |start |place )?(?:a )?(?:(voice|audio|video|phone)[ -]?)?call (?:to |with )?(.+?)(?: (?:on|by|using|via) (video|voice|audio))?",
+        r"(?:(?:make |start |place )?(?:a )?(?:(voice|audio|video|phone)[ -]?)?(?:call|ring|dial)|(?P<vc>vc)) (?:to |with )?(.+?)(?: (?:on|by|using|via) (video|voice|audio))?",
         text,
         re.I,
     ):
-        if match[1] and match[3]:
+        if match[1] and match[4]:
             raise RejectedCommand("Specify either voice or video.")
-        kind = (match[1] or match[3] or "voice").lower()
-        return target("video" if kind == "video" else "voice", match[2])
+        kind = "video" if match.group("vc") else (match[1] or match[4] or "voice").lower()
+        return target("video" if kind == "video" else "voice", match[3])
     if match := re.fullmatch(
         r"(?:open|view|show|see|check)(?: me)? (?:the )?(?:status(?: updates?)? (?:of|for|from) (.+)|(.+?)(?:'s)? status(?: updates?)?)",
         text,

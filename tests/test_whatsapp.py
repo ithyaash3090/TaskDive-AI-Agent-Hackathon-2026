@@ -821,3 +821,19 @@ def test_end_call_never_clicks_window_close_button(controller):
     assert res == "WhatsApp · Call ended"
     close_btn.Invoke.assert_not_called()
     end_btn.Invoke.assert_called_once_with()
+
+
+def test_whatsapp_shortforms_and_genz_slang():
+    assert wa.parse_whatsapp("dm Sam hi on wa") == wa.WhatsAppMessage("Sam", "hi")
+    assert wa.parse_whatsapp("msg Priya running late on wp") == wa.WhatsAppMessage(
+        "Priya", "running late"
+    )
+    assert parse_whatsapp_action("open wa and call Mithun") == WhatsAppAction(
+        "voice", "Mithun", False
+    )
+    assert parse_whatsapp_action("vc Mithun on wa") == WhatsAppAction(
+        "video", "Mithun", False
+    )
+    assert parse_whatsapp_action("cut the call with mithun rn") == WhatsAppAction(
+        "end_call"
+    )

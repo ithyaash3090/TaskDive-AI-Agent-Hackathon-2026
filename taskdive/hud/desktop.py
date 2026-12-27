@@ -204,10 +204,14 @@ class DesktopRunner(QObject):
             self._publish(run_id, AgentState.FAILED, message)
         except Exception as exc:
             # Commands, window titles and captured screen text stay off the bus.
+            if type(exc).__name__ == "COMError":
+                detail = "The application window was still loading. Please retry."
+            else:
+                detail = f"Windows action stopped ({type(exc).__name__})."
             self._publish(
                 run_id,
                 AgentState.FAILED,
-                f"Windows action stopped ({type(exc).__name__}).",
+                detail,
             )
         finally:
             enclave.vault.clear()

@@ -556,3 +556,75 @@ def test_excel_and_word_blank_workbook_compile_and_execute(monkeypatch) -> None:
     desk.app = "powerpoint"
     assert desk.perform(Action(action="new_tab", value="")) == "Powerpoint · new tab"
     assert invoked == ["blank_workbook", "blank_workbook"]
+
+
+def test_genz_shortforms_and_comerror_step2_recovery(monkeypatch) -> None:
+    from taskdive.agents.in_app import desktop_steps
+    from taskdive.agents.windows_desktop import WindowsDesktop
+
+    enclave = PIIEnclave()
+    assert desktop_steps("yo bruh open ppt and new slide rn", enclave) == [
+        Action(action="open", value="powerpoint"),
+        Action(action="new_tab", value=""),
+    ]
+    assert desktop_steps("open a blank ppt", enclave) == [
+        Action(action="open", value="powerpoint"),
+        Action(action="new_tab", value=""),
+    ]
+    assert desktop_steps("open xl and new sheet", enclave) == [
+        Action(action="open", value="excel"),
+        Action(action="new_tab", value=""),
+    ]
+    assert desktop_steps("open word and new doc", enclave) == [
+        Action(action="open", value="word"),
+        Action(action="new_tab", value=""),
+    ]
+    assert desktop_steps("open np and type hello", enclave)[0] == Action(
+        action="open", value="notepad"
+    )
+    assert desktop_steps("open calci and 25 * 4", enclave) == [
+        Action(action="open", value="calculator"),
+        Action(action="calculate", value="25*4"),
+    ]
+
+    # Simulate transient COMError while PowerPoint Backstage finishes loading,
+    # then verify Step 2 recovers cleanly and clicks Blank Presentation.
+    attempts = 0
+    invoked: list[str] = []
+
+    class TransientCtrl:
+        ControlTypeName = "ListItemControl"
+        IsOffscreen = False
+        IsEnabled = True
+        Name = "Blank Presentation"
+
+        def GetInvokePattern(self):
+            return SimpleNamespace(Invoke=lambda: invoked.append("ppt_blank"))
+
+    def flaky_walk(_root, maxDepth=10):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise OSError("transient UIA COM error")
+        return [(TransientCtrl(), 1)]
+
+    desk = WindowsDesktop(
+        SimpleNamespace(ControlFromHandle=lambda _h: "root", WalkControl=flaky_walk),
+        SimpleNamespace(is_set=lambda: False),
+        enclave,
+    )
+    desk.app = "powerpoint"
+    desk.hwnd = 202
+    desk.check = lambda: None
+    desk.frame = lambda: "frame"
+    desk.window_target = lambda: SimpleNamespace(bounds=None)
+    desk.wait = lambda fn, _msg="": fn()
+    desk.wait_for_change = lambda _before, _msg="": None
+    monkeypatch.setattr(
+        "taskdive.agents.windows_desktop.changed", lambda _before, _after: True
+    )
+    monkeypatch.setattr("taskdive.agents.windows_desktop.time.sleep", lambda _s: None)
+
+    assert desk.perform(Action(action="new_tab", value="")) == "Powerpoint · new tab"
+    assert attempts == 2
+    assert invoked == ["ppt_blank"]
