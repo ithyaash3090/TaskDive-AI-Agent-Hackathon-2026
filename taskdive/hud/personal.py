@@ -293,6 +293,13 @@ class PersonalTools:
             return ("Task" if launch else "Reminder") + due.strftime(
                 " set for %d %b · %H:%M:%S"
             )
+        # Parse an exact list of supported apps before the general planner can
+        # interpret a second app name as an in-app action.
+        if re.match(r"^open .+(?:, | and )", lower):
+            try:
+                return app_steps(text)
+            except RejectedCommand:
+                pass
         if query := file_query(text, datetime.now()):
             return query
         if re.fullmatch(

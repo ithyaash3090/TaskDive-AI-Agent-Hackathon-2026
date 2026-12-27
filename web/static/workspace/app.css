@@ -294,7 +294,7 @@ h1 em {
 .tile .lines path { stroke: var(--steel); opacity: .43 }
 .tile .lines .highlight { stroke: var(--signal); opacity: .97; stroke-width: 1.25 }
 .tile .lines .echo { stroke: var(--signal); opacity: .47 }
-.tile.windows .lines { mask-image: linear-gradient(130deg, transparent 25%, #0002 38%, black 65%) }
+.tile.apps .lines { mask-image: linear-gradient(130deg, transparent 25%, #0002 38%, black 65%) }
 .tile:is(:hover, :focus-visible) .lines { transform: scale(1.08) translateX(-5%); opacity: 1 }
 .tile[style*="--pinch"]::before {
   --a: max(0%, var(--pinch));
@@ -444,7 +444,7 @@ textarea, #editor select {
   display: block; width: 100%; padding: 12px; margin: 7px 0 10px;
   background: var(--canvas); resize: vertical; font-weight: 430;
 }
-#arrange { display: grid; gap: 12px; grid-template-columns: 1.2fr 1fr }
+.widget-pair { display: grid; gap: 12px; grid-template-columns: 1.2fr 1fr }
 .draft-tools { margin: 12px 0 16px; container-type: inline-size }
 #examples, #draft-info { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-height: 34px }
 #draft-info { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
@@ -468,7 +468,7 @@ textarea, #editor select {
   max-height: 5lh; overflow: auto;
 }
 #placeholder { font-family: inherit; color: var(--muted) }
-#arrange label { min-width: 0 }
+.widget-pair label { min-width: 0 }
 .actions { margin-top: 21px; justify-content: flex-end; gap: 9px; flex-wrap: wrap }
 .danger { margin-right: auto }
 details { margin-top: 20px; font-size: 14px; border-block: 1px solid var(--line); padding: 14px 0 }
@@ -685,7 +685,7 @@ details p { margin: 8px 0 12px }
   .foot-links { font-size: 12px; gap: 13px }
   .text-action { font-size: 13px }
   .row .app-icon, .filter > svg:first-child { display: none }
-  #arrange { grid-template-columns: 1fr }
+  .widget-pair { grid-template-columns: 1fr }
 }
 @keyframes arrive {
   from { opacity: 0; transform: translateY(9px) }
@@ -770,3 +770,31 @@ details p { margin: 8px 0 12px }
   .views button span { padding: 1px 3px }
   .controls { grid-template-columns: minmax(0,1fr) }
 }
+.widget-fields { border: 0; padding: 0; margin: 0; min-width: 0 }
+.widget-fields input {
+  display: block; width: 100%; padding: 11px 12px; margin: 7px 0 12px;
+  border: 1px solid var(--control); border-radius: 11px; background: var(--canvas);
+  color: var(--ink); font: inherit; font-weight: 430;
+}
+.widget-fields input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--tint) }
+#app-options {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px;
+  max-height: 162px; overflow-y: auto; padding: 4px; margin: -4px;
+}
+#app-selection { display: flex; flex-wrap: wrap; gap: 6px }
+#app-selection:not(:empty) { margin-bottom: 12px }
+.app-choice, .app-chip {
+  background: var(--canvas); border: 1px solid var(--line); border-radius: 9px;
+  padding: 8px; font-size: 13px; justify-content: flex-start; text-align: left;
+}
+.app-choice { min-height: 44px; gap: 9px }
+.app-choice svg, .app-choice b { width: 18px; color: var(--steel); text-align: center; flex: none }
+.app-choice:hover { border-color: var(--accent) }
+.app-choice[aria-pressed=true], .app-chip { background: var(--tint); color: var(--accent); border-color: var(--signal) }
+.app-choice[aria-pressed=true] :is(svg,b) { color: inherit }
+#app-info { margin: 12px 0 }
+#shortcut-tools { margin: 0 0 12px }
+#shortcut-tools label { margin-top: 12px }
+#editor .preview { overflow-wrap: anywhere }
+@media (max-width: 560px) { .widget-fields input { font-size: 16px } }
+@media (max-width: 375px) { #app-options { grid-template-columns: 1fr } }

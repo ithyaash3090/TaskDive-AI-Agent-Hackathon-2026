@@ -159,6 +159,8 @@ def app_steps(command: str) -> list[Action]:
         for key, names in catalog.items()
         for name in (key, *names)
     }
+    # Web aliases can also name a native app. Prefer the exact app requested.
+    aliases.update({"whatsapp": "whatsapp", "spotify": "spotify"})
     if not re.match(r"^(?:open|launch|start) ", command, re.I):
         raise RejectedCommand("Use ‘open’ followed by up to eight app names.")
     parts = re.split(

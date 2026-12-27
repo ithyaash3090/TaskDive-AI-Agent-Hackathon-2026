@@ -15,6 +15,7 @@ from taskdive.memory.store import TaskDiveMemoryStore
 from taskdive.schedules import Schedule
 
 from .activity import activity, spreadsheet
+from .widgets import installed_apps, validate_widget
 from .workflow_views import ledger_workflow
 
 PAGE = Path(__file__).parent / "templates" / "workspace.html"
@@ -23,6 +24,11 @@ PAGE = Path(__file__).parent / "templates" / "workspace.html"
 class Draft(BaseModel):
     model_config = ConfigDict(extra="forbid")
     command: str = Field(max_length=800)
+    widget: str | None = None
+
+
+class ScheduledDraft(Schedule):
+    widget: str | None = Field(default=None, exclude=True)
 
 
 def workspace_routes(store: TaskDiveMemoryStore, spotlight: Callable) -> APIRouter:
@@ -122,6 +128,11 @@ def workspace_routes(store: TaskDiveMemoryStore, spotlight: Callable) -> APIRout
         ):
             raise HTTPException(403, "Open Workflows on this PC.")
 
+    @router.post("/api/apps")
+    def apps(request: Request):
+        check_local(request)
+        return installed_apps()
+
     @router.post("/api/schedules/list")
     def schedules(request: Request):
         check_local(request)
@@ -131,8 +142,9 @@ def workspace_routes(store: TaskDiveMemoryStore, spotlight: Callable) -> APIRout
         ]
 
     @router.post("/api/schedules")
-    def schedule(request: Request, spec: Schedule):
+    def schedule(request: Request, spec: ScheduledDraft):
         check_local(request)
+        validate_widget(spec.widget, spec.command)
         due = spec.next_at(datetime.now().replace(second=0, microsecond=0))
         if not due:
             raise HTTPException(
@@ -154,6 +166,7 @@ def workspace_routes(store: TaskDiveMemoryStore, spotlight: Callable) -> APIRout
         check_local(request)
         if draft.command and not draft.command.isprintable():
             raise HTTPException(422, "Use one line of text for TaskDive.")
+        validate_widget(draft.widget, draft.command)
         result = spotlight(draft.command.strip())
         if not result["connected"]:
             raise HTTPException(503, "Start TaskDive on this PC and try again.")

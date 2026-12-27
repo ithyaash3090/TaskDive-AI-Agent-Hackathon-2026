@@ -12,7 +12,7 @@ def stamp(seconds):
 
 
 def frequency(rule):
-    if not rule:
+    if not rule or rule["repeat"] == "once":
         return ""
     if rule["repeat"] == "custom":
         days = rule["days"]
@@ -87,7 +87,7 @@ def activity(store, active):
             source=source,
             scheduled=stamp(due),
             kind="Draft" if source == "web" else "Task" if launch else "Reminder",
-            category="recurring" if rule else "scheduled",
+            category="recurring" if frequency(rule) else "scheduled",
             repeat=frequency(rule),
             end=rule.get("end") if rule else None,
             next=stamp(upcoming[0]) if upcoming else None,

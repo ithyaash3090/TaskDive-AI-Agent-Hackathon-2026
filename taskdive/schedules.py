@@ -49,6 +49,12 @@ class Schedule(Recurrence):
     """Workflows drafts use minute precision and require a review."""
 
     command: str = Field(min_length=1, max_length=800)
+    repeat: Literal["once", "hourly", "daily", "weekdays", "weekly", "monthly", "custom"]
+
+    def next_at(self, earliest: datetime) -> datetime | None:
+        if self.repeat == "once":
+            return self.start if self.start >= earliest else None
+        return super().next_at(earliest)
 
     @model_validator(mode="after")
     def validate_fields(self):
