@@ -1,8 +1,8 @@
 {% set image_path = "/audit/frame/" ~ key ~ "/" ~ step ~ "/" %}
-<section class="panel audit-frames" aria-labelledby="visual-title">
+<section class="audit-frames" data-pane="comparison" aria-labelledby="visual-title">
   <div class="section-head">
     <div>
-      <h2 id="visual-title">Frame inspection</h2>
+      <h3 id="visual-title">Frame inspection</h3>
       <p class="caption muted">Step {{ step }} · {{ current.name }} · Simulated frames</p>
     </div>
     <div class="frame-modes" role="group" aria-label="Frame inspection view">
@@ -12,6 +12,10 @@
       <button class="btn" type="button" data-frame-mode="delta" aria-pressed="false"
               data-src="{{ image_path }}delta" disabled>ROI delta</button>
     </div>
+  </div>
+  <div class="frame-switch" role="group" aria-label="Visible frame">
+    <button class="btn" type="button" aria-controls="audit-reference" data-pane="reference" aria-pressed="false">Reference</button>
+    <button class="btn" type="button" aria-controls="audit-compare" data-pane="comparison" aria-pressed="true">Comparison</button>
   </div>
   <div class="frame-pair">
     <figure>

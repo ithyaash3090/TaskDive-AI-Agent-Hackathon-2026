@@ -25,7 +25,7 @@
   });
   document.addEventListener("DOMContentLoaded", () => {
     apply(preference);
-    document.querySelector(".themes").addEventListener("change", event => {
+    document.querySelector(".themes")?.addEventListener("change", event => {
       apply(event.target.value);
       try {
         if (preference === "system") localStorage.removeItem(key);

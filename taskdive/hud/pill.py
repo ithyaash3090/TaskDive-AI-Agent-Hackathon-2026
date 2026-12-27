@@ -28,7 +28,7 @@ class ApprovalPill(QFrame):
         hud.style_panel(
             self,
             """
-            QLabel#operation { font-size: 18px; font-weight: 600; color: {{ink}}; }
+            QLabel#operation { font-size: 16px; font-weight: 600; color: {{ink}}; }
             QLabel#riskBadge {
                 border-radius: 6px; padding: 3px 9px;
                 font-size: 12px; font-weight: 600;
@@ -47,7 +47,7 @@ class ApprovalPill(QFrame):
             QLabel#drawer { color: {{accent}}; font-weight: 600; }
             QLabel#shortcutHint { color: {{muted}}; font-size: 12px; }
             QLabel#shortcutKey {
-                color: {{muted}}; background: {{surface}};
+                color: {{ink}}; background: {{inset}};
                 border: 1px solid {{line}}; border-bottom-width: 2px;
                 border-radius: 5px; padding: 1px 5px;
                 font-family: "Cascadia Mono", "Consolas", monospace;
@@ -151,7 +151,7 @@ class ApprovalPill(QFrame):
             self.title.clear()
             self.hide()
             return
-        self.title.setText(f"{pending.action.capitalize()}  →  {pending.destination}")
+        self.title.setText(f"{pending.action.capitalize()}\n{pending.destination}")
         tier = pending.step.risk_tier.value
         badge_meta = RISK_BADGE_STYLES.get(tier, RISK_BADGE_STYLES["EXTERNAL_COMMIT"])
         self.risk_badge.setText(badge_meta["label"])
@@ -175,7 +175,9 @@ class ApprovalPill(QFrame):
         self.body.style().polish(self.body)
         self.body.setPlainText(self.review.payload or "No text payload")
         self.edit.setText("Discard edits" if self.editing else "Edit")
-        self.accept.setText("Request review" if self.editing else "Approve")
+        action = self.review.action.capitalize()
+        label = action if len(action) <= 24 else "Approve action"
+        self.accept.setText("Request review" if self.editing else label.replace("&", "&&"))
         self.approve_key.setText("Ctrl+Enter" if self.editing else "Enter")
         self.approve_hint.setText("requests review" if self.editing else "approves")
         show_edit_key = bool(self.review.payload) and not self.editing

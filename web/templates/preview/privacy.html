@@ -9,15 +9,16 @@
     <div class="stack">
       <h2>Invoice preview</h2>
       <span class="badge" id="play-state">Paused</span>
+      <span class="sample">Fictional invoice</span>
     </div>
     <div class="stack">
-      <button class="btn" id="toggle-raw" aria-pressed="true">Show raw</button>
+      <button class="btn" id="toggle-raw" aria-controls="raw-view">Show raw</button>
       <button class="btn primary" id="toggle-stream">Play</button>
     </div>
   </div>
   <div class="pair" id="pair">
     {% for side in ("raw", "masked") %}
-    <section class="view {{ side }}-view">
+    <section class="view {{ side }}-view" id="{{ side }}-view">
       <div class="stack">
         {% if side == 'raw' %}
         {{ icon("windows") }}<h3>Raw frame</h3>
@@ -27,7 +28,7 @@
       </div>
       <div class="scene">
         {% for item in samples %}
-        <div class="document" data-index="{{ loop.index }}" {% if not loop.first %}hidden{% endif %}>
+        <div class="document" data-index="{{ loop.index }}" {% if side == "raw" or not loop.first %}hidden{% endif %}>
           <div class="doc-title">{{ icon("sheet") }}Invoice summary</div>
           <dl>
             <div>
@@ -42,7 +43,7 @@
           </dl>
         </div>
         {% endfor %}
-        {% if side == "raw" %}<span class="curtain" hidden>Raw frame hidden</span>{% endif %}
+        {% if side == "raw" %}<span class="curtain">Raw values hidden</span>{% endif %}
       </div>
     </section>
     {% endfor %}

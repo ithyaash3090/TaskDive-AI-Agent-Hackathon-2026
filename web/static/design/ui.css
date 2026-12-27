@@ -128,3 +128,30 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .btn, .badge, .hud { border: 1px solid ButtonText; }
   .brand::before { forced-color-adjust: none; }
 }
+
+.taskdive :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.taskdive ::placeholder { color: var(--muted); opacity: 1; }
+.taskdive ::selection { background: var(--tint); color: var(--ink); }
+.taskdive .btn.primary { color: var(--on-accent); }
+.taskdive .btn { min-height: 36px; padding-inline: 12px; }
+.taskdive .btn:not(.primary, .ghost) { border-color: var(--control); }
+.taskdive .hud { border-color: var(--line); }
+.taskdive .brand { letter-spacing: -.025em; font-size: 1rem; }
+.taskdive .brand::before {
+  width: 25px;
+  height: 25px;
+  background: url("../workspace/mark.svg") center / contain no-repeat;
+  border-radius: 0;
+}
+.taskdive kbd { font-family: var(--sans); font-weight: 550; }
+@media (pointer: coarse), (max-width: 540px) {
+  .taskdive .btn { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .taskdive :focus-visible { outline-color: Highlight; }
+  .taskdive [aria-current], .taskdive [aria-pressed="true"] { outline: 1px solid Highlight; outline-offset: -2px; }
+}

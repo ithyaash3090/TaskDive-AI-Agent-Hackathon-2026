@@ -5,11 +5,15 @@
 {% endblock %}
 
 {% block content %}
-<p class="muted">Compare sample states below. Try the controls and shortcuts in the <a href="/hud">Spotlight simulation</a>.</p>
+<div class="approval-layout">
 <nav class="stack approval-preview-samples" aria-label="Approval Pill samples">
   {% for key, example in samples.items() %}
   <a class="btn" href="/hud/approval?sample={{ key }}"{% if key == sample %} aria-current="page"{% endif %}>{{ example[0] }}</a>
   {% endfor %}
 </nav>
-{% include "partials/approval_pill.html" %}
+<div>
+  <p class="specimen-note">Static preview. <a href="/hud">Try the interactive Spotlight demo</a></p>
+  {% include "partials/approval_pill.html" %}
+</div>
+</div>
 {% endblock %}

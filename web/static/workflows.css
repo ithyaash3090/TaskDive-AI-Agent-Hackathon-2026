@@ -1,6 +1,5 @@
 .composer {
-  padding: clamp(20px, 2.2vw, 32px);
-  background-image: linear-gradient(98deg, #121969f5, #242faca6 63%, #232b921a), url("./design/tide.svg");
+  padding: 16px;
 }
 .composer form { width: min(100%, 840px); margin-top: 20px; }
 .composer select { flex: none; }
@@ -36,8 +35,8 @@
 }
 #runs li + li, #results li + li, #runs:not(:empty) ~ #history { border-top: 1px solid var(--line); }
 #temporary { padding: 12px var(--space-4); border-top: 1px solid var(--line); }
-#runs li:first-child { background: #f5f6ff; }
-#runs li:first-child:has(.review-link:not([hidden])) { background: #fff9f2; }
+#runs li:first-child { background: var(--tint); }
+#runs li:first-child:has(.review-link:not([hidden])) { background: var(--commit-bg); }
 .live li:last-child { border-radius: 0 0 var(--r-panel) var(--r-panel); }
 .live .summary { flex: 1; }
 .live .summary p { margin-top: 4px; }

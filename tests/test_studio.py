@@ -110,7 +110,7 @@ def test_queue_selection_and_recovery_branch(page, studio):
     page.get_by_text("Open audit").click()
     page.get_by_text("Restore ledger focus").click()
     expect(page.locator("#step-detail")).to_contain_text("FOCUS_LOSS")
-    page.get_by_text("View frame").click()
+    page.get_by_text("Open step in Replay").click()
     expect(page.locator("#seek")).to_have_value("2")
     expect(page.locator(".sample-window:visible")).to_contain_text("Expenses")
 
@@ -432,6 +432,7 @@ def test_replay_speed_and_independent_grounding_layers(page, studio):
     page.clock.install(time="2026-01-01T10:00:00Z")
     page.clock.pause_at("2026-01-01T10:01:00Z")
     page.goto(studio + "/sandbox")
+    page.locator(".layers summary").click()
     page.get_by_role("checkbox", name="UIA").uncheck()
     expect(page.locator(".sample-window:visible .grounding-label")).to_be_hidden()
     expect(page.locator(".sample-window:visible .outline span")).to_be_visible()
@@ -538,6 +539,11 @@ def test_unknown_or_mutating_requests_are_rejected(page, studio):
 def test_comparison_updates_both_frames_and_keeps_raw_hidden(page, studio):
     page.clock.install()
     page.goto(studio + "/privacy")
+    expect(page.locator("#play-state")).to_have_text("Paused")
+    expect(page.locator(".raw-view .document:visible")).to_have_count(0)
+    page.get_by_role("button", name="Show raw").click()
+    expect(page.locator("#toggle-raw")).to_have_text("Hide raw")
+    page.locator("#toggle-stream").click()
     page.clock.fast_forward(3100)
     raw = page.locator(".raw-view .document:visible")
     masked = page.locator(".masked-view .document:visible")
@@ -556,6 +562,9 @@ def test_comparison_updates_both_frames_and_keeps_raw_hidden(page, studio):
     page.locator("#toggle-raw").click()
     page.locator("#frame").press("Home")
     expect(raw).to_contain_text("INV-104")
+    page.keyboard.press("Escape")
+    expect(raw).to_have_count(0)
+    expect(page.locator("#toggle-raw")).to_be_focused()
 
 
 def test_comparison_respects_reduced_motion(page, studio):

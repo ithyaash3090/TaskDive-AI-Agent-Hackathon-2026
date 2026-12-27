@@ -24,7 +24,7 @@ const states = {
   },
   review: {
     title: "Send this email?", step: 2, target: "send",
-    risk: "EXTERNAL_COMMIT", label: "Approval required", action: "Approve",
+    risk: "EXTERNAL_COMMIT", label: "Approval required", action: "Send reminder",
   },
   edit: {
     title: "Edit draft", step: 2, target: "message",

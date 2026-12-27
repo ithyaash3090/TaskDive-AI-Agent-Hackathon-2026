@@ -18,7 +18,7 @@
   <ul class="trace-cards">
     {% for slug, item in trace_cards.items() %}
     <li>
-      <a class="panel trace-card" href="/sandbox?run={{ slug | urlencode }}&amp;step=1"
+      <a class="trace-card" href="/sandbox?run={{ slug | urlencode }}&amp;step=1"
          data-trace="{{ slug }}"{% if slug == key %} aria-current="true"{% endif %}>
         <span class="tile {{ item.icon }}">{{ icon(item.icon) }}</span>
         <div>
@@ -122,12 +122,15 @@
         <output id="step-position" for="seek">{{ step }} / {{ run.steps|length }}</output>
       </div>
     </div>
-    <fieldset class="grounding-controls">
-      <legend>Grounding layers</legend>
+    <details class="layers">
+      <summary>Grounding layers</summary>
+      <fieldset class="grounding-controls">
+      <legend>Highlight the target and how TaskDive found it</legend>
       <label><input type="checkbox" data-layer="ar" checked> AR target</label>
-      <label><input type="checkbox" data-layer="uia" checked> UIA</label>
-      <label><input type="checkbox" data-layer="vision" checked> VLM</label>
-    </fieldset>
+      <label><input type="checkbox" data-layer="uia" checked> Accessible control (UIA)</label>
+      <label><input type="checkbox" data-layer="vision" checked> Vision crop (VLM)</label>
+      </fieldset>
+    </details>
   </section>
   <section class="panel events" aria-label="Replay events">
     <div class="section-head">

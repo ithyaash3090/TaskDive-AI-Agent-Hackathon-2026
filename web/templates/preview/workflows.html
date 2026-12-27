@@ -11,11 +11,11 @@
   {% set paused = recorded and run.status == "Needs approval" %}
   {% set item = run.steps[selected_step - 1] if selected_step else none %}
   <header class="inspection-title">
+    <h2>{{ run.name }}</h2>
     <div class="stack">
       <span class="mono muted">{{ run.id }}</span>
       {{ status(run) }}
     </div>
-    <h2>{{ run.name }}</h2>
     <p class="muted caption">{{ "Recorded example" if recorded else "Local ledger" }}{% if run.apps %} · {{ run.apps }}{% endif %}</p>
   </header>
   <section class="inspection-progress" aria-label="Execution progress">
@@ -32,8 +32,7 @@
     {% endif %}
     {% if item %}
     <div class="current-step">
-      <p class="caption muted">{% if selected_step != total %}Selected step{% elif paused %}Current step{% else %}Last recorded step{% endif %} · {{ selected_step }}</p>
-      <h3>{{ item.name }}</h3>
+      <h3><span class="muted">{% if selected_step != total %}Selected step{% elif paused %}Current step{% else %}Last recorded step{% endif %} {{ selected_step }} ·</span> {{ item.name }}</h3>
       {% if item.risk in risks %}{{ risk(item) }}{% endif %}
       {% if item.detail %}<p class="detail">{{ item.detail }}</p>{% endif %}
       {% if recorded and item.risk == "EXTERNAL_COMMIT" %}<code>{{ item.masked }}</code>{% endif %}

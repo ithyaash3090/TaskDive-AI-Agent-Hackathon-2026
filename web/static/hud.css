@@ -2,7 +2,7 @@
 
 body {
   min-height: 100vh;
-  background: var(--accent-hover) url("./design/tide.svg") center / cover fixed;
+  background: var(--canvas);
 }
 .row, .bar, .actions, .samples, #steps { display: flex; align-items: center; gap: var(--space-3); }
 .bar { background: var(--surface); padding: var(--space-2) 3%; }
@@ -10,12 +10,12 @@ body {
 main {
   margin: auto;
   width: min(92%, 820px);
-  padding: clamp(20px, 4vh, 48px) 0 24px;
+  padding: clamp(16px, 3vh, 32px) 0 24px;
 }
 .hud {
   max-width: 660px;
-  padding: 20px var(--space-6);
-  margin: 0 auto 32px;
+  padding: 16px var(--space-4);
+  margin: 0 auto 20px;
   position: relative;
   z-index: 1;
 }
@@ -66,7 +66,7 @@ dd { margin: 0; font-weight: 600; }
 code { color: var(--change); background: var(--change-bg); border-radius: 4px; padding: 3px 6px; }
 #message {
   min-height: 58px;
-  margin: 26px 0;
+  margin: 14px 0;
   padding: var(--space-2);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -115,12 +115,12 @@ code { color: var(--change); background: var(--change-bg); border-radius: 4px; p
   white-space: nowrap;
   border-radius: 6px 6px 0 0;
   background: var(--accent);
-  color: var(--surface);
+  color: var(--on-accent);
   font: 600 var(--caption)/1.5 var(--sans);
   pointer-events: none;
 }
 #send.active::after { border-color: var(--commit); }
-#send.active::before { background: var(--commit); }
+#send.active::before { background: var(--commit-bg); color: var(--commit); }
 #safety {
   width: fit-content;
   text-align: center;
@@ -149,4 +149,18 @@ code { color: var(--change); background: var(--change-bg); border-radius: 4px; p
   #steps li + li::before { margin-right: var(--space-1); }
   .window span { margin-left: 0; }
   .bar .brand { font-size: var(--lead); }
+}
+
+.bar { border-bottom: 1px solid var(--line); }
+.mail { background: var(--inset); }
+#summary { font-size: var(--body); line-height: 1.55; }
+.btn.primary kbd { background: transparent; border-color: currentColor; color: inherit; }
+#safety { border: 1px solid var(--line); color: var(--muted); background: var(--surface); }
+
+#command { font-size: 16px; }
+@media (max-width: 500px) {
+  #composer .row { flex-wrap: wrap; }
+  #composer .row .btn { width: 100%; }
+  .samples { justify-content: space-between; }
+  .samples button { font-size: 12px; padding-inline: 4px; }
 }

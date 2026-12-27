@@ -6,11 +6,13 @@ const raw = document.getElementById("toggle-raw");
 const state = document.getElementById("play-state");
 const curtain = document.querySelector(".curtain");
 let interval;
+let revealed = false;
 
 function paintPair(number) {
   frame.value = number;
-  const revealed = raw.getAttribute("aria-pressed") === "true";
   curtain.hidden = revealed;
+  raw.textContent = revealed ? "Hide raw" : "Show raw";
+  document.querySelector("#pair").classList.toggle("raw-revealed", revealed);
   for (const scene of document.querySelectorAll(".document[data-index]")) {
     const hideRaw = !revealed && scene.closest(".raw-view");
     scene.hidden = Boolean(hideRaw) || scene.dataset.index !== frame.value;
@@ -37,15 +39,28 @@ function selectFrame(number) {
 }
 
 raw.addEventListener("click", () => {
-  raw.setAttribute("aria-pressed", String(raw.getAttribute("aria-pressed") !== "true"));
+  revealed = !revealed;
   paintPair(frame.value);
 });
 stream.addEventListener("click", () => setPlaying(!interval));
 document.getElementById("earlier").addEventListener("click", () => selectFrame(adjacent(-1)));
 document.getElementById("later").addEventListener("click", () => selectFrame(adjacent(1)));
 frame.addEventListener("input", () => selectFrame(frame.value));
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) setPlaying(false);
+function concealRaw() {
+  revealed = false;
+  paintPair(frame.value);
+}
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && revealed) {
+    concealRaw();
+    raw.focus();
+  }
 });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return;
+  setPlaying(false);
+  concealRaw();
+});
+window.addEventListener("pagehide", concealRaw);
 paintPair(frame.value);
-setPlaying(!matchMedia("(prefers-reduced-motion: reduce)").matches);
+setPlaying(false);

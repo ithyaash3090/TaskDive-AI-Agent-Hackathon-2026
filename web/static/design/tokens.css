@@ -52,3 +52,52 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root { --hud-fill: var(--surface); --hud-blur: 0px; --line: var(--control); }
 }
+
+/* The operating surfaces share a palette; the component specimens keep their own. */
+:root.taskdive {
+  --sans: Geist, "Segoe UI", system-ui, sans-serif;
+  --title: 1.5rem;
+  --heading: 1rem;
+  --r-control: 6px;
+  --r-panel: 10px;
+  --r-hud: 12px;
+  --elevation-1: none;
+  --elevation-2: none;
+  --elevation-3: none;
+  --hud-fill: var(--surface);
+  --hud-blur: 0px;
+  --focus: #5d46c4;
+  --on-accent: #fff;
+}
+@font-face {
+  font-family: Geist;
+  src: url("../workspace/geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root.taskdive[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #101014;
+  --surface: #18181f;
+  --inset: #22222a;
+  --ink: #edecf3;
+  --muted: #b7b6c4;
+  --line: #32323d;
+  --control: #707086;
+  --accent: #b5a4ff;
+  --accent-hover: #c6b6ff;
+  --focus: #c6b6ff;
+  --on-accent: #171325;
+  --tint: #302842;
+  --read: #78d5af;
+  --read-bg: #18372d;
+  --change: #afc5ff;
+  --change-bg: #232e48;
+  --commit: #f4c27a;
+  --commit-bg: #3a2c20;
+  --danger: #ff9b9b;
+  --danger-bg: #432530;
+}
+@media (prefers-contrast: more) {
+  :root.taskdive { --line: var(--control); }
+}

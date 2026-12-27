@@ -2,6 +2,13 @@
 
 const frameInspector = document.querySelector(".audit-frames");
 const frameModes = Array.from(frameInspector.querySelectorAll("[data-frame-mode]"));
+const framePanes = frameInspector.querySelectorAll(".frame-switch button");
+for (const button of framePanes) {
+  button.addEventListener("click", () => {
+    frameInspector.dataset.pane = button.dataset.pane;
+    for (const pane of framePanes) pane.setAttribute("aria-pressed", String(pane === button));
+  });
+}
 const referenceFrame = document.querySelector("#audit-reference");
 const comparisonFrame = document.querySelector("#audit-compare");
 const frameContext = document.querySelector("#frame-context");
@@ -30,6 +37,7 @@ function showFrame(mode) {
   const delta = mode === "delta";
   const control = frameModes.find(button => button.dataset.frameMode === mode);
   frameMode = mode;
+  if (frameInspector.dataset.pane !== "comparison") framePanes[1].click();
   for (const button of frameModes) button.setAttribute("aria-pressed", String(button === control));
   referenceFrame.src = raw ? referenceFrame.dataset.after : referenceFrame.dataset.before;
   comparisonFrame.src = control.dataset.src ?? comparisonFrame.dataset.masked;

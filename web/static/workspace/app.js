@@ -109,9 +109,30 @@ function stamp(created) {
   time.dateTime = created;
   return time;
 }
+const inspector = $("#run-inspector");
+const wide = matchMedia("(min-width: 861px)");
+
+function syncInspector() {
+  for (const item of $("#list").children) {
+    if (!inspector.hidden && item.dataset.taskId === selected?.id) item.setAttribute("aria-current", "true");
+    else item.removeAttribute("aria-current");
+  }
+}
+
+function closeInspector(restoreFocus = false) {
+  if (inspector.hidden) return;
+  const source = [...$("#list").children].find(item => item.dataset.taskId === selected?.id);
+  inspector.hidden = true;
+  $("#run-details").replaceChildren();
+  selected = null;
+  syncInspector();
+  if (restoreFocus) (source || $("#recent")).focus();
+}
+
 function row(task) {
   const isSaved = view === "saved";
   const el = button("", () => isSaved ? compose("task", task) : inspect(task), "row");
+  el.dataset.taskId = task.id;
   const type = taskType(task.name);
   const app = node("span", "", "app-icon " + type);
   app.append(icon(type));
@@ -131,9 +152,15 @@ function render() {
   $(".filter").title = filter ? $("#status").selectedOptions[0].text : "Filter by status";
   const matches = (isSaved ? saved : tasks).filter(task =>
     task.name.toLowerCase().includes(query) && (!filter || status(task)[1] === filter));
-  const focusIndex = [...$("#list").children].indexOf(document.activeElement);
-  $("#list").replaceChildren(...matches.slice(0, limit).map(row));
-  if (focusIndex >= 0) $("#list").children[focusIndex]?.focus({ preventScroll: true });
+  const focused = $("#list").contains(document.activeElement) ? document.activeElement.dataset.taskId : null;
+  const visible = matches.slice(0, limit);
+  $("#list").replaceChildren(...visible.map(row));
+  if (!inspector.hidden && !visible.some(task => task.id === selected?.id)) {
+    closeInspector(inspector.contains(document.activeElement));
+  } else {
+    syncInspector();
+  }
+  if (focused) ([...$("#list").children].find(item => item.dataset.taskId === focused) || $("#query")).focus({ preventScroll: true });
   $("#more").hidden = matches.length <= limit;
   $(".empty").hidden = matches.length > 0;
   if (matches.length) return;
@@ -141,10 +168,12 @@ function render() {
   $(".empty h2").textContent = filtered ? "No matching tasks" : isSaved ? "No saved tasks" : "No tasks yet";
   $(".empty p").textContent = filtered ? "Try another search or clear the filters." : isSaved
     ? "Save a task on this device to use it again." : "Choose a workflow or start with your own task.";
-  $(".empty button").textContent = filtered ? "Clear filters" : "New task";
-  $(".empty button").onclick = () => filtered ? switchView(view) : compose();
+  $(".empty button").hidden = !filtered;
+  $(".empty button").textContent = "Clear filters";
+  $(".empty button").onclick = () => switchView(view);
 }
 function switchView(next) {
+  closeInspector();
   view = next;
   for (const el of document.querySelectorAll(".views button")) el.setAttribute("aria-pressed", el.id === view);
   $("#query").value = $("#status").value = "";
@@ -164,9 +193,9 @@ async function refresh() {
     spotlight = data.spotlight;
     message("#notice");
     if (changed || !$("#list").children.length && $(".empty").hidden) render();
-    if (changed && selected && dialog.open) {
+    if (changed && selected && (dialog.open || !inspector.hidden)) {
       const currentTask = tasks.find(item => item.id === selected.id);
-      if (currentTask && currentTask.status !== selected.status) inspect(currentTask);
+      if (currentTask && JSON.stringify(currentTask) !== JSON.stringify(selected)) inspect(currentTask, false);
     }
   } catch {
     if (current !== requestNumber) return;
@@ -176,6 +205,7 @@ async function refresh() {
   $("#spotlight").classList.toggle("online", !!spotlight.connected);
   $(".keys").hidden = !spotlight.shortcut;
   $("#connection").textContent = spotlight.connected ? "Open TaskDive" : "TaskDive offline";
+  $("#handoff-status").hidden = !!spotlight.connected;
   $("#spotlight").title = spotlight.connected ? "Open TaskDive" : "How to connect TaskDive";
 }
 
@@ -190,6 +220,7 @@ function show(title, type, form = false) {
   if (!dialog.open) dialog.showModal();
 }
 function compose(type = "task", task = null) {
+  closeInspector();
   kind = type;
   editing = task;
   const [title, label, example] = types[type];
@@ -242,6 +273,7 @@ async function present(value = "") {
     });
     if (response.status === 503) {
       if (!value) {
+        closeInspector();
         show("Connect TaskDive", "task");
         $("#details").append(node("p", "Open TaskDive from the Windows tray. On a new PC, run the Windows setup script in the project folder first."),
           button("Reconnect", () => present()));
@@ -274,10 +306,18 @@ async function present(value = "") {
 function duration(ms) {
   return node("span", ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(2) + " s", "caption");
 }
-async function inspect(task) {
+async function inspect(task, focus = true) {
   selected = task;
-  show("Task details", taskType(task.name));
-  const panel = $("#details");
+  const inline = wide.matches && !dialog.open;
+  const panel = inline ? $("#run-details") : $("#details");
+  if (inline) {
+    inspector.hidden = false;
+    panel.replaceChildren();
+    syncInspector();
+    if (focus) $("#run-title").focus({ preventScroll: true });
+  } else {
+    show("Task details", taskType(task.name));
+  }
   const meta = node("div", "", "metadata");
   meta.append(stamp(task.created), badge(task));
   const name = node("p", task.name);
@@ -312,6 +352,13 @@ async function inspect(task) {
   }
 }
 
+$("#close-inspector").onclick = () => closeInspector(true);
+wide.addEventListener("change", () => {
+  if (!wide.matches) closeInspector(inspector.contains(document.activeElement));
+});
+inspector.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeInspector(true);
+});
 $("#new").onclick = () => compose();
 $("#spotlight").onclick = () => present();
 $("#dismiss").onclick = () => dialog.close();

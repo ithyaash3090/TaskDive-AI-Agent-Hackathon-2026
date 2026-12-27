@@ -8,11 +8,12 @@
 <span class="status" data-state="{{ item.status }}">{{ item.status }}</span>
 {%- endmacro %}
 <!doctype html>
-<html lang="en">
+<html lang="en" class="taskdive">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{{ page_title or pages[page][0] }} · TaskDive Studio</title>
+  <script src="/static/workspace/theme.js"></script>
   <link rel="stylesheet" href="/static/studio.css">
   {% block assets %}{% endblock %}
 </head>
@@ -41,7 +42,6 @@
   <main id="content">
     <header class="page-title">
       <div>
-        <p class="eyebrow">TaskDive Studio</p>
         <h1>{{ page_title or pages[page][0] }}</h1>
       </div>
       <span class="sample">{% if ledger_view %}{{ icon("shield") }}Local backend{% else %}{{ icon("flask") }}Sample data{% endif %}</span>
@@ -54,7 +54,7 @@
           <select id="run" name="run">
             {% if not run %}<option value="">Select a run</option>{% endif %}
             {% for slug, sample in runs.items() %}
-            <option value="{{ slug }}" {% if slug == key %}selected{% endif %}>{{ sample.id }} · {{ sample.name }}{% if page == 'audit' and ledger_view %} · {{ sample.source }}{% endif %}</option>
+            <option value="{{ slug }}" {% if slug == key %}selected{% endif %}>{{ sample.id }} · {{ sample.name }}{% if page == 'audit' and ledger_view %} · {{ 'Example' if sample.source == 'Recorded example' else sample.source }}{% endif %}</option>
             {% endfor %}
           </select>
           <button class="btn"{% if not runs %} disabled{% endif %}>Load</button>

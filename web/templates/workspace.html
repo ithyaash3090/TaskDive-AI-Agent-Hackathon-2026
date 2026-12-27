@@ -10,7 +10,6 @@
   <script src="/static/workspace/theme.js"></script>
   <link rel="stylesheet" href="/static/workspace/app.css">
   <script type="module" src="/static/workspace/app.js"></script>
-  <script type="module" src="/static/workspace/scatter.js"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -57,57 +56,69 @@
       </div>
     </div>
   </header>
-  <main>
+  <main id="main">
     <div class="heading">
       <h1>Workflows</h1>
       <button class="primary" id="new"><svg><use href="#plus"/></svg>New task</button>
     </div>
-    <section class="shortcuts" aria-label="Quick workflows">
-      <button class="tile note" data-kind="note">
-        <span class="art"><img src="/static/workspace/note.svg" alt=""></span>
-        <span class="launch"><svg><use href="#arrow"/></svg></span>
-        <strong>Quick note</strong><span>Write in Notepad</span>
-      </button>
-      <button class="tile calc" data-kind="calc">
-        <span class="art"><img src="/static/workspace/calc.svg" alt=""></span>
-        <span class="launch"><svg><use href="#arrow"/></svg></span>
-        <strong>Calculate</strong><span>Use Calculator</span>
-      </button>
-      <button class="tile windows" data-kind="windows">
-        <span class="art"><img src="/static/workspace/windows.svg" alt=""></span>
-        <span class="launch"><svg><use href="#arrow"/></svg></span>
-        <strong>Arrange windows</strong><span>Move or resize an app</span>
-      </button>
-    </section>
-    <section class="tasks" aria-label="Tasks">
-      <div class="tools">
-        <div class="views" role="group" aria-label="Task list">
-          <button id="recent" aria-pressed="true"><svg><use href="#clock"/></svg>Recent tasks</button>
-          <button id="saved" aria-pressed="false"><svg><use href="#bookmark"/></svg>Saved<span id="count" hidden></span></button>
+    <div class="workflow-layout">
+      <section class="tasks" aria-label="Tasks">
+        <div class="tools">
+          <div class="views" role="group" aria-label="Task list">
+            <button id="recent" aria-pressed="true"><svg><use href="#clock"/></svg>Recent tasks</button>
+            <button id="saved" aria-pressed="false"><svg><use href="#bookmark"/></svg>Saved<span id="count" hidden></span></button>
+          </div>
+          <div class="controls">
+            <label class="search"><svg><use href="#search"/></svg>
+              <input type="search" id="query" placeholder="Search tasks" aria-label="Search tasks" autocomplete="off" maxlength="100">
+            </label>
+            <label class="filter" title="Filter by status"><svg><use href="#filter"/></svg>
+              <select id="status" aria-label="Filter by status">
+                <option value="">All statuses</option>
+                <option value="running">In progress</option>
+                <option value="completed">Completed</option>
+                <option value="failed">Failed</option>
+                <option value="stopped">Stopped</option>
+              </select>
+            </label>
+          </div>
         </div>
-        <div class="controls">
-          <label class="search"><svg><use href="#search"/></svg>
-            <input type="search" id="query" placeholder="Search tasks" aria-label="Search tasks" autocomplete="off" maxlength="100">
-          </label>
-          <label class="filter" title="Filter by status"><svg><use href="#filter"/></svg>
-            <select id="status" aria-label="Filter by status">
-              <option value="">All statuses</option>
-              <option value="running">In progress</option>
-              <option value="completed">Completed</option>
-              <option value="failed">Failed</option>
-              <option value="stopped">Stopped</option>
-            </select>
-          </label>
+        <p id="notice" role="alert" hidden></p>
+        <div class="rows" id="list"></div>
+        <div class="empty" hidden>
+          <svg><use href="#task"/></svg><h2></h2><p></p><button class="secondary"></button>
         </div>
-      </div>
-      <p id="notice" role="alert" hidden></p>
-      <div class="rows" id="list"></div>
-      <div class="empty" hidden>
-        <svg><use href="#task"/></svg><h2></h2><p></p><button class="secondary"></button>
-      </div>
-      <button id="more" class="secondary" hidden>Show more</button>
-      <noscript>Enable JavaScript to manage tasks and connect to TaskDive.</noscript>
-    </section>
+        <button id="more" class="secondary" hidden>Show more</button>
+        <noscript>Enable JavaScript to manage tasks and connect to TaskDive.</noscript>
+      </section>
+      <aside class="quick-panel" aria-labelledby="quick-title">
+        <h2 id="quick-title">Quick workflows</h2>
+        <div class="shortcuts">
+          <button class="tile note" data-kind="note">
+            <svg aria-hidden="true"><use href="#note"/></svg>
+            <span><strong>Quick note</strong><small>Write in Notepad</small></span>
+            <svg class="launch" aria-hidden="true"><use href="#next"/></svg>
+          </button>
+          <button class="tile calc" data-kind="calc">
+            <svg aria-hidden="true"><use href="#calc"/></svg>
+            <span><strong>Calculate</strong><small>Use Calculator</small></span>
+            <svg class="launch" aria-hidden="true"><use href="#next"/></svg>
+          </button>
+          <button class="tile windows" data-kind="windows">
+            <svg aria-hidden="true"><use href="#windows"/></svg>
+            <span><strong>Arrange windows</strong><small>Move or resize an app</small></span>
+            <svg class="launch" aria-hidden="true"><use href="#next"/></svg>
+          </button>
+        </div>
+      </aside>
+    </div>
+    <aside id="run-inspector" class="run-inspector" aria-labelledby="run-title" hidden>
+      <header>
+        <h2 id="run-title" tabindex="-1">Task details</h2>
+        <button id="close-inspector" aria-label="Close task details"><svg aria-hidden="true"><use href="#close"/></svg></button>
+      </header>
+      <div id="run-details" class="task-details"></div>
+    </aside>
   </main>
   <dialog aria-labelledby="dialog-title">
     <header>
@@ -130,6 +141,7 @@
         </select></label>
       </div>
       <p class="caption" id="hint"></p>
+      <p id="handoff-status" role="status" hidden>TaskDive is offline. Start it from the Windows tray or save this task for later.</p>
       <details id="save-info">
         <summary>Save on this device</summary>
         <p>This browser will keep the full task until you remove it. Leave out passwords and sensitive details.</p>
@@ -140,7 +152,7 @@
         <button type="submit" class="primary">Open in TaskDive<svg><use href="#arrow"/></svg></button>
       </div>
     </form>
-    <div id="details" hidden></div>
+    <div id="details" class="task-details" hidden></div>
     <p role="alert" id="error" hidden></p>
   </dialog>
   <div class="toast" role="status" hidden></div>

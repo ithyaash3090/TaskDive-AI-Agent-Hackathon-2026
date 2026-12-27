@@ -84,29 +84,29 @@ QFrame#card { background: {{hud-fill}}; border: 1px solid {{line}}; border-radiu
 QLabel#title { font-size: 15px; font-weight: 600; }
 QLabel#hint, QLabel#trail, QLabel#mode { color: {{muted}}; font-size: 12px; }
 QLabel#recovery { color: {{ink}}; background: {{canvas}}; border: 1px solid {{line}};
-                  border-left: 3px solid {{accent}}; border-radius: {{r-control}};
+                  border-color: {{accent}}; border-radius: {{r-control}};
                   padding: {{space-2}} {{space-3}}; font-size: {{body}}; }
 QLabel#recovery[phase="healing"], QLabel#recovery[phase="retry"] {
-    background: {{commit-bg}}; border-left-color: {{commit}};
+    background: {{commit-bg}}; border-color: {{commit}};
 }
-QLabel#recovery[phase="restored"] { background: {{read-bg}}; border-left-color: {{read}}; }
+QLabel#recovery[phase="restored"] { background: {{read-bg}}; border-color: {{read}}; }
 QLabel#state { border-radius: 5px; padding: 3px 8px; font-size: 12px; font-weight: 600; }
 QLabel[tone="neutral"] { color: {{muted}}; background: {{inset}}; }
 QLabel[tone="work"] { color: {{accent}}; background: {{tint}}; }
 QLabel[tone="wait"] { color: {{commit}}; background: {{commit-bg}}; }
 QLabel[tone="done"] { color: {{read}}; background: {{read-bg}}; }
 QLabel[tone="error"] { color: {{danger}}; background: {{danger-bg}}; }
-QLineEdit, QPlainTextEdit { selection-background-color: {{primary}}; selection-color: white; }
-QLineEdit { font-size: 15px; border: 1px solid {{control}};
-            border-radius: 8px; background: {{surface}}; padding: 10px 12px; }
-QLineEdit:focus { border-color: {{muted}}; }
+QLineEdit, QPlainTextEdit { selection-background-color: {{primary}}; selection-color: {{on-primary}}; }
+QLineEdit { font-size: 16px; border: 1px solid {{control}};
+            border-radius: 6px; background: {{canvas}}; padding: 10px 12px; }
+QLineEdit:focus { border-color: {{accent}}; }
 QLineEdit:disabled { background: {{canvas}}; border-color: {{line}}; }
 QPushButton { border: 1px solid transparent; border-radius: 7px;
               padding: 6px 12px; background: {{inset}}; font-weight: 600; }
 QPushButton:hover { background: {{line}}; }
 QPushButton:pressed { background: {{tint}}; border-color: {{accent}}; }
 QPushButton:disabled { background: {{inset}}; color: {{muted}}; }
-QPushButton#primary { background: {{primary}}; color: white; }
+QPushButton#primary { background: {{primary}}; color: {{on-primary}}; }
 QPushButton#primary:hover { background: {{primary-hover}}; }
 QPushButton#primary:pressed { background: {{primary-hover}}; border-color: {{ink}}; }
 QPushButton#primary:disabled { background: {{inset}}; color: {{muted}}; }
@@ -625,7 +625,9 @@ class Spotlight(QWidget):
         if self.live:
             self.trail.setText(self.session.detail or "Enter to run")
         if reviewing:
-            self.trail.setText(self.session.breadcrumbs() or "External action")
+            self.trail.setText(
+                self.session.breadcrumbs() if self.session.steps else "Awaiting your decision"
+            )
             if not self.isVisible():
                 self.setAttribute(Qt.WA_ShowWithoutActivating, True)
                 self.show()

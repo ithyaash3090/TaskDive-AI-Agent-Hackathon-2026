@@ -1,0 +1,287 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-27T05:06:08Z",
+  "title": "Design System: TaskDive",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "canonical": "#101014",
+        "tonalRamp": ["oklch(15% 0.003 286)","oklch(26% 0.005 286)","oklch(38% 0.007 286)","oklch(49% 0.008 286)","oklch(61% 0.008 286)","oklch(72% 0.007 286)","oklch(84% 0.005 286)","oklch(95% 0.002 286)"]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#18181f",
+        "tonalRamp": ["oklch(15% 0.005 285)","oklch(26% 0.009 285)","oklch(38% 0.012 285)","oklch(49% 0.014 285)","oklch(61% 0.014 285)","oklch(72% 0.012 285)","oklch(84% 0.008 285)","oklch(95% 0.003 285)"]
+      },
+      "inset": {
+        "role": "neutral",
+        "displayName": "Inset",
+        "canonical": "#22222a",
+        "tonalRamp": ["oklch(15% 0.005 285)","oklch(26% 0.010 285)","oklch(38% 0.013 285)","oklch(49% 0.015 285)","oklch(61% 0.015 285)","oklch(72% 0.013 285)","oklch(84% 0.009 285)","oklch(95% 0.004 285)"]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "#32323d",
+        "tonalRamp": ["oklch(15% 0.007 285)","oklch(26% 0.013 285)","oklch(38% 0.017 285)","oklch(49% 0.019 285)","oklch(61% 0.019 285)","oklch(72% 0.017 285)","oklch(84% 0.012 285)","oklch(95% 0.005 285)"]
+      },
+      "control": {
+        "role": "neutral",
+        "displayName": "Control",
+        "canonical": "#707086",
+        "tonalRamp": ["oklch(15% 0.012 285)","oklch(26% 0.022 285)","oklch(38% 0.031 285)","oklch(49% 0.034 285)","oklch(61% 0.034 285)","oklch(72% 0.031 285)","oklch(84% 0.020 285)","oklch(95% 0.008 285)"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#edecf3",
+        "tonalRamp": ["oklch(15% 0.003 293)","oklch(26% 0.006 293)","oklch(38% 0.008 293)","oklch(49% 0.009 293)","oklch(61% 0.009 293)","oklch(72% 0.008 293)","oklch(84% 0.006 293)","oklch(95% 0.002 293)"]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#b7b6c4",
+        "tonalRamp": ["oklch(15% 0.007 289)","oklch(26% 0.013 289)","oklch(38% 0.018 289)","oklch(49% 0.020 289)","oklch(61% 0.020 289)","oklch(72% 0.018 289)","oklch(84% 0.012 289)","oklch(95% 0.005 289)"]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Accent",
+        "canonical": "#b5a4ff",
+        "tonalRamp": ["oklch(15% 0.045 292)","oklch(26% 0.084 292)","oklch(38% 0.116 292)","oklch(49% 0.129 292)","oklch(61% 0.129 292)","oklch(72% 0.116 292)","oklch(84% 0.077 292)","oklch(95% 0.032 292)"]
+      },
+      "on-accent": {
+        "role": "neutral",
+        "displayName": "On Accent",
+        "canonical": "#171325",
+        "tonalRamp": ["oklch(15% 0.012 293)","oklch(26% 0.023 293)","oklch(38% 0.032 293)","oklch(49% 0.036 293)","oklch(61% 0.036 293)","oklch(72% 0.032 293)","oklch(84% 0.021 293)","oklch(95% 0.009 293)"]
+      },
+      "tint": {
+        "role": "neutral",
+        "displayName": "Tint",
+        "canonical": "#302842",
+        "tonalRamp": ["oklch(15% 0.017 298)","oklch(26% 0.031 298)","oklch(38% 0.043 298)","oklch(49% 0.047 298)","oklch(61% 0.047 298)","oklch(72% 0.043 298)","oklch(84% 0.028 298)","oklch(95% 0.012 298)"]
+      },
+      "focus": {
+        "role": "neutral",
+        "displayName": "Focus",
+        "canonical": "#c6b6ff",
+        "tonalRamp": ["oklch(15% 0.036 294)","oklch(26% 0.067 294)","oklch(38% 0.092 294)","oklch(49% 0.103 294)","oklch(61% 0.103 294)","oklch(72% 0.092 294)","oklch(84% 0.062 294)","oklch(95% 0.026 294)"]
+      },
+      "positive": {
+        "role": "secondary",
+        "displayName": "Positive",
+        "canonical": "#6ce4b7",
+        "tonalRamp": ["oklch(15% 0.045 166)","oklch(26% 0.083 166)","oklch(38% 0.114 166)","oklch(49% 0.127 166)","oklch(61% 0.127 166)","oklch(72% 0.114 166)","oklch(84% 0.076 166)","oklch(95% 0.032 166)"]
+      },
+      "success-bg": {
+        "role": "neutral",
+        "displayName": "Success Bg",
+        "canonical": "#17372f",
+        "tonalRamp": ["oklch(15% 0.014 175)","oklch(26% 0.027 175)","oklch(38% 0.037 175)","oklch(49% 0.041 175)","oklch(61% 0.041 175)","oklch(72% 0.037 175)","oklch(84% 0.025 175)","oklch(95% 0.010 175)"]
+      },
+      "danger": {
+        "role": "secondary",
+        "displayName": "Danger",
+        "canonical": "#ff98aa",
+        "tonalRamp": ["oklch(15% 0.044 9)","oklch(26% 0.081 9)","oklch(38% 0.112 9)","oklch(49% 0.125 9)","oklch(61% 0.125 9)","oklch(72% 0.112 9)","oklch(84% 0.075 9)","oklch(95% 0.031 9)"]
+      },
+      "danger-bg": {
+        "role": "neutral",
+        "displayName": "Danger Bg",
+        "canonical": "#422433",
+        "tonalRamp": ["oklch(15% 0.018 349)","oklch(26% 0.033 349)","oklch(38% 0.046 349)","oklch(49% 0.051 349)","oklch(61% 0.051 349)","oklch(72% 0.046 349)","oklch(84% 0.030 349)","oklch(95% 0.013 349)"]
+      },
+      "commit": {
+        "role": "secondary",
+        "displayName": "Commit",
+        "canonical": "#f4c27a",
+        "tonalRamp": ["oklch(15% 0.037 76)","oklch(26% 0.069 76)","oklch(38% 0.096 76)","oklch(49% 0.106 76)","oklch(61% 0.106 76)","oklch(72% 0.096 76)","oklch(84% 0.064 76)","oklch(95% 0.027 76)"]
+      },
+      "commit-bg": {
+        "role": "neutral",
+        "displayName": "Commit Bg",
+        "canonical": "#3a2c20",
+        "tonalRamp": ["oklch(15% 0.010 62)","oklch(26% 0.019 62)","oklch(38% 0.026 62)","oklch(49% 0.029 62)","oklch(61% 0.029 62)","oklch(72% 0.026 62)","oklch(84% 0.017 62)","oklch(95% 0.007 62)"]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Workflows heading"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Workflows body copy"
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Shared captions"
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Code and technical values"
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow",
+        "value": "0 4px 14px #00000012",
+        "purpose": "Dark Workflows fields and lists"
+      },
+      {
+        "name": "lift",
+        "value": "0 2px 4px #00000036",
+        "purpose": "Selected theme"
+      },
+      {
+        "name": "dialog",
+        "value": "0 24px 96px #09051f38, inset 0 1px #ffffff12",
+        "purpose": "Dark Workflows modal"
+      }
+    ],
+    "motion": [
+      {
+        "name": "quick",
+        "value": "140ms",
+        "purpose": "Button transitions"
+      },
+      {
+        "name": "arrive",
+        "value": "240ms cubic-bezier(.16,1,.3,1)",
+        "purpose": "Dialog entry when motion is enabled"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "container",
+        "value": "990px"
+      },
+      {
+        "name": "inspector",
+        "value": "860px"
+      },
+      {
+        "name": "starters",
+        "value": "724px"
+      },
+      {
+        "name": "search",
+        "value": "540px"
+      },
+      {
+        "name": "editor",
+        "value": "390px"
+      },
+      {
+        "name": "icons",
+        "value": "365px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Workflows action for new task.",
+      "html": "<button class=\"ds-btn\"><svg width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\" aria-hidden=\"true\"><path d=\"M12 5v14M5 12h14\"/></svg>New task</button>",
+      "css": ".ds-btn{display:inline-flex;gap:8px;align-items:center;min-height:36px;padding:0 17px;border-radius:6px;font:560 14px/1.5 Geist,\"Segoe UI\",sans-serif;letter-spacing:-.15px;background:var(--accent,#b5a4ff);color:var(--on-accent,#171325);border:1px solid transparent;cursor:pointer}.ds-btn:hover,.ds-btn:active{background:color-mix(in srgb,var(--accent,#b5a4ff) 85%,var(--ink,#edecf3))}.ds-btn:disabled{opacity:.65;cursor:wait}.ds-btn:focus-visible{outline:3px solid var(--focus,#c6b6ff);outline-offset:3px}"
+    },
+    {
+      "name": "Secondary button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Workflows action for cancel.",
+      "html": "<button class=\"ds-btn\">Cancel</button>",
+      "css": ".ds-btn{display:inline-flex;gap:8px;align-items:center;min-height:36px;padding:0 17px;border-radius:6px;font:560 14px/1.5 Geist,\"Segoe UI\",sans-serif;letter-spacing:-.15px;background:var(--surface,#18181f);color:var(--ink,#edecf3);border:1px solid var(--control,#707086);box-shadow:0 4px 14px #00000012;cursor:pointer}.ds-btn:hover,.ds-btn:active{background:var(--inset,#22222a)}.ds-btn:disabled{opacity:.65;cursor:wait}.ds-btn:focus-visible{outline:3px solid var(--focus,#c6b6ff);outline-offset:3px}"
+    },
+    {
+      "name": "Danger button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Workflows action for delete.",
+      "html": "<button class=\"ds-btn\">Delete</button>",
+      "css": ".ds-btn{display:inline-flex;gap:8px;align-items:center;min-height:36px;padding:0 17px;border-radius:6px;font:560 14px/1.5 Geist,\"Segoe UI\",sans-serif;letter-spacing:-.15px;background:var(--surface,#18181f);color:var(--danger,#ff98aa);border:1px solid var(--control,#707086);box-shadow:0 4px 14px #00000012;cursor:pointer}.ds-btn:hover,.ds-btn:active{background:var(--danger-bg,#422433)}.ds-btn:disabled{opacity:.65;cursor:wait}.ds-btn:focus-visible{outline:3px solid var(--focus,#c6b6ff);outline-offset:3px}"
+    },
+    {
+      "name": "Search",
+      "kind": "input",
+      "refersTo": "search",
+      "description": "Filter the task list.",
+      "html": "<label class=\"ds-search\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\" aria-hidden=\"true\"><path d=\"M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6\"/></svg><input aria-label=\"Search tasks\" placeholder=\"Search tasks\"></label>",
+      "css": ".ds-search{box-sizing:border-box;display:flex;align-items:center;gap:9px;background:var(--surface,#18181f);color:var(--muted,#b7b6c4);border:1px solid var(--control,#707086);border-radius:6px;width:220px;height:39px;padding:0 12px;box-shadow:0 4px 14px #00000012}.ds-search input{background:none;color:var(--ink,#edecf3);font:400 13px/1.5 Geist,\"Segoe UI\",sans-serif;min-width:0;border:0;outline:0;padding:0}.ds-search input::placeholder{color:#9796a8}.ds-search:focus-within,.ds-search:active,.ds-search:has(:focus-visible){border-color:var(--focus,#c6b6ff);box-shadow:0 0 0 3px var(--tint,#302842)}"
+    },
+    {
+      "name": "Task views",
+      "kind": "nav",
+      "refersTo": "view-active",
+      "description": "Keep the selected view visible.",
+      "html": "<nav class=\"ds-nav\"><button class=\"ds-btn\" aria-pressed=\"true\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\" aria-hidden=\"true\"><path d=\"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2\"/></svg>Recent tasks</button><button class=\"ds-btn\" aria-pressed=\"false\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\" aria-hidden=\"true\"><path d=\"M6 21V4h12v17l-6-4Z\"/></svg>Saved</button></nav>",
+      "css": ".ds-nav{display:flex;gap:7px}.ds-btn{display:inline-flex;align-items:center;gap:8px;height:39px;padding:0 14px;border:0;border-radius:6px;color:var(--muted,#b7b6c4);background:transparent;font:550 14px/1.5 Geist,\"Segoe UI\",sans-serif;cursor:pointer}.ds-btn[aria-pressed=true]{font-weight:610;background:var(--tint,#302842);color:var(--accent,#b5a4ff)}.ds-btn:hover,.ds-btn:active{color:var(--accent,#b5a4ff)}.ds-btn:focus-visible{outline:3px solid var(--focus,#c6b6ff);outline-offset:3px}"
+    },
+    {
+      "name": "Completed run",
+      "kind": "chip",
+      "refersTo": "completed",
+      "description": "Show a recorded outcome.",
+      "html": "<span class=\"ds-done\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\" aria-hidden=\"true\"><path d=\"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8 12l3 3 5-6\"/></svg>Completed</span>",
+      "css": ".ds-done{display:inline-flex;align-items:center;gap:5px;padding:5px 10px 5px 8px;border-radius:30px;background:var(--success-bg,#17372f);color:var(--positive,#6ce4b7);font:550 12px/1.5 Geist,\"Segoe UI\",sans-serif}"
+    },
+    {
+      "name": "External commit",
+      "kind": "chip",
+      "refersTo": "external-commit",
+      "description": "Identify an external consequence.",
+      "html": "<span class=\"ds-risk\">External commit</span>",
+      "css": ".ds-risk{display:inline-flex;align-items:center;gap:8px;padding:3px 9px;border-radius:6px;background:var(--commit-bg,#3a2c20);color:var(--commit,#f4c27a);font:600 12px/1.5 Geist,\"Segoe UI\",sans-serif}.ds-risk::before{content:\"\";width:8px;height:8px;background:currentColor;transform:rotate(45deg)}"
+    },
+    {
+      "name": "Run inspector",
+      "kind": "card",
+      "refersTo": "inspector",
+      "description": "Read steps next to the selected run.",
+      "html": "<aside class=\"ds-panel\"><header>Quick note<button class=\"ds-btn\" aria-label=\"Close\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\" aria-hidden=\"true\"><path d=\"M6 6l12 12M6 18 18 6\"/></svg></button></header><p>Write in Notepad</p></aside>",
+      "css": ".ds-panel{background:var(--surface,#18181f);border:1px solid var(--line,#32323d);border-radius:10px;padding:14px;max-width:290px;color:var(--ink,#edecf3);font:530 14px/1.5 Geist,\"Segoe UI\",sans-serif}.ds-panel header{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:700;border-bottom:1px solid var(--line,#32323d);padding-bottom:8px}.ds-panel p{margin:16px 0}.ds-btn{color:inherit;background:transparent;border:0;width:36px;height:36px;border-radius:6px;cursor:pointer}.ds-btn:hover,.ds-btn:active{background:var(--inset,#22222a)}.ds-btn:focus-visible{outline:3px solid var(--focus,#c6b6ff);outline-offset:3px}"
+    },
+    {
+      "name": "Shortcut key",
+      "kind": "custom",
+      "refersTo": "keycap",
+      "description": "Show the shortcut beside its action.",
+      "html": "<kbd class=\"ds-key\">Alt</kbd>",
+      "css": ".ds-key{background:var(--surface,#18181f);color:var(--muted,#b7b6c4);border:1px solid var(--control,#707086);border-bottom-width:2px;border-radius:5px;padding:1px 5px;font:500 11px/16px Geist,sans-serif}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Operator's Console",
+    "overview": "Keep the command, its consequence and the evidence in reading order. In Workflows, selecting a run keeps its row visible while the inspector shows the recorded steps.\n\nA charcoal canvas frames compact lists and opaque command surfaces. Shortcut keys sit beside the action they trigger. Color helps an operator locate a decision, while text explains what will happen.",
+    "keyCharacteristics": [
+      "Lavender selection on a charcoal surface",
+      "Labeled states with distinct outline icons or geometric markers",
+      "Shared list borders and inset dividers"
+    ],
+    "rules": [
+      {
+        "name": "The State Label Rule",
+        "body": "Pair each status color with a readable label and a distinct marker so the meaning survives a change of theme.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep the 3px keyboard focus outline visible on action buttons.",
+      "Do respect reduced motion by removing transitions and dialog entrance movement."
+    ],
+    "donts": [
+      "Don't use a completed status to represent permission for an external action.",
+      "Don't carry the specimen HUD blur into the opaque operating surfaces."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "19541d9d16841eacedf087d3d881ceadda1573855ce10d1c8651c30d7a6ce8d4"
+  }
+}

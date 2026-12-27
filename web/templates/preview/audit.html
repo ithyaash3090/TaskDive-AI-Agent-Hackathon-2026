@@ -12,22 +12,30 @@
 {% if audit_error %}
 <div class="panel notice audit-empty" data-tone="error" role="alert"><p>{{ audit_error }}</p><a class="btn" href="/audit">Reload Audit Inspector</a></div>
 {% elif not run %}
-<div class="panel audit-empty"><h2>No audit run selected</h2><p class="muted">Choose a recorded example or a run from the local ledger.</p></div>
+<div class="panel audit-empty"><h2>No audit run selected</h2><p class="muted">Choose a recorded example or a run from the local ledger.</p>
+  {% if runs %}
+  <ul class="audit-suggestions">
+    {% for slug, example in runs.items() %}
+    <li><a href="/audit?run={{ slug | urlencode }}">{{ example.name }}</a><span class="caption muted">{{ example.source }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>
 {% else %}
 <header class="audit-run-title">
   <h2>{{ run.name }}</h2>
   <p class="muted">{{ run.source }} · <span class="mono">{{ run.id }}</span></p>
 </header>
-<dl class="audit-metrics" aria-label="Run telemetry">
-  <div class="panel">
+<dl class="audit-metrics panel" aria-label="Run telemetry">
+  <div>
     <dt>{{ "Sample step time" if frame_available else "Logged step time" }}</dt>
     <dd>{{ "%g"|format(total_ms) ~ " ms" if timed else "Unavailable" }}
       <span class="metric-note muted">{{ timed }} of {{ run.steps|length }} steps timed{% if run.elapsed is defined and run.elapsed is not none %} · {{ "%g"|format(run.elapsed) }} ms elapsed{% endif %}</span>
     </dd>
   </div>
-  <div class="panel"><dt>UIA fast path</dt><dd>{{ uia }}<span class="metric-note muted">Steps with this route</span></dd></div>
-  <div class="panel"><dt>Vision crops</dt><dd>{{ vision }}<span class="metric-note muted">Steps with this route</span></dd></div>
-  <div class="panel">
+  <div><dt>UIA fast path</dt><dd>{{ uia }}<span class="metric-note muted">Steps with this route</span></dd></div>
+  <div><dt>Vision crops</dt><dd>{{ vision }}<span class="metric-note muted">Steps with this route</span></dd></div>
+  <div>
     <dt>Cloud egress</dt>
     <dd{% if run.egress is not none %} class="egress-recorded"{% endif %}>{{ "%g"|format(run.egress) ~ " KB" if run.egress is not none else "Unmeasured" }}
       <span class="metric-note muted">{{ "Recorded for this run" if run.egress is not none else "No confirmed measurement" }}</span>
@@ -85,11 +93,12 @@
     </ol>
   </section>
   <section class="panel run-card" id="step-detail" aria-labelledby="step-title" tabindex="-1">
-    <p class="eyebrow">Step {{ step }} of {{ run.steps|length }}</p>
     <h2 id="step-title">{{ current.name }}</h2>
+    <p class="caption muted step-position">Step {{ step }} of {{ run.steps|length }}</p>
     {% if current.risk in risks %}{{ risk(current) }}{% endif %}
     {% if current.detail %}<p class="detail">{{ current.detail }}</p>{% endif %}
     <p id="audit-outside-filter" class="caption muted" hidden>This step is outside the current filters.</p>
+    {% if frame_available %}{% include "audit_frames.html" %}{% endif %}
     <details class="audit-drawer" open>
       <summary>Step details</summary>
       <dl class="facts">
@@ -137,10 +146,9 @@
       {% endif %}
     </section>
     {% endif %}
-    {% if frame_available %}<a class="btn primary" href="/sandbox?run={{ key | urlencode }}&amp;step={{ step }}">{{ icon("play") }}View frame</a>{% endif %}
+    {% if frame_available %}<a class="btn" href="/sandbox?run={{ key | urlencode }}&amp;step={{ step }}">{{ icon("play") }}Open step in Replay</a>{% endif %}
   </section>
 </div>
-{% if frame_available %}{% include "audit_frames.html" %}{% endif %}
 {% endif %}
 {% endif %}
 {% endblock %}

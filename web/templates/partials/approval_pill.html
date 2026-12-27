@@ -66,7 +66,7 @@
       type="button"
       class="approval-pill__btn approval-pill__btn--approve"
       {% if is_editing and val_state != "valid" %}disabled{% endif %}>
-      <span>{{ "Request review" if is_editing else "Approve" }}</span>
+      <span>{{ "Request review" if is_editing else (action_title if sample_only and action_title else "Approve") }}</span>
       <kbd class="keycap">{{ "Ctrl+Enter" if is_editing else "Enter" }}</kbd>
     </button>
   </div>
