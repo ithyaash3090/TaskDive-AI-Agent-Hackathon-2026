@@ -80,7 +80,7 @@ function persist(items) {
 function taskType(name) {
   if (/\b(snap|move|restore|left|right|maximize|minimize|arrange)\b/i.test(name)) return "windows";
   if (/note ?pad|text editor/i.test(name)) return "note";
-  if (/calc|\d\s*[*/+×÷-]\s*\d/i.test(name)) return "calc";
+  if (/calc|(?:\d|\))\s*(?:[*/+×÷-]|x\s*[\d(])/i.test(name)) return "calc";
   return "task";
 }
 function status(task) {
@@ -208,6 +208,77 @@ function compose(type = "task", task = null) {
   show(task ? "Saved task" : title, type, true);
   (windows ? $("#application") : prompt).focus();
 }
+function normalizeCalculation(text) {
+  let expr = text.replace(/−/g, "-").replace(/×/g, "*").replace(/÷/g, "/")
+    .replace(/[\[{]/g, "(").replace(/[\]}]/g, ")")
+    .replace(/\bplus\b/gi, "+").replace(/\bminus\b/gi, "-")
+    .replace(/\b(?:times|multiplied\s+by)\b/gi, "*")
+    .replace(/\b(?:divided\s+by|over)\b/gi, "/")
+    .replace(/([\d)])\s*\bof\b\s*(?=[\d(])/gi, "$1*")
+    .replace(/([\d)])\s*x\s*(?=[\d(+-])/gi, "$1*")
+    .replace(/(\d)\s*(?=\()/g, "$1*").replace(/\)\s*(?=[\d(])/g, ")*")
+    .replace(/\s+/g, "");
+  return expr;
+}
+function evaluateCalculation(expression) {
+  if (!expression || expression.length > 128 || !/^[0-9+\-*/().]+$/.test(expression))
+    throw new Error("Enter an arithmetic expression such as 24 × 34 or 24 × (65 - 55) + 43.");
+  const tokens = expression.match(/\d+(?:\.\d+)?|[+\-*/()]|./g) || [];
+  if (tokens.join("") !== expression)
+    throw new Error("Enter an arithmetic expression such as 24 × 34 or 24 × (65 - 55) + 43.");
+  let pos = 0, binaryOps = 0;
+  function parseExpr() {
+    let val = parseTerm();
+    while (pos < tokens.length && (tokens[pos] === "+" || tokens[pos] === "-")) {
+      const op = tokens[pos++];
+      binaryOps++;
+      const rhs = parseTerm();
+      val = op === "+" ? val + rhs : val - rhs;
+    }
+    return val;
+  }
+  function parseTerm() {
+    let val = parseFactor();
+    while (pos < tokens.length && (tokens[pos] === "*" || tokens[pos] === "/")) {
+      const op = tokens[pos++];
+      binaryOps++;
+      const rhs = parseFactor();
+      if (op === "*") val *= rhs;
+      else {
+        if (rhs === 0) throw new Error("Can’t divide by zero.");
+        val /= rhs;
+      }
+    }
+    return val;
+  }
+  function parseFactor() {
+    if (pos < tokens.length && (tokens[pos] === "+" || tokens[pos] === "-")) {
+      const sign = tokens[pos++];
+      const val = parseFactor();
+      return sign === "-" ? -val : val;
+    }
+    return parsePrimary();
+  }
+  function parsePrimary() {
+    const tok = tokens[pos];
+    if (tok === "(") {
+      pos++;
+      const val = parseExpr();
+      if (tokens[pos] !== ")")
+        throw new Error("Enter an arithmetic expression such as 24 × 34 or 24 × (65 - 55) + 43.");
+      pos++;
+      return val;
+    }
+    if (tok && /^\d{1,12}(?:\.\d{1,10})?$/.test(tok)) {
+      pos++;
+      return Number(tok);
+    }
+    throw new Error("Enter an arithmetic expression such as 24 × 34 or 24 × (65 - 55) + 43.");
+  }
+  parseExpr();
+  if (pos !== tokens.length || binaryOps < 1 || binaryOps > 24)
+    throw new Error("Enter an arithmetic expression such as 24 × 34 or 24 × (65 - 55) + 43.");
+}
 function command() {
   const text = prompt.value.trim();
   let value = text;
@@ -217,10 +288,8 @@ function command() {
     if (text.length > 512 || text.includes('"')) throw new Error("Use up to 512 characters without double quotes.");
     value = 'Open Notepad and type "' + text + '"';
   } else if (kind === "calc") {
-    const expression = text.replace(/[×x]/gi, "*").replaceAll("÷", "/").replace(/\s*([+*/-])\s*/g, "$1");
-    if (!/^\d{1,12}(?:\.\d{1,10})?(?:[+*/-]\d{1,12}(?:\.\d{1,10})?){1,5}$/.test(expression))
-      throw new Error("Enter a simple calculation such as 24 × 34.");
-    if (/\/0+(?:\.0+)?(?=[+*/-]|$)/.test(expression)) throw new Error("Can’t divide by zero.");
+    const expression = normalizeCalculation(text);
+    evaluateCalculation(expression);
     value = "Open Calculator and calculate " + expression;
   } else if (kind === "windows") {
     const app = $("#application").value, mode = $("#position").value;

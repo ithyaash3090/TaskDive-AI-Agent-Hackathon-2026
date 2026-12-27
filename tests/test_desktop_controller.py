@@ -21,6 +21,8 @@ from taskdive.agents.desktop_plan import (
 from taskdive.agents.windows_desktop import (
     GuardedInput,
     WindowsDesktop,
+    _calculator_button_ids,
+    _requires_scientific_calculator,
     changed,
     locate_control,
     matches_result,
@@ -178,6 +180,57 @@ def test_natural_arithmetic_is_checked_before_and_after():
     assert matches_result("1000/3", "333.333333333333")
     assert not matches_result("6*7", "41")
     assert not matches_result("6*7", "Error")
+
+
+def test_bodmas_arithmetic_parsing_evaluation_and_calculator_buttons():
+    plan = compile_command("24x34x(65-55)+43", None, PIIEnclave())
+    assert plan.steps == [Action(action="calculate", value="24*34*(65-55)+43")]
+    assert matches_result("24*34*(65-55)+43", "8,203")
+    assert not matches_result("24*34*(65-55)+43", "100")
+
+    implicit_plan = compile_command(
+        "open calculator and calculate 2(3+4) + 5", None, PIIEnclave()
+    )
+    assert implicit_plan.steps == [
+        Action(action="open", value="calculator"),
+        Action(action="calculate", value="2*(3+4)+5"),
+    ]
+    assert matches_result("2*(3+4)+5", "19")
+
+    neg_plan = compile_command("calculate (-5 + 3) * 2", None, PIIEnclave())
+    assert neg_plan.steps == [Action(action="calculate", value="(-5+3)*2")]
+    assert matches_result("(-5+3)*2", "−4")
+    assert matches_result("(5-5)*2", "0")
+
+    with pytest.raises(DesktopError, match="zero"):
+        compile_command("calculate 1 / (5 - 5)", None, PIIEnclave())
+
+    assert _requires_scientific_calculator("24*34*(65-55)+43") is True
+    assert _requires_scientific_calculator("4+5*3") is True
+    assert _requires_scientific_calculator("24*34") is False
+    assert _calculator_button_ids("(-5+3)*2") == [
+        "openParenthesisButton",
+        "num5Button",
+        "negateButton",
+        "plusButton",
+        "num3Button",
+        "closeParenthesisButton",
+        "multiplyButton",
+        "num2Button",
+        "equalButton",
+    ]
+    assert _calculator_button_ids("-(3+4)") == [
+        "openParenthesisButton",
+        "num0Button",
+        "minusButton",
+        "openParenthesisButton",
+        "num3Button",
+        "plusButton",
+        "num4Button",
+        "closeParenthesisButton",
+        "closeParenthesisButton",
+        "equalButton",
+    ]
 
 
 def test_local_server_identity_and_schema():

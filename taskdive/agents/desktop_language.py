@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 import re
 
 from rapidfuzz import fuzz
@@ -140,10 +141,116 @@ TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "nin
 NUMBERS.update({name: i * 10 for i, name in enumerate(TENS, 2)})
 NUMBER_WORD = re.compile(r"\b(?:" + "|".join(NUMBERS) + r")\b")
 NUM = r"(\d+(?:\.\d+)?)"
+_CALC_TOKEN_RE = re.compile(r"\d+(?:\.\d+)?|[+\-*/()]|.")
+_CALC_NUM_RE = re.compile(r"\d{1,12}(?:\.\d{1,10})?")
+
+
+def normalize_arithmetic_text(text: str, *, allow_brackets: bool = True) -> str:
+    """Normalize arithmetic operators, BODMAS 'of', 'x', and implicit multiplication."""
+    lowered = text.lower().translate(str.maketrans("×÷−", "*/-"))
+    if allow_brackets and "[text_" not in lowered:
+        lowered = re.sub(
+            r"\[(?=[\d\s+\-*/().x×÷−]*\])",
+            "(",
+            lowered,
+        )
+        lowered = re.sub(r"\{(?=[\d\s+\-*/().x×÷−]*\})", "(", lowered)
+        lowered = lowered.replace("]", ")").replace("}", ")")
+    for words, op in (
+        ("plus", "+"),
+        ("minus", "-"),
+        ("times|multiplied by", "*"),
+        ("divided by|over", "/"),
+    ):
+        lowered = re.sub(rf"\b(?:{words})\b", op, lowered)
+    lowered = re.sub(r"(?<=[\d)])\s*\bof\b\s*(?=[\d(])", "*", lowered)
+    lowered = re.sub(r"(?<=[\d)])\s*x\s*(?=[\d(+-])", "*", lowered)
+    lowered = re.sub(r"(?<=\d)\s*(?=\()", "*", lowered)
+    lowered = re.sub(r"(?<=\))\s*(?=[\d(])", "*", lowered)
+    return re.sub(r"\s+", "", lowered)
+
+
+def evaluate_arithmetic(
+    expression: str, *, allow_zero_division: bool = False
+) -> Decimal:
+    """Parse and evaluate a BODMAS arithmetic expression safely with Decimal."""
+    if (
+        not expression
+        or len(expression) > 128
+        or not re.fullmatch(r"[0-9+\-*/().]+", expression)
+    ):
+        raise ValueError("Invalid arithmetic expression.")
+    tokens = _CALC_TOKEN_RE.findall(expression)
+    if "".join(tokens) != expression:
+        raise ValueError("Invalid arithmetic token.")
+    pos = 0
+    binary_ops = 0
+
+    def parse_expr() -> Decimal:
+        nonlocal pos, binary_ops
+        value = parse_term()
+        while pos < len(tokens) and tokens[pos] in ("+", "-"):
+            op = tokens[pos]
+            pos += 1
+            binary_ops += 1
+            rhs = parse_term()
+            value = value + rhs if op == "+" else value - rhs
+        return value
+
+    def parse_term() -> Decimal:
+        nonlocal pos, binary_ops
+        value = parse_factor()
+        while pos < len(tokens) and tokens[pos] in ("*", "/"):
+            op = tokens[pos]
+            pos += 1
+            binary_ops += 1
+            rhs = parse_factor()
+            if op == "*":
+                value *= rhs
+            elif rhs == 0:
+                if not allow_zero_division:
+                    raise ZeroDivisionError("Division by zero is undefined.")
+                value = Decimal(0)
+            else:
+                value /= rhs
+        return value
+
+    def parse_factor() -> Decimal:
+        nonlocal pos
+        if pos < len(tokens) and tokens[pos] in ("+", "-"):
+            sign = tokens[pos]
+            pos += 1
+            val = parse_factor()
+            return -val if sign == "-" else val
+        return parse_primary()
+
+    def parse_primary() -> Decimal:
+        nonlocal pos
+        if pos >= len(tokens):
+            raise ValueError("Unexpected end of arithmetic expression.")
+        tok = tokens[pos]
+        if tok == "(":
+            pos += 1
+            val = parse_expr()
+            if pos >= len(tokens) or tokens[pos] != ")":
+                raise ValueError("Unbalanced parentheses.")
+            pos += 1
+            return val
+        if _CALC_NUM_RE.fullmatch(tok):
+            pos += 1
+            return Decimal(tok)
+        raise ValueError("Invalid primary token.")
+
+    result = parse_expr()
+    if pos != len(tokens) or not (1 <= binary_ops <= 24):
+        raise ValueError("Invalid or incomplete arithmetic expression.")
+    return result
 
 
 def arithmetic(text: str) -> str | None:
     """Only convert complete expressions. Preserve operand order for subtraction."""
+    if "[text_" in text:
+        return None
     text = re.sub(
         r"^(?:what is|what's|how much is|calculate|compute|work out|evaluate|perform|do)\s+",
         "",
@@ -165,20 +272,15 @@ def arithmetic(text: str) -> str | None:
         if m := re.fullmatch(pattern, text):
             a, b = m.groups()
             return b + op + a if reverse else a + op + b
-    for words, op in [
-        ("plus", "+"),
-        ("minus", "-"),
-        ("times|multiplied by", "*"),
-        ("divided by|over", "/"),
-    ]:
-        text = re.sub(rf"\b(?:{words})\b", op, text)
-    text = text.translate(str.maketrans("×÷−x", "*/-*"))
     # "add 1+1" already includes the operator. Never discard a conflicting verb.
-    if re.fullmatch(rf"add {NUM}(?:\s*\+\s*{NUM}){{1,5}}", text):
+    if re.fullmatch(r"add [\d.(+\s)]+", text):
         text = text.removeprefix("add ")
-    if re.fullmatch(rf"{NUM}(?:\s*[-+*/]\s*{NUM}){{1,5}}", text):
-        return text.replace(" ", "")
-    return None
+    normalized = normalize_arithmetic_text(text)
+    try:
+        evaluate_arithmetic(normalized, allow_zero_division=True)
+    except ValueError:
+        return None
+    return normalized
 
 
 _NOISE_SPAN_WORDS = frozenset(
@@ -261,7 +363,8 @@ def _phrase(original, token, apps, menus):
     if expression := arithmetic(text):
         return "calculate " + expression
     if re.fullmatch(
-        r"(?:perform|do|add|calculate|compute|evaluate) \d[\d .+*/×÷−x-]*", text
+        r"(?:perform|do|add|calculate|compute|evaluate) [\d(\[][\d .+*/×÷−x()\[\]-]*",
+        text,
     ):
         raise RejectedCommand("Use a complete calculation, such as 1+1.")
     # Only a complete expression above can make "do ..." a direct command.

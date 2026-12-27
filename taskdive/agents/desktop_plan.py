@@ -24,6 +24,8 @@ from taskdive.agents.desktop_language import (
     DesktopError,
     RejectedCommand,
     correct_command_typos,
+    evaluate_arithmetic,
+    normalize_arithmetic_text,
     normalize_request,
 )
 from taskdive.agents.sample_text import sample_request
@@ -273,29 +275,22 @@ def _prepare(command: str, enclave: PIIEnclave) -> tuple[str, str | None]:
 
 def _expression(value: str, safe: str) -> str:
     """Require the requested numbers and operators, in order, without evaluating code."""
-
-    def normalize(text):
-        text = text.lower().translate(str.maketrans("×÷−", "*/-"))
-        for operator, words in (
-            ("+", "plus"),
-            ("-", "minus"),
-            ("*", "times|multiplied by|x"),
-            ("/", "divided by|over"),
-        ):
-            text = re.sub(rf"\b(?:{words})\b", operator, text)
-        return re.sub(r"(?<=\d)x(?=\d)", "*", text).replace(" ", "")
-
-    expression = normalize(value)
-    number = r"[0-9]{1,12}(?:\.[0-9]{1,10})?"
-    if not re.fullmatch(rf"{number}(?:[+*/-]{number}){{1,5}}", expression):
-        raise DesktopError("Use a simple arithmetic expression, such as 12 + 6.")
-    requested = normalize(safe)
+    expression = normalize_arithmetic_text(value)
+    try:
+        evaluate_arithmetic(expression, allow_zero_division=True)
+    except ValueError as exc:
+        raise DesktopError(
+            "Use an arithmetic expression, such as 12 + 6 or 24 × (65 - 55)."
+        ) from exc
+    requested = normalize_arithmetic_text(safe, allow_brackets=False)
     if expression not in requested or re.findall(r"\d+", expression) != re.findall(
         r"\d+", safe
     ):
         raise DesktopError("Couldn’t verify the calculation. Use digits and operators.")
-    if re.search(r"/0+(?:\.0+)?(?=[+*/-]|$)", expression):
-        raise DesktopError("Division by zero is undefined.")
+    try:
+        evaluate_arithmetic(expression, allow_zero_division=False)
+    except ZeroDivisionError as exc:
+        raise DesktopError("Division by zero is undefined.") from exc
     return expression
 
 
@@ -326,7 +321,11 @@ def _confirm_steps(plan: Plan, safe: str, token: str | None) -> None:
     }
     if token:
         requested.add("type")
-    if re.search(r"\b(?:calculate|compute|evaluate)\b|\d\s*[+*/×÷-]\s*\d", safe, re.I):
+    if re.search(
+        r"\b(?:calculate|compute|evaluate)\b|(?:\d|\))\s*(?:[+*/×÷-]|x(?=[\d(]))",
+        safe,
+        re.I,
+    ):
         requested.add("calculate")
     if re.search(r"\b(?:click|press|choose)\b", safe, re.I) and (
         not requested or any(re.search(rf"\b{menu}\b", safe, re.I) for menu in MENUS)
