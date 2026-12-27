@@ -94,6 +94,43 @@ TaskDive assembles a fictional introduction locally from complete sentences.
 You can request 1 to 200 words. To type the phrase itself, use quotes
 as in `Open Notepad and type "100 words"`.
 
+### Scheduled tasks, shortcuts, file search and undo
+
+Use these commands in the live desktop bar in Local NLP or Hybrid mode.
+
+| Goal | Try this |
+| --- | --- |
+| Set a one-time reminder | `Remind me to submit my assignment at 6 PM` |
+| Schedule an app | `Schedule open Calculator in 10 minutes` |
+| Manage upcoming tasks | `List scheduled tasks`, then select a row and choose **Cancel task** or type `Cancel task #2` using the displayed number |
+| Save a shortcut | `When I say study mode, open Chrome, VS Code, Calculator and Notepad` |
+| Use it now or later | `Study mode` or `Schedule study mode tomorrow at 9 AM` |
+| Manage shortcuts | `List shortcuts` or `Delete shortcut study mode` |
+| Find a file | `Find the presentation I edited yesterday` or `Find physics PDFs in Downloads this week` |
+| Reverse the last supported change | `Undo previous task` or `Undo that` |
+
+Keep TaskDive running in the tray for on-time notifications. Times use the
+local clock. A time that has already passed rolls over to tomorrow unless
+you explicitly specify today. After a restart, overdue reminders appear
+and app launches at least five minutes late become notifications. Launches
+wait while a task, draft or results panel is active.
+
+Shortcuts open up to eight known apps in order. Scheduling a shortcut saves
+its current app list, so deleting the shortcut leaves the schedule intact.
+Scheduling and shortcuts cannot send messages or execute arbitrary commands.
+The local `personal.sqlite3` file in the TaskDive state directory stores
+shortcut names, app lists, times and reminder text across restarts.
+
+Search uses filenames, file types and last modification times in Documents,
+Downloads and Desktop. It reads only metadata and checks up to 50,000 files
+through six levels of subfolders. Choose **Show in folder** on one of the
+50 newest matches to select it in Explorer.
+
+Undo keeps one change in memory. It can restore a verified Notepad insertion
+or clear, restore a window's position or state, or remove a newly created
+shortcut or pending task. It stops if the target has changed. Undo cannot
+unsend messages, reverse saved files or close apps opened by a shortcut.
+
 ### Command history
 
 Press **Up** in the command field to recall the previous command. Press **Up**

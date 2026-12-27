@@ -1,0 +1,331 @@
+"""Local Spotlight tools. Only named catalog apps may be launched unattended."""
+
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+import stat
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from taskdive.agents.app_launcher import (
+    _default_user_folder,
+    _FILE_CATEGORY_EXTS,
+    _USER_FILE_EXTS,
+    catalog_app_aliases,
+    is_safe_app_launch_target,
+)
+from taskdive.agents.desktop_language import RejectedCommand
+from taskdive.agents.desktop_plan import APPS, Action
+
+
+_WHEN = (
+    r"(?:in \d{1,5} (?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)"
+    r"|(?:(?:today|tomorrow) )?at \d{1,2}(?::\d{2})?(?: ?[ap]m)?(?: today| tomorrow)?)"
+)
+_TIME_HELP = "Try ‘Remind me to submit my assignment at 6 PM’ or ‘Schedule open Calculator in 10 minutes’."
+
+
+def schedule_time(value: str, now: datetime) -> datetime:
+    text = value.lower()
+    if text.startswith("in "):
+        _, amount, unit = text.split()
+        if int(amount) < 1:
+            raise RejectedCommand("Choose a time in the future.")
+        seconds = {"s": 1, "m": 60, "h": 3600, "d": 86400}[unit[0]]
+        return datetime.fromtimestamp(now.timestamp() + int(amount) * seconds)
+    if text.count("tomorrow") + text.count("today") > 1:
+        raise RejectedCommand(_TIME_HELP)
+    clock = re.sub(r"today|tomorrow|at|\s", "", text)
+    meridiem = clock.endswith(("am", "pm"))
+    fmt = (
+        ("%I" if meridiem else "%H")
+        + (":%M" if ":" in clock else "")
+        + ("%p" if meridiem else "")
+    )
+    try:
+        parsed = datetime.strptime(clock, fmt)
+    except ValueError as exc:
+        raise RejectedCommand(_TIME_HELP) from exc
+    due = datetime.combine(now.date(), parsed.time())
+    if "tomorrow" in text or (due <= now and "today" not in text):
+        due += timedelta(days=1)
+    if due <= now or datetime.fromtimestamp(due.timestamp()) != due:
+        raise RejectedCommand("Choose a valid future time.")
+    return due
+
+
+def parse_schedule(text, now, lookup=None):
+    prefix = re.match(r"^(remind me|set (?:a )?reminder|schedule)\b[:, ]*", text, re.I)
+    if not prefix:
+        return None
+    body = text[prefix.end() :]
+    if re.fullmatch(_WHEN, body, re.I):
+        raise RejectedCommand(_TIME_HELP)
+    match = re.fullmatch(rf"(?P<time>{_WHEN})[, ]+(?P<task>.+)", body, re.I)
+    if not match:
+        match = re.fullmatch(rf"(?P<task>.+?) +(?P<time>{_WHEN})", body, re.I)
+    if not match:
+        raise RejectedCommand(_TIME_HELP)
+    task = re.sub(r"^(?:to|for) ", "", match["task"], flags=re.I).strip(" ,")
+    if not task:
+        raise RejectedCommand(_TIME_HELP)
+    launch = prefix[1].lower() == "schedule"
+    if launch:
+        if lookup and not re.match(r"^(?:open|launch|start) ", task, re.I):
+            name = re.sub(r"^(?:run shortcut|run|activate) ", "", task, flags=re.I)
+            task = lookup(name) or task
+        app_steps(task)
+    return schedule_time(match["time"], now), task, launch
+
+
+def app_steps(command: str) -> list[Action]:
+    """Compile the whole list before opening anything. Never replay free-form actions."""
+    aliases = {
+        name.casefold(): key
+        for catalog in (catalog_app_aliases(), APPS)
+        for key, names in catalog.items()
+        for name in (key, *names)
+    }
+    if not re.match(r"^(?:open|launch|start) ", command, re.I):
+        raise RejectedCommand("Use ‘open’ followed by up to eight app names.")
+    parts = re.split(
+        r"\s*[,;]\s*(?:and )?|\s+(?:and then|then|and|&)\s+", command.casefold()
+    )
+    if len(parts) > 8:
+        raise RejectedCommand("Choose up to eight apps.")
+    steps = []
+    for part in parts:
+        app = aliases.get(re.sub(r"^(?:open|launch|start) ", "", part.strip()))
+        if not app or not is_safe_app_launch_target(app):
+            raise RejectedCommand(
+                "Only known app names are supported. Try ‘open Chrome and Notepad’."
+            )
+        steps.append(Action(action="open", value=app))
+    return steps
+
+
+@dataclass(frozen=True)
+class Created:
+    table: str
+    key: int
+
+
+class PersonalStore:
+    """Small local database shared across tray restarts and runtime upgrades."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def query(self, sql, args=()):
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with closing(sqlite3.connect(self.path, timeout=1)) as db, db:
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS shortcuts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, task TEXT)"
+                )
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS schedule (id INTEGER PRIMARY KEY AUTOINCREMENT, due REAL, task TEXT, launch INTEGER)"
+                )
+                cursor = db.execute(sql, args)
+                if cursor.description:
+                    return cursor.fetchall()
+                return cursor.lastrowid if sql.startswith("INSERT") else cursor.rowcount
+        except sqlite3.IntegrityError as exc:
+            raise RejectedCommand(
+                "That shortcut exists. Delete it first or use a different name."
+            ) from exc
+        except (sqlite3.Error, OSError) as exc:
+            raise RejectedCommand(
+                "Couldn’t access local shortcuts and reminders."
+            ) from exc
+
+    def shortcuts(self):
+        return self.query("SELECT id,name,task FROM shortcuts ORDER BY name")
+
+    def lookup(self, name):
+        if self.path.exists():
+            rows = self.query(
+                "SELECT task FROM shortcuts WHERE name=?", (name.casefold(),)
+            )
+            if rows:
+                return rows[0][0]
+        return None
+
+    def define(self, name, task):
+        name = name.strip().casefold()
+        if not re.fullmatch(r"[\w][\w -]{0,47}", name) or re.match(
+            r"^(?:undo|cancel|delete|schedule|remind|show|list|find|search|open|run|send|type|write|create|when|stop|activate|remove)\b",
+            name,
+        ):
+            raise RejectedCommand("Choose a short name like ‘study mode’.")
+        app_steps(task)
+        return Created(
+            "shortcuts",
+            self.query("INSERT INTO shortcuts(name,task) VALUES (?,?)", (name, task)),
+        )
+
+    def schedule(self, due, task, launch):
+        if launch:
+            app_steps(task)
+        return Created(
+            "schedule",
+            self.query(
+                "INSERT INTO schedule(due,task,launch) VALUES (?,?,?)",
+                (due.timestamp(), task, launch),
+            ),
+        )
+
+    def pending(self):
+        if not self.path.exists():
+            return []
+        return self.query("SELECT id,due,task,launch FROM schedule ORDER BY due,id")
+
+    def remove(self, entry):
+        if entry.table not in {"schedule", "shortcuts"}:
+            raise ValueError("Invalid entry")
+        if not self.query(f"DELETE FROM {entry.table} WHERE id=?", (entry.key,)):
+            raise RejectedCommand("That item is no longer pending.")
+
+
+_TYPES = {**_FILE_CATEGORY_EXTS, "note": frozenset({".txt", ".md"})}
+_EXTENSIONS = (_USER_FILE_EXTS | frozenset().union(*_TYPES.values())) - {".url", ".lnk"}
+_ROOTS = ("documents", "downloads", "desktop")
+_TYPE_WORDS = {alias: key for key in _TYPES for alias in (key, key + "s")}
+
+
+@dataclass(frozen=True)
+class FileQuery:
+    roots: tuple[str, ...]
+    extensions: frozenset[str]
+    terms: tuple[str, ...]
+    start: float
+    end: float
+
+
+def file_query(text: str, now: datetime) -> FileQuery | None:
+    match = re.fullmatch(r"(?:find|locate|search(?: for)?) (.+)", text.casefold())
+    if not match:
+        return None
+    body = match[1]
+    folder = re.search(
+        r"\b(?:in|under|from|on) (?:my |the )?(documents|downloads|desktop)(?: folder)?\b",
+        body,
+    )
+    if folder:
+        body = body[: folder.start()] + " " + body[folder.end() :]
+    date = re.search(
+        r"\b(today|yesterday|this week|last week|last \d{1,3} days?)\b", body
+    )
+    start, end = 0, float("inf")
+    if date:
+        body = body[: date.start()] + " " + body[date.end() :]
+        day = datetime.combine(now.date(), datetime.min.time())
+        first, last = day, day + timedelta(days=1)
+        if date[0] == "yesterday":
+            first, last = day - timedelta(days=1), day
+        elif "week" in date[0]:
+            first = day - timedelta(days=day.weekday())
+            if date[0] == "last week":
+                first, last = first - timedelta(days=7), first
+        elif date[0].startswith("last "):
+            first = now - timedelta(days=int(date[0].split()[1]))
+        start, end = first.timestamp(), last.timestamp()
+    tokens = re.findall(r"[\w]+", body)
+    kinds = [t for t in tokens if t in _TYPE_WORDS]
+    if not (folder or kinds or re.search(r"\.[a-z0-9]{2,5}$", body.strip())):
+        return None
+    kind = next((_TYPE_WORDS[t] for t in kinds if _TYPE_WORDS[t] != "file"), "file")
+    skip = set(kinds) | {
+        "the",
+        "my",
+        "a",
+        "an",
+        "i",
+        "that",
+        "edited",
+        "changed",
+        "modified",
+        "saved",
+        "created",
+        "downloaded",
+        "from",
+        "on",
+        "named",
+        "called",
+        "containing",
+        "most",
+        "recent",
+        "latest",
+        "last",
+    }
+    return FileQuery(
+        (folder[1],) if folder else _ROOTS,
+        _TYPES[kind] or _EXTENSIONS,
+        tuple(t for t in tokens if t not in skip),
+        start,
+        end,
+    )
+
+
+def _searchable_directory(path):
+    try:
+        info = path.lstat()
+        # Python 3.11 has no isjunction(). Exclude directory links and mount points.
+        return stat.S_ISDIR(info.st_mode) and (
+            os.name != "nt" or info.st_reparse_tag != stat.IO_REPARSE_TAG_MOUNT_POINT
+        )
+    except OSError:
+        return False
+
+
+def find_files(query, stop, folders=_default_user_folder):
+    """Read metadata only, bounded by depth and entry count. Never follow junctions."""
+    matches = {}
+    scanned = 0
+    for kind in query.roots:
+        for root in folders(kind):
+            if not _searchable_directory(root):
+                continue
+            for directory, children, names in os.walk(root, followlinks=False):
+                if stop.is_set():
+                    return [], False
+                here = Path(directory)
+                children[:] = (
+                    [
+                        name
+                        for name in children
+                        if not name.startswith(".")
+                        and name not in {"node_modules", "__pycache__"}
+                        and _searchable_directory(here / name)
+                    ]
+                    if len(here.relative_to(root).parts) < 6
+                    else []
+                )
+                for name in names:
+                    if stop.is_set():
+                        return [], False
+                    scanned += 1
+                    if scanned > 50000:
+                        return sorted(matches.items(), key=lambda item: -item[1])[
+                            :50
+                        ], True
+                    path = here / name
+                    if (
+                        name.startswith((".", "~$"))
+                        or path.suffix.lower() not in query.extensions
+                    ):
+                        continue
+                    if not all(term in name.casefold() for term in query.terms):
+                        continue
+                    try:
+                        if not path.is_symlink() and path.is_file():
+                            stamp = path.stat().st_mtime
+                            if query.start <= stamp < query.end:
+                                matches[path] = stamp
+                    except OSError:
+                        continue
+    return sorted(matches.items(), key=lambda item: -item[1])[:50], len(matches) > 50

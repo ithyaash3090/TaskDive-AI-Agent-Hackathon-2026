@@ -25,7 +25,8 @@ def test_desktop_selection_respects_explicit_modes():
 
 
 @pytest.fixture
-def live_window(qt, monkeypatch):
+def live_window(qt, monkeypatch, tmp_path):
+    monkeypatch.setenv("TASKDIVE_STATE_DIR", str(tmp_path))
     fake_auto = SimpleNamespace(UIAutomationInitializerInThread=nullcontext)
     monkeypatch.setitem(sys.modules, "uiautomation", fake_auto)
     client = MagicMock()
@@ -63,6 +64,113 @@ def wait_for(predicate):
 def submit(window):
     window.command.setText("Open Notepad and type secret example")
     QTest.keyClick(window.command, Qt.Key_Return)
+
+
+@pytest.fixture
+def tools_window(live_window):
+    window, controller = live_window
+    tools = window.controller.tools
+    tools.timer.stop()
+
+    def run(text):
+        window.command.setText(text)
+        QTest.keyClick(window.command, Qt.Key_Return)
+        wait_for(lambda: not window.session.active)
+
+    return tools, controller, run
+
+
+def test_shortcut_creation_listing_and_run(tools_window):
+    tools, controller, run = tools_window
+    run("When I say study mode, open Chrome and Notepad")
+    controller.perform.assert_not_called()
+    run("list shortcuts")
+    assert tools.panel.rows.topLevelItemCount() == 1
+    tools.panel.choose()
+    assert tools.window.command.text() == "Run shortcut study mode"
+    run("study mode")
+    assert [c.args[0].value for c in controller.perform.call_args_list] == [
+        "chrome",
+        "notepad",
+    ]
+    run("delete shortcut study mode")
+    assert tools.store.shortcuts() == []
+    run("undo last task")
+    assert tools.window.session.state == AgentState.FAILED
+    assert controller.perform.call_count == 2
+
+
+def test_scheduled_shortcut_and_missed_launch(tools_window):
+    tools, controller, run = tools_window
+    run("When I say study mode, open Chrome, Notepad, Calculator and VS Code")
+    run("Schedule study mode at 9 AM")
+    assert tools.store.pending()[0][2:] == (
+        "open Chrome, Notepad, Calculator and VS Code",
+        1,
+    )
+    tools.store.query("UPDATE schedule SET due=?", (time.time() - 301,))
+    tools.tick()
+    assert tools.panel.title.text() == "Missed app launch"
+    assert tools.store.pending() == []
+    controller.perform.assert_not_called()
+
+
+def test_cancel_from_panel_and_clear_on_hide(tools_window):
+    tools, controller, run = tools_window
+    run("Remind me to pack in 10 minutes")
+    run("Remind me to leave in 30 minutes")
+    run("list scheduled tasks")
+    tools.panel.choose()
+    assert [row[2] for row in tools.store.pending()] == ["leave"]
+    tools.window.hide()
+    assert tools.panel.rows.topLevelItemCount() == 0
+    controller.perform.assert_not_called()
+
+
+def test_due_reminder_and_undo(tools_window):
+    tools, controller, run = tools_window
+    run("Remind me to finish private report in 2 hours")
+    run("list reminders")
+    assert tools.panel.rows.topLevelItemCount() == 1
+    assert "private report" not in repr(tools.window.session.bus.history())
+    run("undo what you just did")
+    assert not tools.store.pending()
+    run("Remind me to call Mom in 30 minutes")
+    tools.store.query("UPDATE schedule SET due=0")
+    tools.tick()
+    assert "call Mom" in tools.panel.rows.topLevelItem(0).text(0)
+    assert not tools.store.pending()
+    controller.perform.assert_not_called()
+
+
+def test_scheduled_launch_only_runs_once_and_preserves_draft(tools_window):
+    tools, controller, run = tools_window
+    run("schedule open calculator in 5 minutes")
+    tools.store.query("UPDATE schedule SET due=?", (time.time() - 1,))
+    tools.window.command.setText("an unfinished command")
+    tools.tick()
+    controller.perform.assert_not_called()
+    tools.window.command.clear()
+    tools.tick()
+    wait_for(lambda: not tools.window.session.active)
+    tools.tick()
+    controller.perform.assert_called_once()
+    assert controller.perform.call_args.args[0].value == "calculator"
+    assert not tools.store.pending()
+
+
+def test_file_search_displays_local_results_only(tools_window, monkeypatch, tmp_path):
+    tools, controller, run = tools_window
+    path = tmp_path / "Confidential project.pptx"
+    path.touch()
+    monkeypatch.setattr(
+        desktop, "find_files", lambda *args: ([(path, time.time())], False)
+    )
+    run("Find the presentation I edited yesterday")
+    assert tools.panel.rows.isVisible()
+    assert tools.panel.rows.topLevelItem(0).text(0) == str(path)
+    assert path.name not in repr(tools.window.session.bus.history())
+    controller.perform.assert_not_called()
 
 
 def test_notepad_topic_starts_local_model_before_opening_editor(live_window):

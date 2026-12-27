@@ -1,0 +1,179 @@
+import os
+import threading
+from datetime import datetime, timedelta
+from unittest.mock import Mock
+
+import pytest
+
+from taskdive.agents import task_undo
+from taskdive.agents.desktop_language import DesktopError, RejectedCommand
+from taskdive.agents.personal import (
+    PersonalStore,
+    app_steps,
+    file_query,
+    find_files,
+    parse_schedule,
+)
+from taskdive.agents.task_undo import NoteUndo, WindowUndo
+
+
+NOW = datetime(2026, 12, 27, 14, 0)
+
+
+@pytest.mark.parametrize(
+    "command,minutes,launch",
+    [
+        ("Remind me to submit my assignment at 6 PM", 240, False),
+        ("remind me in 20 minutes to submit my assignment", 20, False),
+        ("Remind me tomorrow at 8:30 am to submit my assignment", 1110, False),
+        ("set a reminder for submit my assignment at 9:00", 1140, False),
+        ("schedule open Notepad in 5 mins", 5, True),
+        ("schedule at 14:05 open Notepad", 5, True),
+    ],
+)
+def test_times(command, minutes, launch):
+    due, task, is_launch = parse_schedule(command, NOW)
+    assert due == NOW + timedelta(minutes=minutes)
+    assert task == ("open Notepad" if launch else "submit my assignment")
+    assert is_launch == launch
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "schedule send hi to Sam in 2 hours",
+        "schedule open notepad and send it at 5 pm",
+        "remind me to eat at 25:00",
+        "remind me to eat today at 10 am",
+        "remind me to eat in 0 minutes",
+        "remind me at 9 am",
+    ],
+)
+def test_invalid_schedule(command):
+    with pytest.raises(RejectedCommand):
+        parse_schedule(command, NOW)
+
+
+def test_persist_and_cancel(tmp_path):
+    store = PersonalStore(tmp_path / "tools.db")
+    reminder = store.schedule(NOW, "private", False)
+    shortcut = store.define("Study mode", "open Chrome, VS Code and Notepad")
+    with pytest.raises(RejectedCommand):
+        store.define("STUDY MODE", "open Calculator")
+    again = PersonalStore(store.path)
+    assert again.pending() == [(reminder.key, NOW.timestamp(), "private", 0)]
+    assert [s.value for s in app_steps(again.lookup("Study Mode"))] == [
+        "chrome",
+        "code",
+        "notepad",
+    ]
+    again.remove(reminder)
+    again.remove(shortcut)
+    assert not store.pending() and not store.shortcuts()
+    with pytest.raises(RejectedCommand):
+        again.remove(reminder)
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "open notepad and send hi",
+        "open powershell",
+        "open ../file",
+        "open chrome then close chrome",
+        "delete all",
+        "open http://example.com",
+    ],
+)
+def test_shortcut_rejects_unknown_targets(task):
+    with pytest.raises(RejectedCommand):
+        app_steps(task)
+
+
+def test_search_by_type_modification_date_and_folder(tmp_path):
+    root = tmp_path / "documents"
+    folder = root / "courses"
+    folder.mkdir(parents=True)
+    for name, age in [
+        ("Physics final.pptx", 1),
+        ("Physics 2.pptx", 3),
+        ("Physics final.pdf", 1),
+    ]:
+        path = folder / name
+        path.write_text("not indexed")
+        stamp = (NOW - timedelta(days=age)).timestamp()
+        os.utime(path, (stamp, stamp))
+
+    def folders(key):
+        return [tmp_path / key]
+
+    stop = threading.Event()
+    for query, expected in [
+        ("Find the presentation I edited yesterday", ["Physics final.pptx"]),
+        ("find physics slides in documents", ["Physics final.pptx", "Physics 2.pptx"]),
+        ("find pdfs in downloads", []),
+        ("find the latest PDF", ["Physics final.pdf"]),
+        (
+            "find files called final in documents",
+            ["Physics final.pdf", "Physics final.pptx"],
+        ),
+    ]:
+        found, limited = find_files(file_query(query, NOW), stop, folders)
+        assert sorted(p.name for p, _ in found) == sorted(expected)
+        assert not limited
+    assert file_query("search for music on YouTube", NOW) is None
+    stop.set()
+    assert find_files(file_query("find pdfs", NOW), stop, folders) == ([], False)
+
+
+@pytest.mark.parametrize("changed", ["window", "editor", "text", "none"])
+def test_verified_text_undo(monkeypatch, changed):
+    desktop = Mock()
+    desktop.identify.return_value = "notepad"
+    desktop.auto.ControlFromHandle.return_value.ProcessId = (
+        99 if changed == "window" else 42
+    )
+    editor = desktop.notepad_editor.return_value
+    editor.NativeWindowHandle = 3 if changed == "editor" else 2
+    read = editor.GetTextPattern.return_value.DocumentRange.GetText
+    read.side_effect = [
+        "edited" if changed == "text" else "hello world",
+        "hello world",
+        "hello",
+    ]
+    desktop.wait.side_effect = lambda condition, _: condition()
+    monkeypatch.setattr(task_undo, "_focus_win32_window", Mock())
+    win = Mock()
+    monkeypatch.setattr(task_undo.ctypes, "windll", win, raising=False)
+    undo = NoteUndo(1, 42, 2, "hello", "hello world")
+    send = win.user32.SendMessageTimeoutW
+    if changed == "none":
+        assert "Restored" in undo.restore(desktop)
+        assert send.call_count == 2
+        assert send.call_args.args[3].value == "hello"
+    else:
+        with pytest.raises(DesktopError):
+            undo.restore(desktop)
+        send.assert_not_called()
+
+
+def test_undo_never_moves_a_manually_changed_window(monkeypatch):
+    desktop = Mock()
+    desktop.auto.ControlFromHandle.return_value.ProcessId = 42
+    monkeypatch.setattr(task_undo, "placement", lambda hwnd: b"changed")
+    with pytest.raises(DesktopError):
+        WindowUndo(5, 42, b"before", b"after").restore(desktop)
+
+
+def test_window_restore_verifies_original_position(monkeypatch):
+    desktop = Mock()
+    desktop.auto.ControlFromHandle.return_value.ProcessId = 42
+    before = bytes(task_undo.Placement())
+    monkeypatch.setattr(task_undo, "placement", Mock(side_effect=[b"after", before]))
+    win = Mock()
+    monkeypatch.setattr(task_undo.ctypes, "windll", win, raising=False)
+    desktop.wait.side_effect = lambda condition, _: condition()
+    result = WindowUndo(5, 42, before, b"after").restore(desktop)
+    assert "Restored" in result
+    win.user32.SetWindowPlacement.assert_called_once()
+    assert task_undo.placement.call_count == 2
