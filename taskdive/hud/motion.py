@@ -132,7 +132,7 @@ class BarMotion(QVariantAnimation):
     def sync(self, tone, *, replay=False):
         changed = self.bar.mark.tone != tone
         self.bar.mark.tone = tone
-        token = {"done": "read", "wait": "commit", "error": "danger"}.get(tone, "accent")
+        token = {"done": "read", "wait": "commit", "error": "danger"}.get(tone, "signal")
         self.bar.mark.color = self.bar.command.color = QColor(self.bar.colors[token])
         if not self.bar.isVisible() or not animations_enabled():
             self.settle()
