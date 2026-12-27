@@ -8,6 +8,7 @@ from PyQt5.QtCore import QEvent, QPointF, Qt, QTimer
 from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -21,11 +22,12 @@ from PyQt5.QtWidgets import (
 from taskdive.agents.desktop_language import RejectedCommand
 from taskdive.agents.personal import (
     Created,
-    parse_schedule,
+    schedule_task,
+    schedule_time,
     schedule_when,
     split_schedule,
 )
-from taskdive.schedules import Recurrence
+from taskdive.schedules import REVIEW, Recurrence
 
 from .motion import CommandEdit
 
@@ -147,6 +149,9 @@ class ScheduleSection(QWidget):
             """,
             )
         choices.addStretch()
+        self.review = QCheckBox("Review in Do Now when due")
+        self.review.setToolTip("Check the command and press Enter before each run.")
+        choices.addWidget(self.review)
         self.discard = QPushButton("Discard edit")
         self.discard.clicked.connect(self.reset)
         choices.addWidget(self.discard)
@@ -191,6 +196,8 @@ class ScheduleSection(QWidget):
         bar.style_panel(
             self,
             """
+            QCheckBox { color: {{ink}}; font-size: 13px; }
+            QCheckBox:focus { color: {{accent}}; }
             QComboBox, QSpinBox { color: {{ink}}; background: {{surface}};
                 border: 1px solid {{control}}; border-radius: 7px; padding: 6px 10px; }
             QComboBox:focus, QSpinBox:focus { border-color: {{signal}}; }
@@ -211,6 +218,7 @@ class ScheduleSection(QWidget):
         layout.addWidget(self.feedback)
         self.reminder.toggled.connect(self.select_history)
         self.reminder.toggled.connect(self.update_fields)
+        self.review.toggled.connect(self.update_fields)
         self.text.textChanged.connect(self.update_fields)
         self.when.textChanged.connect(self.update_fields)
         self.repeat.currentIndexChanged.connect(self.update_fields)
@@ -279,11 +287,14 @@ class ScheduleSection(QWidget):
         super().keyPressEvent(event)
 
     def select_history(self, reminder):
-        self.text.history = self.bar.reminder_history if reminder else self.bar.task_history
+        self.text.history = (
+            self.bar.reminder_history if reminder else self.bar.task_history
+        )
         self.text.reset_cursor()
 
     def update_fields(self):
         reminder = self.reminder.isChecked()
+        self.review.setVisible(not reminder)
         frequency = self.repeat.currentData()
         self.days.setVisible(frequency == "custom")
         self.days.setSuffix(" day" if self.days.value() == 1 else " days")
@@ -291,7 +302,9 @@ class ScheduleSection(QWidget):
         self.repeat_hint.setText(
             "Repeats until you cancel it in Upcoming."
             if reminder
-            else "Runs automatically each time, including message sends. Cancel in Upcoming."
+            else "Press Enter in Do Now to run each occurrence."
+            if self.review.isChecked()
+            else "Named tasks run automatically, including sends. Foreground actions need review."
         )
         self.text.setPlaceholderText(
             "What should I remind you about?"
@@ -313,18 +326,20 @@ class ScheduleSection(QWidget):
         self.discard.hide()
         self.submit.setText("Schedule")
         self.task.setChecked(True)
+        self.review.setChecked(False)
         self.text.clear()
         self.when.clear()
         self.repeat.setCurrentIndex(0)
         self.days.setValue(2)
         if self.draft is not None:
-            reminder, text, when, repeat, days = self.draft
+            reminder, text, when, repeat, days, review = self.draft
             self.draft = None
             (self.reminder if reminder else self.task).setChecked(True)
             self.text.setText(text)
             self.when.setText(when)
             self.repeat.setCurrentIndex(repeat)
             self.days.setValue(days)
+            self.review.setChecked(review)
         self.update_fields()
         if self.isVisible():
             self.bar.adjustSize()
@@ -355,13 +370,15 @@ class ScheduleSection(QWidget):
                 else f"Schedule {when},"
             )
             command = f"{prefix} {task}"
-            if (
-                len(command.encode("utf-16-le")) // 2 > self.bar.command.maxLength()
-                or not command.isprintable()
-            ):
+            if not command.isprintable():
                 raise RejectedCommand("Use a shorter, single-line task.")
             store = self.tools.store
-            due, task, launch = parse_schedule(command, datetime.now(), store.lookup)
+            due = schedule_time(when, datetime.now())
+            launch = False
+            if not self.reminder.isChecked():
+                task, launch = schedule_task(
+                    task, store.lookup, review=self.review.isChecked()
+                )
             rule = None
             frequency = self.repeat.currentData()
             if frequency:
@@ -386,13 +403,19 @@ class ScheduleSection(QWidget):
             return
         self.text.remember(self.text.text().strip())
         self.when.remember(self.when.text().strip())
-        if not rule:
+        if (
+            not rule
+            and launch != REVIEW
+            and len(command.encode("utf-16-le")) <= 2 * self.bar.command.maxLength()
+        ):
             self.bar.remember_command(command)
         keep_reminder = self.reminder.isChecked() and self.editing is None
         self.reset()
         if keep_reminder:
             self.reminder.setChecked(True)
         label = repeat_label(rule) + " · Next" if rule else "Scheduled for"
+        if launch == REVIEW:
+            label = "Review in Do Now · " + label
         self.message(label + due.strftime(" %d %b %Y at %H:%M:%S · local time"))
         self.refresh()
         self.text.setFocus()
@@ -408,7 +431,7 @@ class ScheduleSection(QWidget):
         rows = []
         rules = {}
         for key, _, task, launch, raw in jobs:
-            label = "Task" if launch else "Reminder"
+            label = "Review" if launch == REVIEW else "Task" if launch else "Reminder"
             if raw:
                 try:
                     rules[key] = Recurrence.model_validate_json(raw)
@@ -427,9 +450,11 @@ class ScheduleSection(QWidget):
                     self.when.text(),
                     self.repeat.currentIndex(),
                     self.days.value(),
+                    self.review.isChecked(),
                 )
             self.editing = key
             (self.task if launch else self.reminder).setChecked(True)
+            self.review.setChecked(launch == REVIEW)
             self.text.setText(task)
             rule = rules.get(key)
             self.original = (

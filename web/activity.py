@@ -6,6 +6,8 @@ from contextlib import closing
 from datetime import UTC, datetime
 from io import BytesIO
 
+from taskdive.schedules import REVIEW
+
 
 def stamp(seconds):
     return datetime.fromtimestamp(seconds, UTC).isoformat()
@@ -86,7 +88,7 @@ def activity(store, active):
             name=name,
             source=source,
             scheduled=stamp(due),
-            kind="Draft" if source == "web" else "Task" if launch else "Reminder",
+            kind="Draft" if source == "web" or launch == REVIEW else "Task" if launch else "Reminder",
             category="recurring" if frequency(rule) else "scheduled",
             repeat=frequency(rule),
             end=rule.get("end") if rule else None,

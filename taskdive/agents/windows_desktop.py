@@ -23,6 +23,7 @@ from taskdive.agents.app_launcher import (
     close_desktop_app,
     execute_launch_resolution,
 )
+from taskdive.agents.camera import CameraPhoto, take_photo
 from taskdive.agents.desktop_language import evaluate_arithmetic
 from taskdive.agents.desktop_plan import MENUS, Action, DesktopError
 from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend, _focus_win32_window
@@ -1045,7 +1046,7 @@ class WindowsDesktop:
             self.cancel.wait(0.05)
         return f"{step.label} ({step.keys.upper()})"
 
-    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | ClearNotepadRequest | NewNote | SaveNote | SendNote | ShortcutRequest):
+    def perform(self, step: Action | CameraPhoto | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | ClearNotepadRequest | NewNote | SaveNote | SendNote | ShortcutRequest):
         self.undo_record = None
         if isinstance(step, ShortcutRequest):
             return self.execute_shortcut(step)
@@ -1072,6 +1073,8 @@ class WindowsDesktop:
             return self.clear_notepad(step)
         if isinstance(step, NotepadWriteRequest):
             return self.write_generated_notepad(step)
+        if isinstance(step, CameraPhoto):
+            return take_photo(self)
         if isinstance(step, GmailMessage):
             return GmailSender(self).send(step)
         if isinstance(step, ViewCommand):

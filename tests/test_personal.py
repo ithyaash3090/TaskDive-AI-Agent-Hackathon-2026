@@ -15,12 +15,13 @@ from taskdive.agents.personal import (
     file_query,
     find_files,
     parse_schedule,
+    schedule_task,
     schedule_time,
 )
 from taskdive.agents.task_undo import NoteUndo, WindowUndo
 from taskdive.agents.whatsapp import WhatsAppMessage
 from taskdive.enclave import PIIEnclave
-from taskdive.schedules import Recurrence
+from taskdive.schedules import REVIEW, Recurrence
 
 
 NOW = datetime(2026, 12, 27, 14, 0)
@@ -82,6 +83,51 @@ def test_scheduled_whatsapp_preserves_literal_and_contact(request_text):
     assert ScheduledCommand(task).plan(PIIEnclave()) == [
         WhatsAppMessage("Pranav CCE", "Meet me in class!")
     ]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "Select all",
+        "Scroll down",
+        "Zoom in",
+        "Copy",
+        "Next tab",
+        "Pause",
+        "Click Settings",
+        "In this app, click Settings",
+        "Type Hello",
+        "Clear text",
+        "Undo that",
+        "Cancel task #4",
+        "Delete shortcut focus",
+        "Remind me to submit my work in 10 minutes",
+    ],
+)
+def test_context_and_state_dependent_actions_need_review(command):
+    assert schedule_task(command) == (command, REVIEW)
+
+
+def test_review_is_explicit_for_implicit_message_and_survives_restart(tmp_path):
+    path = tmp_path / "personal.sqlite3"
+    command = "send hi to Sam"
+    with pytest.raises(RejectedCommand):
+        schedule_task(command)
+    PersonalStore(path).schedule(NOW, *schedule_task(command, review=True))
+    store = PersonalStore(path)
+    (job,) = store.jobs()
+    assert job[2:4] == (command, REVIEW)
+    assert store.claim(job, NOW.timestamp() + 300)
+    assert store.query("SELECT status FROM occurrences") == [("MISSED",)]
+
+
+def test_schedule_preserves_explicit_whatsapp_targets():
+    command = "Text hello to Alex Smith on WhatsApp"
+    assert ScheduledCommand(command).plan(PIIEnclave()) == [
+        WhatsAppMessage("Alex Smith", "hello")
+    ]
+    with pytest.raises(RejectedCommand):
+        schedule_task("Open WhatsApp and text Alex in 10 minutes")
 
 
 def test_scheduled_typing_rebuilds_tokens_after_restart(tmp_path):

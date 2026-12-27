@@ -74,8 +74,12 @@ def scheduled_whatsapp(command: str) -> str:
         if not message.strip() or '"' in message:
             raise RejectedCommand(_USAGE)
         return f'Open {app} and send "{message}" to {name}'
-    if re.search(r" +(?:to|in) +", body, re.I):
+    if re.search(r" +in +\d+ +(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)$", body, re.I):
         raise RejectedCommand("Use ‘text Full Name: message’ and specify the time once.")
+    if re.search(r" +(?:to|in (?:the )?group) +", body, re.I):
+        return command
+    if re.search(r" +in +", body, re.I):
+        raise RejectedCommand("Use ‘text message in group Group Name’ or choose review.")
     return f"Open {app} and open chat with {body}"
 
 

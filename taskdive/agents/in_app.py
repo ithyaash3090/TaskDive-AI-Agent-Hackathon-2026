@@ -11,6 +11,7 @@ from taskdive.agents.app_launcher import (
     catalog_hosts,
     is_safe_app_launch_target,
 )
+from taskdive.agents.camera import CameraPhoto, photo_requested
 from taskdive.agents.desktop_language import (
     ENDING,
     DesktopError,
@@ -500,6 +501,8 @@ def desktop_steps(command, enclave, *, foreground=None):
             r"\1type ", text, flags=re.I,
         )
     operation = text.casefold().rstrip(" .!?")
+    if photo_requested(ENDING.sub("", operation)):
+        return [CameraPhoto()]
     if foreground and operation in _VIEW:
         return [ViewCommand(operation, foreground)]
     background = re.fullmatch(r"in the background[, ]+(.+)", text, re.I)

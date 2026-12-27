@@ -6,6 +6,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, NaiveDatetime, model_validator
 
+# Native schedule.launch stores 0 for reminders and 1 for automatic tasks.
+REVIEW = 2
+
 
 class Recurrence(BaseModel):
     model_config = ConfigDict(extra="forbid")

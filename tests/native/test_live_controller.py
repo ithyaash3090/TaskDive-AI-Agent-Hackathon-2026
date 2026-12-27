@@ -13,6 +13,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtTest import QTest
 
 from taskdive import AgentState, InMemoryEventBus
+from taskdive.agents.camera import CameraPhoto
 from taskdive.agents.gmail import GmailMessage
 from taskdive.agents.media_controls import MediaRequest
 from taskdive.agents.whatsapp import WhatsAppMessage
@@ -22,6 +23,7 @@ from taskdive.hud import desktop
 from taskdive.hud.schedule import remaining_time
 from taskdive.hud.session import HudSession
 from taskdive.hud.spotlight import Spotlight
+from taskdive.schedules import REVIEW
 
 
 def test_desktop_selection_respects_explicit_modes():
@@ -124,6 +126,7 @@ def test_scheduled_shortcut_and_missed_launch(tools_window):
 @pytest.mark.parametrize(
     "task, expected",
     [
+        ("open camera and take photo", CameraPhoto()),
         ("open whatsapp and text pranav cce", WhatsAppAction("chat", "pranav cce")),
         (
             "Open WhatsApp and text Pranav CCE: See you in class!",
@@ -154,6 +157,134 @@ def test_scheduled_desktop_command_runs_once_when_due(tools_window, task, expect
     controller.perform.assert_called_once_with(expected)
     assert not tools.store.pending()
     assert task not in repr(tools.window.session.bus.history())
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "Open Camera and take a photo",
+        "Calculate 92 * 7",
+        "2+2",
+        "Please launch Calculator and Notepad!",
+        'Open Notepad and type "Meet at 5 PM!"',
+        'Open Notepad and type "Hello" and save it',
+        "Open Notepad and write a poem about the moon",
+        "Open Paint and draw a circle",
+        "Switch to Notepad and select all",
+        "Restore Calculator",
+        "Open Chrome and search for TaskDive",
+        "In Calculator, click Seven",
+        "In the background, in Settings, enable WiFi",
+        "Press Windows+D",
+        'Open Notes and click New then fill Title with "Hello"',
+        "Open Spotify and play jazz",
+        "Play jazz on YouTube",
+        "Text hello to Alex Smith on WhatsApp",
+        'Open Gmail and send "Ready!" to test@example.com with subject "Hello"',
+    ],
+)
+def test_recurring_dispatch_matches_do_now(tools_window, command):
+    tools, controller, run = tools_window
+    controller.perform.side_effect = None
+    controller.perform.return_value = "Done"
+    run(command)
+    assert tools.window.session.state == AgentState.COMPLETED
+    expected = controller.perform.call_args_list.copy()
+    assert expected
+    controller.perform.reset_mock()
+    section = tools.section
+    section.toggle.setChecked(True)
+    section.text.setText(command)
+    section.when.setText("1 minute")
+    section.repeat.setCurrentText("Daily")
+    section.submit.click()
+    assert tools.store.pending()[0][2:] == (command, 1)
+    controller.perform.assert_not_called()
+    tools.store.query("UPDATE schedule SET due=?", (time.time() - 1,))
+    tools.tick()
+    wait_for(lambda: not tools.window.session.active)
+    tools.tick()
+    assert tools.window.session.state == AgentState.COMPLETED
+    assert controller.perform.call_args_list == expected
+    assert tools.store.pending()[0][1] > time.time()
+
+
+def test_scheduled_personal_actions_only_change_store_when_due(tools_window):
+    tools, controller, run = tools_window
+    run("Schedule when I say focus mode, open Calculator and Notepad in 10 minutes")
+    assert not tools.store.shortcuts()
+    tools.store.query("UPDATE schedule SET due=?", (time.time() - 1,))
+    tools.tick()
+    wait_for(lambda: not tools.window.session.active)
+    assert tools.store.lookup("focus mode") == "open Calculator and Notepad"
+    run("Schedule please run shortcut focus mode! in 1 minute")
+    assert tools.store.pending()[0][2:] == ("open Calculator and Notepad", 1)
+    run("Delete shortcut focus mode")
+    assert not tools.store.shortcuts()
+    tools.store.query("UPDATE schedule SET due=?", (time.time() - 1,))
+    tools.tick()
+    wait_for(lambda: not tools.window.session.active)
+    assert [c.args[0].value for c in controller.perform.call_args_list] == [
+        "calculator",
+        "notepad",
+    ]
+
+
+def test_due_context_command_waits_for_enter_and_links_activity(tools_window, tmp_path):
+    from taskdive.hud.workflows import WorkflowLink
+    from web.activity import activity
+
+    tools, controller, run = tools_window
+    window = tools.window
+    link = WorkflowLink(window, tmp_path)
+    try:
+        run("Schedule select all in 1 minute")
+        assert tools.store.pending()[0][3] == REVIEW
+        window.command.setText("unsaved")
+        tools.store.query("UPDATE schedule SET due=?", (time.time() - 1,))
+        tools.tick()
+        assert window.command.text() == "unsaved"
+        window.command.clear()
+        tools.tick()
+        assert window.command.text() == "select all"
+        controller.perform.assert_not_called()
+        event = next(
+            i for i in activity(link.store, None) if i["category"] == "scheduled"
+        )
+        assert event["kind"] == "Draft" and event["status"] == "PRESENTED"
+        window.last_external_hwnd = 72
+        QTest.keyClick(window.command, Qt.Key_Return)
+        wait_for(lambda: not window.session.active)
+        controller.perform.assert_called_once()
+        assert controller.perform.call_args.args[0].hwnd == 72
+        rows = [i for i in activity(link.store, None) if i["category"] == "scheduled"]
+        assert len(rows) == 1 and rows[0]["status"] == "COMPLETED"
+        assert rows[0]["run"] == window.session.run_id
+    finally:
+        link.close()
+
+
+def test_review_survives_edit_repeat_and_detaches_on_typing(tools_window):
+    tools, controller, _ = tools_window
+    section = tools.section
+    section.toggle.click()
+    section.review.setChecked(True)
+    section.text.setText("send hi to Sam")
+    section.when.setText("5 minutes")
+    section.repeat.setCurrentText("Daily")
+    section.submit.click()
+    assert not section.review.isChecked()
+    tools.panel.edit.click()
+    assert section.review.isChecked()
+    section.submit.click()
+    tools.store.query("UPDATE schedule SET due=?", (time.time() - 1,))
+    tools.tick()
+    assert tools.window.command.text() == "send hi to Sam"
+    assert tools.window.review_run_id
+    assert tools.store.pending()[0][3] == REVIEW
+    tools.window.command.setText("different command")
+    assert tools.window.review_run_id is None
+    controller.perform.assert_not_called()
 
 
 def test_scheduled_message_edit_and_expiry(tools_window):
@@ -377,14 +508,22 @@ def test_scheduled_launch_only_runs_once_and_preserves_draft(tools_window):
     assert not tools.store.pending()
 
 
-def test_file_search_displays_local_results_only(tools_window, monkeypatch, tmp_path):
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_file_search_displays_local_results_only(tools_window, monkeypatch, tmp_path, scheduled):
     tools, controller, run = tools_window
     path = tmp_path / "Confidential project.pptx"
     path.touch()
     monkeypatch.setattr(
         desktop, "find_files", lambda *args: ([(path, time.time())], False)
     )
-    run("Find the presentation I edited yesterday")
+    command = "Find the presentation I edited yesterday"
+    if scheduled:
+        run(f"Schedule {command} in 1 minute")
+        tools.store.query("UPDATE schedule SET due=?", (time.time() - 1,))
+        tools.tick()
+        wait_for(lambda: not tools.window.session.active)
+    else:
+        run(command)
     assert tools.panel.rows.isVisible()
     assert tools.panel.rows.topLevelItem(0).text(0) == str(path)
     assert path.name not in repr(tools.window.session.bus.history())
@@ -699,3 +838,9 @@ def test_dropdown_activity_sync(tools_window, tmp_path):
         assert controller.perform.call_count == 2
     finally:
         link.close()
+
+
+def test_do_now_camera_photo(tools_window):
+    _, controller, run = tools_window
+    run("open camera and take photo")
+    controller.perform.assert_called_once_with(CameraPhoto())

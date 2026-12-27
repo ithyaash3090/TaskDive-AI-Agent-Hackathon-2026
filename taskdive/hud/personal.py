@@ -20,15 +20,19 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from taskdive.agents.desktop_language import POLITE, RejectedCommand
+from taskdive.agents.desktop_language import RejectedCommand
 from taskdive.agents.personal import (
     Created,
     PersonalStore,
     ScheduledCommand,
     app_steps,
-    file_query,
+    app_or_file,
+    command_text,
+    local_action,
+    shortcut_task,
     parse_schedule,
 )
+from taskdive.schedules import REVIEW
 from .schedule import ScheduleSection
 from .workflows import state_dir
 
@@ -173,6 +177,15 @@ class PersonalTools:
                 if self.section.editing == key:
                     self.section.reset()
                 self.section.refresh()
+            if run and launch == REVIEW:
+                self.section.toggle.setChecked(False)
+                self.window.command.setText(task)
+                self.window.review_run_id = run_id
+                self.window.present()
+                self.window.trail.setText(
+                    "Scheduled task · Review and press Enter to run"
+                )
+                return
             if run:
                 self.scheduled = ScheduledCommand(task)
                 try:
@@ -242,70 +255,55 @@ class PersonalTools:
         self.section.toggle.setChecked(False)
         if not self.panel.isHidden():
             self.panel.dismiss()
-        if self.scheduled is not None:
-            steps, self.scheduled = self.scheduled, None
-            return steps
+        scheduled, self.scheduled = self.scheduled, None
+        if scheduled:
+            command = scheduled.text
         if re.match(r"^(?:can|could|may|should) i\b", command.strip(), re.I):
-            return None
-        text = POLITE.sub("", command.strip())
-        if not re.match(r"^schedule\b", text, re.I):
-            text = text.rstrip(".!?")
+            return scheduled
+        text = command_text(command)
         lower = text.casefold()
         if not text or len(text) > 800 or not text.isprintable():
-            return None
-        if re.fullmatch(
-            r"(?:show|list|view) (?:my )?(?:reminders|scheduled tasks|schedule)", lower
-        ):
+            return scheduled
+        action, args = local_action(text)
+        if action == "upcoming":
             self.section.toggle.setChecked(True)
             return "Schedule · local time"
-        if re.fullmatch(r"(?:show|list|view) (?:my )?(?:custom )?shortcuts", lower):
+        if action == "shortcuts":
             self.show_shortcuts()
             return "Select a shortcut to load it"
-        if m := re.fullmatch(
-            r"(?:cancel|delete|remove) (?:reminder|scheduled task|task) #?(\d{1,9})",
-            lower,
-        ):
-            self.store.remove(Created("schedule", int(m[1])))
+        if action == "define":
+            self.runner.undo = self.store.define(*args)
+            return "Shortcut saved · say its name to run it"
+        if scheduled:
+            return scheduled
+        if action == "cancel":
+            self.store.remove(Created("schedule", args[0]))
             self.runner.undo = None
             return "Scheduled task cancelled"
-        if m := re.fullmatch(r"(?:delete|remove|forget) shortcut (.+)", lower):
-            if not self.store.query("DELETE FROM shortcuts WHERE name=?", (m[1],)):
+        if action == "delete":
+            if not self.store.query("DELETE FROM shortcuts WHERE name=?", args):
                 raise RejectedCommand("No such shortcut. Try ‘list shortcuts’.")
             self.runner.undo = None
             return "Shortcut removed"
-        if m := re.fullmatch(
-            r"(?:(?:create|add|save|define) (?:a )?shortcut (?:called )?|when i say )"
-            r"(.+?)(?:\s*[:,=]\s*| (?:to|for|as) | (?=open ))(.+)",
-            text,
-            re.I,
-        ):
-            self.runner.undo = self.store.define(m[1].strip('"“”'), m[2])
-            return "Shortcut saved · say its name to run it"
         if re.match(
             r"^(?:when i say|(?:create|add|save|define) (?:a )?shortcut)\b", lower
         ):
             raise RejectedCommand(
                 "Try ‘When I say study mode, open Chrome and Notepad’."
             )
-        if request := parse_schedule(text, datetime.now(), self.store.lookup):
+        if request := parse_schedule(
+            text, datetime.now(), self.store.lookup, allow_review=True
+        ):
             due, task, launch = request
             self.runner.undo = self.store.schedule(due, task, launch)
+            if launch == REVIEW:
+                return due.strftime("Review in Do Now on %d %b · %H:%M:%S")
             return ("Task" if launch else "Reminder") + due.strftime(
                 " set for %d %b · %H:%M:%S"
             )
-        # Parse an exact list of supported apps before the general planner can
-        # interpret a second app name as an in-app action.
-        if re.match(r"^open .+(?:, | and )", lower):
-            try:
-                return app_steps(text)
-            except RejectedCommand:
-                pass
-        if query := file_query(text, datetime.now()):
-            return query
-        if re.fullmatch(
-            r"undo (?:that|what you just did|(?:my |the )?(?:last|previous) (?:task|action|command|step))",
-            lower,
-        ):
+        if prepared := app_or_file(text):
+            return prepared
+        if action == "undo":
             if isinstance(self.runner.undo, Created):
                 self.store.remove(self.runner.undo)
                 self.runner.undo = None
@@ -313,8 +311,7 @@ class PersonalTools:
             if self.runner.undo is None:
                 raise RejectedCommand("The last task has no verified undo.")
             return [self.runner.undo]
-        name = re.sub(r"^(?:run shortcut|activate|run) ", "", lower)
-        if task := self.store.lookup(name):
+        if task := shortcut_task(text, self.store.lookup):
             return app_steps(task)
         if lower.startswith("run shortcut "):
             raise RejectedCommand("No such shortcut. Try ‘list shortcuts’.")

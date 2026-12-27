@@ -16,6 +16,7 @@ from uuid import NAMESPACE_URL, uuid5
 from PyQt5.QtCore import QObject, QTimer
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
+from taskdive.agents.camera import photo_requested
 from taskdive.memory.store import AuditRunRecord, TaskDiveMemoryStore
 
 from .session import FINISHED
@@ -61,6 +62,8 @@ def open_workflows():
 def task_title(command: str) -> str:
     """Only use fixed labels. Literal text, expressions and targets stay in TaskDive."""
     text = command.casefold()
+    if photo_requested(text.rstrip(" .!?")):
+        return "Take a photo in Camera"
     if re.search(r"\b(type|write|jot down)\b", text) and "notepad" in text:
         return "Write in Notepad"
     if re.search(r"\b(left|right|snap|tile|maximize|minimize|restore)\b", text):
