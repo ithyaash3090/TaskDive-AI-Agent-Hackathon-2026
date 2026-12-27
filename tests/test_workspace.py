@@ -556,3 +556,72 @@ def test_live_status_ledger_retry_filter_and_details(page, site):
     expect(page.locator("#notice")).to_be_visible(timeout=6000)
     expect(page.locator(".row")).to_be_visible()
     expect(page.locator("#notice")).to_be_hidden(timeout=6000)
+
+
+@pytest.mark.parametrize("width,height", [(1366, 768), (1440, 900)])
+def test_workflow_names_above_fold_on_laptops(page, site, width, height):
+    root, _, drafts, _ = site
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(root)
+    page.evaluate("document.fonts.ready")
+    for name in page.locator(".tile strong").all():
+        expect(name).to_be_in_viewport(ratio=1)
+    assert not drafts
+
+
+def test_inspector_selection_tracks_filter_and_keyboard(page, site):
+    root, store, drafts, _ = site
+    page.set_viewport_size({"width": 1100, "height": 780})
+    for i, status in enumerate(["COMPLETED", "FAILED"]):
+        store.record_run(AuditRunRecord(
+            run_id=f"entry-{i}",
+            command="Desktop task",
+            created_at_utc=f"2026-02-12T12:12:0{i}Z",
+            status=status,
+        ))
+    store.record_step(AuditStepRecord(
+        run_id="entry-0", step_id="read", intent="Read total",
+        action_type="read", latency_ms=18,
+    ))
+    page.goto(root)
+    inspector = page.get_by_role("complementary", name="Run details")
+    rows = page.locator(".row")
+    expect(inspector).to_contain_text("No steps recorded")
+    expect(page.locator(".day")).to_have_count(1)
+    times = rows.locator("time").all_text_contents()
+    assert len(set(times)) == 2
+    assert inspector.bounding_box()["x"] > rows.first.bounding_box()["x"]
+    rows.first.press("ArrowDown")
+    expect(rows.last).to_be_focused()
+    expect(inspector).to_contain_text("Read total")
+    page.get_by_role("button", name="Newer run").click()
+    expect(rows.first).to_have_attribute("aria-pressed", "true")
+    expect(inspector).to_contain_text("No steps recorded")
+    page.locator("#status").select_option("completed")
+    expect(inspector).to_contain_text("18 ms")
+    page.locator("#query").fill("missing")
+    expect(inspector).to_be_hidden()
+    page.get_by_text("Clear filters").click()
+    expect(inspector).to_be_visible()
+    page.locator("#saved").click()
+    expect(inspector).to_be_hidden()
+    assert not drafts
+
+
+def test_mobile_run_details_and_resize_never_replace_a_draft(page, site):
+    root, store, drafts, _ = site
+    store.record_run(AuditRunRecord(run_id="run", command="Desktop task", status="FAILED"))
+    page.set_viewport_size({"width": 320, "height": 740})
+    page.goto(root)
+    expect(page.locator("#inspector")).to_be_hidden()
+    page.locator(".row").click()
+    expect(page.get_by_role("dialog")).to_contain_text("No steps recorded")
+    page.set_viewport_size({"width": 1280, "height": 720})
+    expect(page.get_by_role("dialog")).to_be_hidden()
+    expect(page.locator("#inspector")).to_be_visible()
+    page.locator("#add-task").click()
+    page.locator("#command").fill("Open Calculator")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.set_viewport_size({"width": 1024, "height": 800})
+    expect(page.locator("#command")).to_have_value("Open Calculator")
+    assert not drafts

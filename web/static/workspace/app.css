@@ -160,10 +160,10 @@ kbd {
 .stage, #workflows, .tasks, .foot { width: var(--width); margin: auto }
 .stage {
   position: relative; display: flex; align-items: center;
-  min-height: clamp(535px, min(45vw, 71svh), 730px);
+  min-height: clamp(475px, min(46vw, 65svh), 710px);
   transform-origin: 50% 90%;
 }
-.copy { position: relative; z-index: 1; padding-block: 68px 77px; width: fit-content }
+.copy { position: relative; z-index: 1; padding-block: 48px 58px; width: fit-content }
 .eyebrow {
   display: flex; align-items: center; gap: 12px;
   font-size: 11px; font-weight: 600; line-height: 1.5; color: var(--silver);
@@ -190,7 +190,7 @@ h1 em {
 .sculpture {
   position: absolute; left: 36%; width: 76%; height: 100%;
   display: grid; place-items: center; isolation: isolate; user-select: none;
-  --size: min(94%, 101svh, 960px);
+  --size: min(94%, 93svh, 955px);
 }
 .sculpture::before, #liquid {
   position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2;
@@ -292,8 +292,8 @@ h1 em {
 .calc { --tone: var(--steel) }
 .windows { --tone: var(--ink) }
 .tile {
-  display: grid; grid-template-columns: 1fr auto; grid-template-rows: 1fr auto auto;
-  justify-items: start; align-items: start; gap: 4px; height: clamp(156px, 12vw, 182px);
+  display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto 1fr;
+  justify-items: start; align-items: start; gap: 3px; height: clamp(148px, 11vw, 170px);
   padding: 21px 25px 23px; border-radius: 18px; text-align: left; overflow: hidden;
   position: relative; isolation: isolate; background: transparent; border: none;
   box-shadow: 0 2px 0 var(--edge), var(--shadow);
@@ -307,14 +307,14 @@ h1 em {
 .tile:hover::before { border-color: color-mix(in srgb, var(--accent) 68%, var(--line)) }
 .tile .lines {
   position: absolute; z-index: -1; pointer-events: none; width: 75%; height: 145%;
-  right: -11%; top: -18%; stroke-width: .8; opacity: .86;
-  mask-image: linear-gradient(110deg, transparent 7%, #0003 27%, black 69%);
+  right: -11%; top: 0; stroke-width: .8; opacity: .94;
+  mask-image: linear-gradient(135deg, transparent 17%, #0003 32%, black 61%);
   transition: transform .6s cubic-bezier(.22,1,.36,1), opacity .45s;
 }
 .tile .lines path { stroke: var(--steel); opacity: .43 }
 .tile .lines .highlight { stroke: var(--signal); opacity: .97; stroke-width: 1.25 }
 .tile .lines .echo { stroke: var(--signal); opacity: .47 }
-.tile.windows .lines { mask-image: linear-gradient(65deg, transparent 28%, #0002 46%, black 72%) }
+.tile.windows .lines { mask-image: linear-gradient(130deg, transparent 25%, #0002 38%, black 65%) }
 .tile:is(:hover, :focus-visible) .lines { transform: scale(1.08) translateX(-5%); opacity: 1 }
 .tile[style*="--pinch"]::before {
   --a: max(0%, var(--pinch));
@@ -324,9 +324,13 @@ h1 em {
     100% 48%, calc(100% - var(--b) * .8) 83%, calc(100% - var(--b)) 100%, var(--b) 100%,
     calc(var(--b) * .8) 83%, 0 48%, calc(var(--a) * .8) 17%);
 }
-.tile strong { grid-column: 1 / -1; font-size: clamp(19px, 1.6vw, 25px); font-weight: 580; letter-spacing: -.04em }
+.tile strong {
+  grid-column: 1 / -1; padding-right: 30px; font-size: clamp(19px, 1.6vw, 25px);
+  line-height: 1.3; font-weight: 580; letter-spacing: -.04em;
+}
 .tile span { grid-column: 1 / -1; color: var(--muted); font-weight: 420; font-size: 14px }
 .tile .index {
+  grid-row: 3; align-self: end;
   display: flex; align-items: center; gap: 9px; color: var(--subtle);
   font: 500 12px/20px ui-monospace, Consolas, monospace; letter-spacing: .045em;
 }
@@ -382,12 +386,32 @@ footer::before {
 .filter:focus-within, .search:focus-within, textarea:focus, #editor select:focus {
   border-color: var(--focus); box-shadow: 0 0 0 3px var(--tint); outline: none;
 }
-.rows:not(:empty), .empty {
+.history:has(#inspector:not([hidden])) {
+  display: grid; grid-template-columns: minmax(0, 1.23fr) minmax(0, 1fr);
+  gap: clamp(16px, 1.7vw, 28px); align-items: start;
+}
+.rows:not(:empty), .empty, #inspector {
   background: var(--surface); border-radius: 18px;
   border: 1px solid var(--line); box-shadow: var(--shadow);
 }
+.day {
+  display: flex; align-items: center; gap: 14px; color: var(--subtle);
+  font-size: 13px; font-weight: 550; margin: 0; padding: 15px 20px 11px;
+}
+.day::after { content: ""; flex: 1; height: 1px; background: var(--line) }
+.row + .day { padding-top: 22px }
+.row[aria-pressed=true] {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--signal) 10%, var(--surface)), var(--surface));
+}
+.row[aria-pressed=true]::after {
+  position: absolute; inset: 13px auto 13px -1px; content: ""; width: 3px;
+  background: var(--signal); border-radius: 0 4px 4px 0;
+}
+.row[aria-pressed=true] .app-icon { background: var(--tint); color: var(--accent) }
+.row[aria-pressed=true] > svg { color: var(--accent) }
+.row time { font-variant-numeric: tabular-nums }
 .row {
-  width: 100%; text-align: left; padding: 14px 20px; gap: 15px; position: relative;
+  width: 100%; text-align: left; padding: 12px 20px; gap: 13px; position: relative;
   justify-content: flex-start; transition: background-color .15s;
 }
 .row:first-child { border-top-left-radius: 17px; border-top-right-radius: 17px }
@@ -409,12 +433,12 @@ footer::before {
 time, .caption, .metadata, details p, .empty p {
   margin-top: 3px; font-size: 13px; font-weight: 420; color: var(--muted); letter-spacing: 0;
 }
-.badge {
+.badge, .run-state {
   flex: none; display: inline-flex; align-items: center; border-radius: 30px;
   color: var(--caution); background: var(--caution-bg); padding: 5px 10px 5px 8px;
   font-size: 12px; gap: 5px; font-weight: 550; margin-right: 8px;
 }
-.badge svg { width: 15px; height: 15px; stroke-width: 2.1 }
+.badge svg, .run-state svg { width: 15px; height: 15px; stroke-width: 2.1 }
 .completed { color: var(--positive); background: var(--success-bg) }
 .running { color: var(--accent); background: var(--tint) }
 .failed { color: var(--danger); background: var(--danger-bg) }
@@ -473,21 +497,62 @@ details p { margin: 8px 0 12px }
 #error, #notice { color: var(--danger); background: var(--danger-bg); padding: 11px 14px; border-radius: 10px; font-size: 14px }
 #error { margin-top: 16px }
 #notice { margin-bottom: 12px }
-#details { overflow-wrap: anywhere }
-#details p { margin: 16px 0; font-weight: 530 }
-#details ol { margin: 0; padding: 0; counter-reset: step }
-#details li, .duration {
+#panel, #details { overflow-wrap: anywhere }
+#panel > p { margin: 16px 0; font-weight: 480 }
+#panel > ol { margin: 0; padding: 0; counter-reset: step }
+#panel > ol li, .duration {
   display: flex; align-items: center; gap: 10px; padding: 12px 0;
   border-top: 1px solid var(--line); font-size: 14px;
 }
-#details li::before {
+#panel > ol li::before {
   counter-increment: step; content: counter(step);
   display: grid; place-items: center; width: 25px; height: 25px; flex: none;
   background: var(--inset); color: var(--muted); border-radius: 8px; font-size: 12px; font-weight: 550;
 }
-#details .caption { margin: 0 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums }
-.duration { padding-bottom: 0; font-weight: 550 }
-#details .badge { margin: 0 }
+#inspector {
+  position: sticky; top: calc(var(--bar) + 22px); overflow: clip;
+  background: linear-gradient(140deg, var(--hover), var(--surface) 59%);
+  --pad: clamp(20px, 1.75vw, 28px);
+}
+.inspection-bar, .inspection-bar h3, .inspection-bar button {
+  display: flex; align-items: center; gap: 8px;
+}
+.inspection-bar {
+  padding: 15px var(--pad); border-bottom: 1px solid var(--line);
+}
+.inspection-bar h3 { font-weight: 560; font-size: 15px; letter-spacing: -.02em; margin: 0 auto 0 0 }
+.inspection-bar h3 svg { color: var(--accent) }
+.inspection-bar button {
+  width: 32px; height: 32px; border: 1px solid var(--control); border-radius: 50%; background: var(--surface);
+}
+.inspection-bar button svg { width: 16px }
+.inspection-bar button:disabled { cursor: default; opacity: .4 }
+.inspection-bar button:hover:enabled { color: var(--accent); border-color: currentColor }
+#details { padding: var(--pad); max-height: max(170px, calc(100dvh - var(--bar) - 112px)); overflow-y: auto }
+.run-name { font-size: clamp(19px, 1.7vw, 26px); line-height: 1.25; letter-spacing: -.04em; margin: 0; font-weight: 590 }
+.metadata { flex-wrap: wrap; gap: 10px; margin-top: 11px }
+.metadata time { margin: 0 }
+.run-state { margin-right: 0 }
+.run-info, .metadata + button { margin-top: 20px }
+.run-info > .caption { padding-top: 18px; border-top: 1px solid var(--line) }
+.run-info button { margin-top: 15px }
+.duration { font-weight: 500 }
+.run-info h4 { margin: 0; padding-top: 17px; border-top: 1px solid var(--line); font-weight: 550; font-size: 14px }
+.timeline { list-style: none; padding: 0; margin: 14px 0 0 }
+.timeline li {
+  position: relative; display: flex; align-items: baseline; gap: 10px;
+  padding-left: 22px; line-height: 1.5; font-size: 14px;
+}
+.timeline li:not(:last-child) { padding-bottom: 15px }
+.timeline li::before, .timeline li:not(:last-child)::after {
+  position: absolute; content: ""; top: 7px; left: 1px; width: 6px; height: 6px;
+  border: 1px solid var(--subtle); border-radius: 50%;
+}
+.timeline li:not(:last-child)::after {
+  inset: 16px auto -6px 4px; width: 1px; height: auto; background: var(--control); border: none;
+}
+.timeline li:last-child::before { border-color: var(--signal); background: var(--signal) }
+.run-info .caption:not(p) { margin: 0 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums }
 .key-guide { margin: 0; font-size: 14px }
 .key-guide div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line) }
 .key-guide dd { display: flex; gap: 4px; margin: 0 }
@@ -520,7 +585,9 @@ details p { margin: 8px 0 12px }
   .cta > * { padding: 0 19px; font-size: 14px; min-height: 47px }
   .shortcuts { gap: 13px }
   .tile { padding: 18px 19px }
-  .tile .lines { right: -16%; width: 81%; height: 135%; top: -12% }
+  .tile .lines { right: -15%; width: 81%; height: 135%; top: 5% }
+  .row { padding-inline: 15px; gap: 10px }
+  .row .badge { margin-right: 0 }
   .rail { right: .4% }
 }
 @media (max-width: 915px) {
@@ -533,7 +600,7 @@ details p { margin: 8px 0 12px }
   .cta .secondary { gap: 7px }
   .cta > * { padding: 0 15px; font-size: 13px; gap: 7px; min-height: 45px }
   .tile { padding: 16px; height: 144px }
-  .tile .lines { top: -25%; right: -21%; width: 90%; mask-image: linear-gradient(50deg, transparent 30%, black 72%) }
+  .tile .lines { top: 5%; right: -21%; width: 90%; mask-image: linear-gradient(140deg, transparent 23%, black 71%) }
   .tile .launch { top: 14px; right: 14px }
   .tile strong { font-size: 18px }
   .tile span { font-size: 13px }
@@ -589,8 +656,8 @@ details p { margin: 8px 0 12px }
   .shortcuts { margin-top: 16px; gap: 12px; grid-template-columns: 1fr }
   .tile { padding: 17px 19px; height: 120px; gap: 1px }
   .tile .lines {
-    height: 165%; width: min(75%, 314px); right: -6%; top: -30%;
-    mask-image: linear-gradient(90deg, transparent 12%, black 68%);
+    height: 165%; width: min(75%, 314px); right: -6%; top: -19%;
+    mask-image: linear-gradient(115deg, transparent 20%, black 65%);
   }
   .tile strong { font-size: 20px }
   .tile .launch { top: 15px; right: 15px }
@@ -610,7 +677,9 @@ details p { margin: 8px 0 12px }
   .app-icon svg { width: 18px; height: 18px }
   .title { font-size: 14px }
   time { font-size: 12px }
-  .row > svg { display: none }
+  .row > svg { width: 14px }
+  .day { padding: 12px 14px 6px }
+  .run-state { padding: 4px 8px; font-size: 11px }
   .badge { margin: 0; padding: 4px 8px; font-size: 11px; gap: 4px }
   dialog { padding: 20px }
   textarea, #editor select { font-size: 16px }
