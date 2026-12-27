@@ -241,9 +241,11 @@ def install_spotlight():
     python = ROOT_DIR / ".venv/Scripts/python.exe"
     if not python.is_file():
         raise RuntimeError("Create .venv in the project folder or run Setup-Spotlight.cmd.")
-    subprocess.run([str(python), "-I", str(launcher), "--worker", "bundled", "--check"], check=True)
+    subprocess.run([str(python), "-I", str(launcher.with_name("build_spotlight_host.py"))], check=True)
+    host = python.with_name("TaskDive.exe")
+    subprocess.run([str(host), "-I", str(launcher), "--worker", "bundled", "--check"], check=True)
     subprocess.run([str(python), "-I", str(launcher), "--install"], check=True)
-    subprocess.Popen([str(python.with_name("pythonw.exe")), "-I", str(launcher)],
+    subprocess.Popen([str(host), "-I", str(launcher)],
                      cwd=ROOT_DIR, creationflags=subprocess.CREATE_NO_WINDOW)
     print("Hybrid Spotlight starts now and at sign-in. It checks GitHub main every 5 minutes.")
 

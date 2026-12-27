@@ -127,6 +127,13 @@ def main(argv: list[str] | None = None, *, on_ready=None) -> int:
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
+    if sys.platform == "win32":
+        # Give Explorer a stable identity before Qt creates any native windows.
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "TaskDive.Desktop.Spotlight"
+        )
     app = QApplication([sys.argv[0]])
     app.setApplicationName("TaskDive")
     app.setApplicationDisplayName("TaskDive")

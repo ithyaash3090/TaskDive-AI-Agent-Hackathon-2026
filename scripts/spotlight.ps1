@@ -19,6 +19,8 @@ if ($Remove) {
     return
 }
 
+& $python -I (Join-Path $root 'scripts/build_spotlight_host.py')
+if ($LASTEXITCODE -ne 0) { throw 'Could not build the TaskDive desktop host.' }
 & $python -I $launcher --worker bundled --check
 if ($LASTEXITCODE -ne 0) { throw 'Run Setup-Spotlight.cmd to install hybrid mode.' }
 if ($Install) {
@@ -26,4 +28,4 @@ if ($Install) {
     if ($LASTEXITCODE -ne 0) { throw 'Could not install sign-in shortcut.' }
 }
 
-Start-Process -FilePath (Join-Path $root '.venv\Scripts\pythonw.exe') -ArgumentList '-I scripts\spotlight_launcher.py' -WorkingDirectory $root -WindowStyle Hidden
+Start-Process -FilePath (Join-Path $root '.venv\Scripts\TaskDive.exe') -ArgumentList '-I scripts\spotlight_launcher.py' -WorkingDirectory $root -WindowStyle Hidden

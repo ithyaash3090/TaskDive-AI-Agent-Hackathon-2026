@@ -7,7 +7,7 @@ from collections import deque
 from ctypes import wintypes
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, QVariantAnimation
-from PyQt5.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import QApplication, QLineEdit, QWidget
 
 
@@ -117,6 +117,9 @@ class Mark(QWidget):
             p.drawArc(QRectF(2, 2, 32, 32), int(-5760 * self.progress), 2050)
             p.translate(8.1, 9)
             p.scale(.55, .55)
+        self.draw_logo(p)
+
+    def draw_logo(self, p):
         # The tray build runs independently of web/static/workspace/mark.svg.
         path = QPainterPath()
         path.moveTo(2, 4)
@@ -138,6 +141,22 @@ class Mark(QWidget):
         path.lineTo(8.9, 20.5)
         path.quadTo(7.5, 18, 10.2, 18)
         self._piece(p, path, .13)
+
+
+def taskdive_icon():
+    """Render the idle mark at native shell sizes, independent of HUD animation."""
+    icon = QIcon()
+    mark = Mark("#f62c38")
+    for size in (16, 20, 24, 32, 40, 48, 64, 128, 256):
+        image = QPixmap(size, size)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.scale(size / 36, size / 36)
+        mark.draw_logo(painter)
+        painter.end()
+        icon.addPixmap(image)
+    return icon
 
 
 class BarMotion(QVariantAnimation):

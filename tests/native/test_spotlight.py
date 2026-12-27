@@ -283,3 +283,14 @@ def test_live_spotlight_stays_capturable_without_display_affinity(qt, monkeypatc
         live_hud.close()
         live_hud.deleteLater()
         qt.processEvents()
+
+
+def test_taskdive_icon_survives_hotkey_reopen(hud):
+    icon = hud.windowIcon()
+    assert {16, 32, 48, 256} <= {size.width() for size in icon.availableSizes()}
+    image = icon.pixmap(32, 32).toImage()
+    assert image.pixelColor(0, 0).alpha() == 0
+    assert image.pixelColor(16, 8).red() > 200
+    hud.hide()
+    hud.present()
+    assert hud.windowIcon().cacheKey() == icon.cacheKey()

@@ -42,9 +42,9 @@ def install_shortcut(remove=False):
     shell = CreateObject("WScript.Shell", dynamic=True)
     link = Path(shell.SpecialFolders("Startup")) / "TaskDive Spotlight.lnk"
     shortcut = shell.CreateShortcut(str(link))
-    python = ROOT / ".venv/Scripts/pythonw.exe"
+    host = ROOT / ".venv/Scripts/TaskDive.exe"
     if link.exists() and (
-        Path(shortcut.TargetPath) != python
+        Path(shortcut.TargetPath) not in (host, host.with_name("pythonw.exe"))
         or shortcut.Arguments not in (LAUNCH_ARGS, "-m taskdive.hud --background")
     ):
         raise RuntimeError(
@@ -53,9 +53,10 @@ def install_shortcut(remove=False):
     if remove:
         link.unlink(missing_ok=True)
         return
-    if not python.is_file():
-        raise FileNotFoundError(python)
-    shortcut.TargetPath = str(python)
+    if not host.is_file():
+        raise FileNotFoundError(host)
+    shortcut.TargetPath = str(host)
+    shortcut.IconLocation = f"{host},0"
     shortcut.WorkingDirectory = str(ROOT)
     shortcut.Arguments = LAUNCH_ARGS
     shortcut.Description = (
