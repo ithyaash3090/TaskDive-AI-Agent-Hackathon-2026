@@ -150,6 +150,15 @@ def desktop_steps(command, enclave, *, foreground=None):
     text = POLITE.sub("", command.strip())
     if re.match(r"^(?:can|could|may|should) i\b", command.strip(), re.I):
         raise RejectedCommand("Use a direct desktop command.")
+    # Normalize conversational verbs only at the start of a direct request.
+    # Never rewrite these words inside a message or quoted text.
+    if re.match(r"^would (?:you|u) mind ", command.strip(), re.I):
+        text = re.sub(r"^(?:opening|launching|starting) ", "open ", text, flags=re.I)
+        text = re.sub(r"^(?:typing|writing) ", "type ", text, flags=re.I)
+        command = re.sub(
+            r"^(open [\w ]+? (?:and then|and|then) )(?:typing|writing) ",
+            r"\1type ", text, flags=re.I,
+        )
     operation = text.casefold().rstrip(" .!?")
     if foreground and operation in _VIEW:
         return [ViewCommand(operation, foreground)]
@@ -210,10 +219,11 @@ def desktop_steps(command, enclave, *, foreground=None):
     if direct:
         return [direct]
     # Keep quoted Notepad content opaque, even when it contains command words.
-    if re.match(
+    target = re.sub(r"^(?:a )?(?:new|fresh|blank) ", "", req.app.casefold())
+    if target in APPS["notepad"] and re.match(
         r"^(?:type|write|enter|insert|jot down|note down)\b", req.task, re.I
-    ) and re.fullmatch(r"note ?pad|text editor", req.app, re.I):
-        return compile_command(normalized, None, enclave).steps
+    ):
+        return compile_command(f"Open Notepad and {req.task}", None, enclave).steps
     if re.search(
         r"\b(?:new|fresh|blank|empty)\s+(?:one|tab|tabs|workbook|workbooks|spreadsheet|spreadsheets|sheet|sheets|document|documents|doc|docs|docx|presentation|presentations|ppt|ppts|pptx|deck|decks|slide|slides)\b",
         req.task,

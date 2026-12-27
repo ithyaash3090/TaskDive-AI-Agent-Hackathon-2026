@@ -25,6 +25,7 @@ from taskdive.agents.desktop_language import (
     RejectedCommand,
     normalize_request,
 )
+from taskdive.agents.sample_text import sample_request
 from taskdive.config import VLMConfig
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import LlamaServerClient, LlamaServerRunner
@@ -206,7 +207,7 @@ def _prepare(command: str, enclave: PIIEnclave) -> tuple[str, str | None]:
     literal = re.search(
         r"""\b(?:type(?: out)?|write(?: down)?|insert|enter|jot down|note down|put(?=\s+["“']|\s+.+?\s+(?:in|into) note ?pad\b))\s*:?\s+"""
         r"""(?:"([^"]+)"|“([^”]+)”|'([^']+)'|((?!and |then |an? (?:email|message)\b|["“']).+?)"""
-        r"""(?=\s+(?:(?:in|into) (?:note ?pad|the text editor)\b|(?:and then |and |then )(?:select|copy|switch|open|maximi[sz]e|minimi[sz]e|click|undo|redo|send|save|delete|email)\b)|$))""",
+        r"""(?=\s+(?:(?:in|into) (?:(?:a )?(?:new|fresh|blank) )?(?:note ?pad|the text editor|np)\b|(?:and then |and |then )(?:select|copy|switch|open|maximi[sz]e|minimi[sz]e|click|undo|redo|send|save|delete|email)\b)|$))""",
         command,
         re.I,
     )
@@ -214,8 +215,12 @@ def _prepare(command: str, enclave: PIIEnclave) -> tuple[str, str | None]:
     if literal:
         start, end = literal.span(literal.lastindex)
         raw_literal = command[start:end]
-        if literal.lastindex == 4 and _CREATIVE_WRITE_RE.search(raw_literal):
-            raise DesktopError("Creative or long-form generation requires Vision AI.")
+        if literal.lastindex == 4:
+            sample = sample_request(raw_literal)
+            if sample is not None:
+                raw_literal = sample
+            elif _CREATIVE_WRITE_RE.search(raw_literal):
+                raise DesktopError("Creative or long-form generation requires Vision AI.")
         if end - start > 512:
             raise DesktopError("Insert at most 512 characters at a time.")
         token = enclave.vault.tokenize("TEXT", raw_literal)
