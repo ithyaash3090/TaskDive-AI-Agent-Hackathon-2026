@@ -5,6 +5,44 @@ const dialog = $("dialog"), prompt = $("#command"), editor = $("#editor");
 const split = matchMedia("(min-width: 900px)");
 const inspector = $("#inspector"), panel = $("#panel");
 const storageKey = "taskdive.saved.v1";
+const staticHosted = !["127.0.0.1", "localhost", ""].includes(location.hostname);
+const demoTasks = [
+  {
+    id: "demo-bodmas",
+    run: "demo-bodmas",
+    name: "Open Calculator and calculate 24*34*(65-55)+43",
+    status: "COMPLETED",
+    created: new Date(Date.now() - 180000).toISOString(),
+    demoSteps: [
+      { name: "Parse BODMAS expression (24*34*(65-55)+43)", ms: 2 },
+      { name: "Open Calculator and switch to Scientific mode", ms: 410 },
+      { name: "Enter expression and verify display: 8,203", ms: 620 }
+    ]
+  },
+  {
+    id: "demo-note-wa",
+    run: "demo-note-wa",
+    name: "type any context in notepad and save it and send it to Alex Smith through whatsapp",
+    status: "COMPLETED",
+    created: new Date(Date.now() - 420000).toISOString(),
+    demoSteps: [
+      { name: "Create unique note in Documents/TaskDive", ms: 190 },
+      { name: "Insert text in Notepad editor and save via File menu", ms: 460 },
+      { name: "Attach verified saved file in WhatsApp chat", ms: 940 }
+    ]
+  },
+  {
+    id: "demo-shortcut",
+    run: "demo-shortcut",
+    name: "Open Notepad and press Ctrl+S",
+    status: "COMPLETED",
+    created: new Date(Date.now() - 900000).toISOString(),
+    demoSteps: [
+      { name: "Focus Notepad window cleanly", ms: 85 },
+      { name: "Dispatch verified hotkey CTRL+S", ms: 32 }
+    ]
+  }
+];
 const types = {
   task: ["New task", "What should TaskDive do?", "Describe a task or choose an example"],
   note: ["Quick note", "Note text", "Pick up the parcel after work"],
@@ -246,6 +284,17 @@ function switchView(next) {
 
 async function refresh() {
   const current = ++requestNumber;
+  if (staticHosted) {
+    tasks = demoTasks;
+    spotlight = { connected: false, shortcut: false, limit: 800 };
+    message("#notice");
+    render();
+    $("#spotlight").classList.add("online");
+    $(".keys").hidden = true;
+    $("#connection").textContent = "Web Preview";
+    $("#spotlight").title = "Hosted GitHub Pages preview — run locally on Windows for live control";
+    return;
+  }
   try {
     const response = await fetch("/api/workflows", { headers: {"X-TaskDive": "workflows"}, signal: AbortSignal.timeout(4500) });
     if (!response.ok) throw new Error();
@@ -454,6 +503,37 @@ function widgetKind() {
 async function present(value = "", widget = value ? widgetKind() : undefined) {
   const trigger = value ? $("#editor .primary") : $("#spotlight");
   if (trigger.disabled) return;
+  if (staticHosted) {
+    if (!value) {
+      show("TaskDive Web Preview", "task");
+      panel.append(
+        node("p", "You are viewing the hosted TaskDive Workflows showcase on GitHub Pages. All workflow tiles, BODMAS calculator validation, search, filters, and saved tasks run interactively here."),
+        node("p", "To control real Windows desktop apps locally (100% offline with Qwen3-VL-4B), clone the repository and run `python -m web --open` and `python -m taskdive.hud`.")
+      );
+      return;
+    }
+    if (widget === "apps") rememberApps();
+    dialog.close();
+    const id = "demo-" + Date.now();
+    demoTasks.unshift({
+      id,
+      run: id,
+      name: value,
+      status: "COMPLETED",
+      created: new Date().toISOString(),
+      demoSteps: [
+        { name: "Validated local desktop command & safety policy", ms: 3 },
+        { name: "Simulated execution in GitHub Pages preview", ms: 18 }
+      ]
+    });
+    if (commands.at(-1) !== value) {
+      commands.push(value);
+      if (commands.length > 50) commands.shift();
+    }
+    switchView("recent");
+    toast("Previewed in Web Showcase (run TaskDive on Windows to execute live).");
+    return;
+  }
   trigger.disabled = true;
   try {
     const response = await fetch("/api/spotlight", {
@@ -578,6 +658,26 @@ async function loadSteps(task, info) {
   const request = new AbortController();
   detailRequest = request;
   info.replaceChildren(node("p", "Loading steps…", "caption"));
+  if (staticHosted) {
+    const stepItems = task.demoSteps || [];
+    info.replaceChildren();
+    const elapsed = stepItems.reduce((sum, s) => sum + (s.ms || 0), 0);
+    if (elapsed) {
+      const total = node("div", "Duration", "duration");
+      total.append(duration(elapsed));
+      info.append(total);
+    }
+    const steps = node("ol", "", "timeline");
+    steps.setAttribute("aria-label", "Recorded steps");
+    for (const step of stepItems) {
+      const item = node("li");
+      item.append(node("span", step.name));
+      if (step.ms) item.append(duration(step.ms));
+      steps.append(item);
+    }
+    info.append(node("h4", "Preview steps"), steps);
+    return;
+  }
   try {
     const response = await fetch("/api/workflows/" + encodeURIComponent(task.run), {
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(5000)])
@@ -1036,6 +1136,12 @@ async function loadApps() {
   $("#app-selection").replaceChildren();
   $("#app-info").textContent = "Finding installed apps…";
   $("#app-options").setAttribute("aria-busy", "true");
+  if (staticHosted) {
+    $("#app-options").removeAttribute("aria-busy");
+    installed = ["Calculator", "Google Chrome", "Microsoft Edge", "Microsoft Excel", "Microsoft PowerPoint", "Microsoft Word", "Notepad", "Visual Studio Code", "WhatsApp"];
+    drawApps();
+    return;
+  }
   try {
     const response = await fetch("/api/apps", {
       method:"POST", headers:{"X-TaskDive":"workflows","Content-Type":"application/json"},

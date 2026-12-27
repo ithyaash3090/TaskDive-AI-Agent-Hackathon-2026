@@ -36,7 +36,7 @@ for (const tile of tiles) {
 }
 
 const iris = new Image();
-iris.src = "/static/workspace/iris.webp";
+iris.src = new URL("iris.webp", import.meta.url).href;
 
 function liquidReveal(canvas) {
   const g = canvas.getContext("2d");
@@ -123,7 +123,7 @@ function liquidReveal(canvas) {
 const tunnel = document.querySelector("#tunnel");
 const g = tunnel.getContext("2d");
 const petals = new Image();
-petals.src = "/static/workspace/cobalt.webp";
+petals.src = new URL("cobalt.webp", import.meta.url).href;
 const media = [petals, iris, document.querySelector(".sculpture img")];
 function fly(strength) {
   if (!g) return;
