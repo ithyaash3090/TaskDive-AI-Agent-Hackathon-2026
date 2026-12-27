@@ -13,7 +13,7 @@ const types = {
 };
 let tasks = [], saved = [], spotlight = {}, view = "recent", limit = 10;
 let kind, editing, toastTimer, requestNumber = 0;
-let visibleRuns = [], selected, detailRequest;
+let visibleRuns = [], selected, detailRequest, inspectionTarget;
 // Commands can contain private messages. Keep recall local to this page.
 const commands = [];
 let historyDepth = 0, draft = "";
@@ -213,6 +213,7 @@ async function refresh() {
 }
 
 function show(title, type, form = false) {
+  if (inspectionTarget === panel && !dialog.open) clearInspection();
   message("#error");
   $("#dialog-title").textContent = title;
   $("dialog .app-icon").className = "app-icon " + type;
@@ -406,7 +407,14 @@ function duration(ms) {
 function clearInspection() {
   detailRequest?.abort();
   selected = null;
+  inspectionTarget = null;
   $("#details").replaceChildren();
+}
+
+// The desktop inspector can stay selected behind an unrelated editor. Only
+// the mobile run view owns the dialog, even if resize events arrive together.
+function runDialogOpen() {
+  return dialog.open && inspectionTarget === panel && !panel.hidden;
 }
 
 function syncInspection() {
@@ -414,7 +422,7 @@ function syncInspection() {
   if (split.matches && visibleRuns.length) {
     const current = visibleRuns.find(task => task.id === selected?.id);
     inspect(current || visibleRuns[0]);
-  } else if (!split.matches && dialog.open && selected) {
+  } else if (!split.matches && runDialogOpen()) {
     const current = tasks.find(task => task.id === selected.id);
     if (current) inspect(current);
   } else {
@@ -433,11 +441,13 @@ function inspect(task) {
     }
   }
   // Polling and filter changes should not reload an unchanged run.
-  if (selected && selected.id === task.id && selected.status === task.status &&
-      selected.live === task.live && selected.name === task.name) return;
-  selected = task;
-  if (!split.matches) show("Task details", taskType(task.name));
   const target = split.matches ? $("#details") : panel;
+  if ((split.matches || runDialogOpen()) && inspectionTarget === target &&
+      selected?.id === task.id && selected.status === task.status &&
+      selected.live === task.live && selected.name === task.name) return;
+  if (!split.matches) show("Task details", taskType(task.name));
+  selected = task;
+  inspectionTarget = target;
   const meta = node("div", "", "metadata");
   meta.append(stamp(task.created), badge(task, "run-state"));
   target.replaceChildren(node("h3", task.name, "run-name"), meta);
@@ -510,7 +520,7 @@ $("#list").addEventListener("keydown", event => {
   selectAt(index + (event.key === "ArrowUp" ? -1 : 1), true);
 });
 split.addEventListener("change", () => {
-  if (split.matches && selected && dialog.open) dialog.close();
+  if (split.matches && runDialogOpen()) dialog.close();
   clearInspection();
   render();
 });
@@ -560,6 +570,8 @@ $("#shortcuts").onclick = () => {
 $("#spotlight").onclick = () => present();
 $("#dismiss").onclick = () => dialog.close();
 dialog.addEventListener("close", () => {
+  // A queued close may belong to a previous use of this shared dialog.
+  if (dialog.open) return;
   prompt.value = "";
   $("#preview").textContent = "";
   resetRecall();

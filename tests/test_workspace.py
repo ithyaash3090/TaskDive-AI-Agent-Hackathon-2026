@@ -634,4 +634,12 @@ def test_mobile_run_details_and_resize_never_replace_a_draft(page, site):
     page.set_viewport_size({"width": 390, "height": 800})
     page.set_viewport_size({"width": 1024, "height": 800})
     expect(page.locator("#command")).to_have_value("Open Calculator")
+    # Changes coalesced into one frame can both report the final desktop width.
+    # Wait until the browser has processed them before checking the draft.
+    for _ in range(5):
+        page.set_viewport_size({"width": 899, "height": 800})
+        page.set_viewport_size({"width": 901, "height": 800})
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        expect(page.get_by_role("dialog", name="New task")).to_be_visible()
+        expect(page.locator("#command")).to_have_value("Open Calculator")
     assert not drafts
