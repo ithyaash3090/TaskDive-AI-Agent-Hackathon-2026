@@ -57,6 +57,7 @@ Use `--no-hotkey` to leave Ctrl+Space free.
 | `Open Notepad` | Brings Notepad to the foreground or launches it. |
 | `Open Notepad and type "Hello, TaskDive!"` | Inserts literal text in a blank document. An existing nonempty document stays open. |
 | `Switch to Notepad and select all` | Selects text in the current document. You can also request copy, undo or redo. |
+| `Open Camera and take photo` | Opens Windows Camera, presses the visible photo shutter once and checks Camera Roll for a new image. Use the same command in Schedule for Later. Allow camera access in Windows first and keep the desktop unlocked. |
 | `Open Calculator and calculate 23 + 19` | Clicks the Windows Calculator buttons and checks the displayed answer. |
 | `Send hi to Alex M on WhatsApp` | Sends immediately if one saved contact matches and the verified composer is empty. |
 | `Restore Calculator` | Returns the window to its normal size. Also supports maximize, minimize and moving a window to the left or right half of the primary work area. |

@@ -13,6 +13,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtTest import QTest
 
 from taskdive import AgentState, InMemoryEventBus
+from taskdive.agents.camera import CameraPhoto
 from taskdive.agents.gmail import GmailMessage
 from taskdive.agents.media_controls import MediaRequest
 from taskdive.agents.whatsapp import WhatsAppMessage
@@ -124,6 +125,7 @@ def test_scheduled_shortcut_and_missed_launch(tools_window):
 @pytest.mark.parametrize(
     "task, expected",
     [
+        ("open camera and take photo", CameraPhoto()),
         ("open whatsapp and text pranav cce", WhatsAppAction("chat", "pranav cce")),
         (
             "Open WhatsApp and text Pranav CCE: See you in class!",
@@ -699,3 +701,9 @@ def test_dropdown_activity_sync(tools_window, tmp_path):
         assert controller.perform.call_count == 2
     finally:
         link.close()
+
+
+def test_do_now_camera_photo(tools_window):
+    _, controller, run = tools_window
+    run("open camera and take photo")
+    controller.perform.assert_called_once_with(CameraPhoto())
