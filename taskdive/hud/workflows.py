@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import suppress
+from datetime import datetime
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
@@ -86,7 +87,21 @@ class WorkflowLink(QObject):
         window.session.commandRequested.connect(self._start)
         window.session.changed.connect(self._update)
 
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._scheduled)
+        if self.server.isListening():
+            self.timer.start(10000)
+
+    def _scheduled(self):
+        if self.window.session.active or self.window.command.text() or self.window.isVisible():
+            return
+        with suppress(sqlite3.Error):
+            command = self.store.claim_draft(datetime.now())
+            if command:
+                self._handle(command)
+
     def close(self):
+        self.timer.stop()
         self.server.close()
         self.store.close()
 

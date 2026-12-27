@@ -737,3 +737,14 @@ details p { margin: 8px 0 12px }
   .themes label:has(:checked), .views button[aria-pressed=true] { outline: 2px solid Highlight }
   .row, button { border: 1px solid ButtonText }
 }
+
+#timing {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  border: 0; padding: 0; gap: 12px; min-width: 0;
+}
+#timing input {
+  display: block; width: 100%; min-width: 0; padding: 10px; margin-top: 7px;
+  background: var(--canvas); color: var(--ink); border: 1px solid var(--control);
+  border-radius: 10px; font: inherit;
+}
+.schedule-row { padding: 14px 0; border-top: 1px solid var(--control); overflow-wrap: anywhere }

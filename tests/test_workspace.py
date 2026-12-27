@@ -643,3 +643,25 @@ def test_mobile_run_details_and_resize_never_replace_a_draft(page, site):
         expect(page.get_by_role("dialog", name="New task")).to_be_visible()
         expect(page.locator("#command")).to_have_value("Open Calculator")
     assert not drafts
+
+
+def test_recurring_task(page, site):
+    root, store, drafts, _ = site
+    page.goto(root)
+    page.locator("#new").click()
+    page.locator("#command").fill("Open Calculator")
+    page.locator("#repeat").select_option("custom")
+    page.locator("#days").fill("3")
+    page.locator("#start").fill("2099-04-01")
+    page.locator("#at").fill("09:30")
+    page.locator("#editor .primary").click()
+    expect(page.locator("dialog")).not_to_be_visible()
+    assert not drafts
+    assert store.schedules()[0][1].days == 3
+    page.reload()
+    page.locator("#scheduled").click()
+    expect(page.locator(".schedule-row")).to_contain_text("Open Calculator")
+    page.get_by_text("Stop repeating").click()
+    expect(page.locator(".schedule-row")).to_have_count(0)
+    assert not store.schedules()
+    assert page.request.post(root + "/api/schedules/list", data={}).status == 403

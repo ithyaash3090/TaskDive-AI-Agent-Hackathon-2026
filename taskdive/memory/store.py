@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
 
+from taskdive.schedules import Schedule
 from taskdive.schemas import BlockerClass
 
 
@@ -70,9 +71,60 @@ class TaskDiveMemoryStore:
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 
+    def add_schedule(self, schedule: Schedule, due: datetime):
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO schedules (spec, due) VALUES (?, ?)",
+                (schedule.model_dump_json(), due.isoformat()),
+            )
+
+    def schedules(self):
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM schedules ORDER BY due, id"
+            ).fetchall()
+        return [
+            (
+                row["id"],
+                Schedule.model_validate_json(row["spec"]),
+                datetime.fromisoformat(row["due"]),
+            )
+            for row in rows
+        ]
+
+    def remove_schedule(self, key: int):
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM schedules WHERE id=?", (key,))
+
+    def claim_draft(self, now: datetime):
+        # Compare the previous due time so two clients cannot claim the same draft.
+        for key, spec, due in self.schedules():
+            if due > now:
+                break
+            if spec.end and now.date() > spec.end:
+                self.remove_schedule(key)
+                continue
+            following = spec.next_at(now + timedelta(microseconds=1))
+            with self._lock, self._conn:
+                if following:
+                    result = self._conn.execute(
+                        "UPDATE schedules SET due=? WHERE id=? AND due=?",
+                        (following.isoformat(), key, due.isoformat()),
+                    )
+                else:
+                    result = self._conn.execute(
+                        "DELETE FROM schedules WHERE id=? AND due=?",
+                        (key, due.isoformat()),
+                    )
+                if result.rowcount:
+                    return spec.command
+
     def _init_schema(self) -> None:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL;")
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, spec TEXT NOT NULL, due TEXT NOT NULL)"
+            )
             self._conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS runs (
@@ -122,12 +174,16 @@ class TaskDiveMemoryStore:
 
     def record_run(self, run: AuditRunRecord, *, only_if_new: bool = False) -> None:
         """Insert or update an execution run in the audit ledger."""
-        conflict = "DO NOTHING" if only_if_new else """
+        conflict = (
+            "DO NOTHING"
+            if only_if_new
+            else """
             DO UPDATE SET
                 status = excluded.status,
                 cloud_egress_kb = excluded.cloud_egress_kb,
                 metadata_json = excluded.metadata_json
         """
+        )
         with self._lock:
             self._conn.execute(
                 f"""
