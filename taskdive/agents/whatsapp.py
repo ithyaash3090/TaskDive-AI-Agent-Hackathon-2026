@@ -50,6 +50,35 @@ def _words(name: str) -> list[str]:
     return re.findall(r"[^\W_]+", normalized)
 
 
+def scheduled_whatsapp(command: str) -> str:
+    """Never infer a message from the second word of a scheduled contact name."""
+    match = _PREFIX.fullmatch(command)
+    if not match:
+        return command
+    body = match["body"]
+    suffix = _SUFFIX.search(body)
+    app = match["app"] or (suffix and suffix[1])
+    if not app or match["verb"].lower() == "send":
+        return command
+    if suffix and not match["app"]:
+        body = body[:suffix.start()]
+    if body.startswith(('"', "“", "'")):
+        return command
+    direct = re.fullmatch(r'(.+?)(?: *: *| +saying +| +(?="))(.*)', body, re.I)
+    if direct:
+        name, message = direct.groups()
+        if not message.strip():
+            raise RejectedCommand("Add a WhatsApp message after the contact name.")
+        if message.startswith('"') and message.endswith('"'):
+            message = message[1:-1]
+        if not message.strip() or '"' in message:
+            raise RejectedCommand(_USAGE)
+        return f'Open {app} and send "{message}" to {name}'
+    if re.search(r" +(?:to|in) +", body, re.I):
+        raise RejectedCommand("Use ‘text Full Name: message’ and specify the time once.")
+    return f"Open {app} and open chat with {body}"
+
+
 def parse_whatsapp(command: str) -> WhatsAppMessage | None:
     """Parse only explicit, complete sends. Never infer recipients or generate text."""
     cleaned = re.sub(

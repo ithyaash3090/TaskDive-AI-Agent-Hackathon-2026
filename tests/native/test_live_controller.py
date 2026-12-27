@@ -13,6 +13,10 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtTest import QTest
 
 from taskdive import AgentState, InMemoryEventBus
+from taskdive.agents.gmail import GmailMessage
+from taskdive.agents.media_controls import MediaRequest
+from taskdive.agents.whatsapp import WhatsAppMessage
+from taskdive.agents.whatsapp_actions import WhatsAppAction
 from taskdive.hud import __main__ as hud_main
 from taskdive.hud import desktop
 from taskdive.hud.schedule import remaining_time
@@ -112,8 +116,58 @@ def test_scheduled_shortcut_and_missed_launch(tools_window):
     )
     tools.store.query("UPDATE schedule SET due=?", (time.time() - 301,))
     tools.tick()
-    assert tools.panel.title.text() == "Missed app launch"
+    assert tools.panel.title.text() == "Missed task"
     assert tools.store.pending() == []
+    controller.perform.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "task, expected",
+    [
+        ("open whatsapp and text pranav cce", WhatsAppAction("chat", "pranav cce")),
+        (
+            "Open WhatsApp and text Pranav CCE: See you in class!",
+            WhatsAppMessage("Pranav CCE", "See you in class!"),
+        ),
+        (
+            'Open Gmail and send "See you!" to test@example.com with subject "Meeting"',
+            GmailMessage("test@example.com", "See you!", "Meeting"),
+        ),
+        ("Open YouTube and play jazz", MediaRequest("YouTube", "track", "jazz")),
+    ],
+)
+def test_scheduled_desktop_command_runs_once_when_due(tools_window, task, expected):
+    tools, controller, _ = tools_window
+    section = tools.section
+    section.toggle.click()
+    section.text.setText(task + " in 10 seconds")
+    QTest.keyClick(section.text, Qt.Key_Return)
+    key, due, saved, launch = tools.store.pending()[0]
+    assert launch and saved == task
+    assert 8 < due - time.time() <= 10
+    tools.tick()
+    controller.perform.assert_not_called()
+    tools.store.query("UPDATE schedule SET due=? WHERE id=?", (time.time() - 1, key))
+    tools.tick()
+    wait_for(lambda: not tools.window.session.active)
+    tools.tick()
+    controller.perform.assert_called_once_with(expected)
+    assert not tools.store.pending()
+    assert task not in repr(tools.window.session.bus.history())
+
+
+def test_scheduled_message_edit_and_expiry(tools_window):
+    tools, controller, run = tools_window
+    run("Schedule open WhatsApp and text Pranav CCE in 10 seconds")
+    run("List scheduled tasks")
+    tools.panel.edit.click()
+    tools.section.text.setText("Open WhatsApp and text Pranav CCE: Hi!")
+    tools.section.when.setText("20 seconds")
+    tools.section.submit.click()
+    assert tools.store.pending()[0][2].endswith("Hi!")
+    tools.store.query("UPDATE schedule SET due=0")
+    tools.tick()
+    assert not tools.store.pending()
     controller.perform.assert_not_called()
 
 

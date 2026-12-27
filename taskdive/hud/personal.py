@@ -23,6 +23,7 @@ from taskdive.agents.desktop_language import POLITE, RejectedCommand
 from taskdive.agents.personal import (
     Created,
     PersonalStore,
+    ScheduledCommand,
     app_steps,
     file_query,
     parse_schedule,
@@ -133,7 +134,7 @@ class PersonalTools:
                 widget.installEventFilter(self.window)
         self.timer = QTimer(runner)
         self.timer.timeout.connect(self.tick)
-        self.timer.start(2000)
+        self.timer.start(1000)
         self.scheduled = None
 
     def tick(self):
@@ -169,13 +170,15 @@ class PersonalTools:
                     self.section.reset()
                 self.section.refresh()
             if run:
-                self.scheduled = app_steps(task)
+                self.scheduled = ScheduledCommand(task)
                 try:
-                    self.window.session.start("Scheduled app launch")
+                    self.window.session.start("Scheduled task")
                 finally:
                     self.scheduled = None
                 return
-            title = "Missed app launch" if launch else "TaskDive reminder"
+            title = "Missed task" if launch else "TaskDive reminder"
+            if launch:
+                task = "Task was over five minutes late and did not run."
             if notify:
                 self.window.tray.showMessage(
                     title, task, self.window.tray.Information, 15000
@@ -240,7 +243,9 @@ class PersonalTools:
             return steps
         if re.match(r"^(?:can|could|may|should) i\b", command.strip(), re.I):
             return None
-        text = POLITE.sub("", command.strip()).rstrip(".!?")
+        text = POLITE.sub("", command.strip())
+        if not re.match(r"^schedule\b", text, re.I):
+            text = text.rstrip(".!?")
         lower = text.casefold()
         if not text or len(text) > 800 or not text.isprintable():
             return None
@@ -281,7 +286,7 @@ class PersonalTools:
         if request := parse_schedule(text, datetime.now(), self.store.lookup):
             due, task, launch = request
             self.runner.undo = self.store.schedule(due, task, launch)
-            return ("App launch" if launch else "Reminder") + due.strftime(
+            return ("Task" if launch else "Reminder") + due.strftime(
                 " set for %d %b · %H:%M:%S"
             )
         if query := file_query(text, datetime.now()):
