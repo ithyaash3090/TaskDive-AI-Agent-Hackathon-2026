@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import time
@@ -374,6 +375,67 @@ class LlamaServerClient:
             prompt_tokens=usage.get("prompt_tokens"),
             completion_tokens=usage.get("completion_tokens"),
         )
+
+    def infer_text(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        max_tokens: int = 900,
+        temperature: float = 0.6,
+        repeat_penalty: float = 1.18,
+        presence_penalty: float = 0.35,
+        timeout_seconds: float | None = None,
+    ) -> str:
+        """Generate plain text cleanly using the local loopback llama-server."""
+        payload: dict[str, Any] = {
+            "model": self.config.model_path.stem,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "repeat_penalty": repeat_penalty,
+            "presence_penalty": presence_penalty,
+            "top_p": 0.9,
+        }
+        req_timeout = (
+            timeout_seconds
+            if timeout_seconds is not None
+            else max(self.config.timeout_seconds, 60.0)
+        )
+        try:
+            resp = self._client.post(
+                "/v1/chat/completions",
+                json=payload,
+                timeout=req_timeout,
+            )
+        except httpx.TimeoutException as exc:
+            raise VLMTimeoutError(
+                f"Local text generation timed out after {req_timeout:.1f}s."
+            ) from exc
+        except httpx.RequestError as exc:
+            raise VLMUnavailableError(
+                f"Failed to reach local llama-server at {self.config.base_url}: {exc}"
+            ) from exc
+        if resp.status_code >= 500:
+            raise VLMUnavailableError(
+                f"llama-server returned HTTP {resp.status_code}: {resp.text[:200]}"
+            )
+        if resp.status_code >= 400:
+            raise VLMClientError(
+                f"llama-server rejected request HTTP {resp.status_code}: "
+                f"{resp.text[:200]}"
+            )
+        try:
+            body = resp.json()
+        except ValueError as exc:
+            raise VLMOutputParseError("llama-server returned non-JSON HTTP body.") from exc
+        text = _extract_message_text(body)
+        # Strip Qwen thinking tags if emitted.
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+        return text
 
     def complete_json(
         self,

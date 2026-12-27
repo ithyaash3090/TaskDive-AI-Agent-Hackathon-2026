@@ -19,7 +19,14 @@ from taskdive.agents.desktop_language import (
     RejectedCommand,
     UNSAFE,
 )
-from taskdive.agents.desktop_plan import APPS, compile_command, parse_direct_desktop_action
+from taskdive.agents.desktop_plan import (
+    APPS,
+    Action,
+    _CREATIVE_WRITE_RE,
+    _REPEAT_TEXT_RE,
+    compile_command,
+    parse_direct_desktop_action,
+)
 from taskdive.agents.gmail import parse_gmail
 from taskdive.agents.media_controls import parse_media
 from taskdive.agents.paint import parse_drawing
@@ -42,6 +49,91 @@ class ControlSequence:
 @dataclass(frozen=True, repr=False)
 class BackgroundRequest:
     control: ControlRequest
+
+
+@dataclass(frozen=True, repr=False)
+class NotepadWriteRequest:
+    prompt: str
+    new_document: bool = False
+
+
+_NOTEPAD_NAME = r"(?:(?:a |the )?(?:(new|fresh|blank) )?(?:note ?pad|np|notepd|text editor))"
+_NOTEPAD_GEN_LEAD = re.compile(
+    rf"^(?:(?:open|launch|start|use|switch to|go to) )?{_NOTEPAD_NAME}"
+    rf"(?:,? (?:and then|and|then) |, )(?P<task>.+)$",
+    re.I,
+)
+_NOTEPAD_GEN_TRAIL = re.compile(
+    rf"^(?P<task>.+?)\s+(?:in|into|inside|on)\s+{_NOTEPAD_NAME}$",
+    re.I,
+)
+_NOTEPAD_GEN_START = re.compile(
+    r"^(?:(?:write|type|type out|write down|draft|compose|create|generate|"
+    r"explain|describe|summarize|give me|tell me|list|answer|solve|make)\b|"
+    r"(?:what is|who is|why is|how to|how does)\b)",
+    re.I,
+)
+
+
+def parse_notepad_generate(command: str) -> list[Action | NotepadWriteRequest] | None:
+    """Route open-ended/creative writing aimed at Notepad to local Qwen + direct typing."""
+    if not command or len(command) > 800 or not command.isprintable():
+        return None
+    text = POLITE.sub("", command.strip()).strip(" .!?").replace("’", "'")
+    if (
+        not text
+        or re.search(
+            r"\b(?:no|not|never|don'?t|can'?t|won'?t|shouldn'?t|wouldn'?t|isn'?t|"
+            r"cancel|stop|avoid|unless|without|instead|whether|suppose|imagine|"
+            r"tell me how|show me how|explain how)\b",
+            text,
+            re.I,
+        )
+        or re.match(r"^(?:can|could|may|should) i\b", command.strip(), re.I)
+        or re.match(r"^(?:how do i|what happens if)\b", text, re.I)
+    ):
+        return None
+    match = _NOTEPAD_GEN_LEAD.fullmatch(text) or _NOTEPAD_GEN_TRAIL.fullmatch(text)
+    if not match:
+        return None
+    task = match.group("task").strip()
+    new_doc = bool(match.group(1))
+    # Explicit quotes stay strictly literal.
+    if re.search(
+        r"""^(?:type|write|insert|enter|jot down|note down)\b\s*:?\s*["“']""",
+        task,
+        re.I,
+    ):
+        return None
+    # Repetition requests expand deterministically without LLM calls.
+    stripped_body = re.sub(
+        r"^(?:type(?: out)?|write(?: down)?|insert|enter|jot down|note down)\s*:?\s+",
+        "",
+        task,
+        flags=re.I,
+    ).strip()
+    if _REPEAT_TEXT_RE.fullmatch(stripped_body):
+        return None
+    if not _NOTEPAD_GEN_START.search(task):
+        return None
+    is_generative = (
+        bool(_CREATIVE_WRITE_RE.search(task))
+        or bool(
+            re.match(
+                r"^(?:explain|describe|summarize|draft|compose|generate|"
+                r"give me|tell me|list|answer|solve|what is|who is|why is|how to|how does)\b",
+                task,
+                re.I,
+            )
+        )
+        or bool(re.match(r"^(?:write|make|create)\s+(?:a|an|some|\d+)\b", task, re.I))
+    )
+    if not is_generative:
+        return None
+    prompt = re.sub(r"^(?:type(?: out)?|insert|enter)\s+", "", task, flags=re.I).strip()
+    if re.fullmatch(r"(?:about\s+(?:your ?self|ur ?self)(?:\s+.*)?)", prompt, re.I):
+        prompt = "write " + prompt
+    return [Action(action="open", value="notepad"), NotepadWriteRequest(prompt, new_doc)]
 
 
 @dataclass(frozen=True, repr=False)
@@ -170,6 +262,9 @@ def desktop_steps(command, enclave, *, foreground=None):
     )
     if direct:
         return [direct]
+    gen_steps = parse_notepad_generate(command)
+    if gen_steps:
+        return gen_steps
     # A panel prefix or a control named "Show grid" can look like an app
     # followed by a verb. Resolve explicit panel scopes before splitting.
     if re.search(

@@ -194,9 +194,32 @@ def start_language_server() -> None:
 _CREATIVE_WRITE_RE = re.compile(
     r"\b(?:about\s+(?:your ?self|ur ?self|yourselves|ai|taskdive)|in\s+\d+\s+words|"
     r"\d+\s+words|essay|poem|story|paragraph|summary|article|blog|notes\s+on|"
-    r"explain|describe|introduce\s+(?:your ?self|ur ?self))\b",
+    r"explain|describe|introduce\s+(?:your ?self|ur ?self)|"
+    r"letter|application|speech|report|script|code|program|function|algorithm|"
+    r"recipe|song|lyrics|joke|jokes|quotes|facts|tips|advantages|disadvantages|"
+    r"difference\s+between|what\s+is|who\s+is|why\s+is|how\s+to|how\s+does|"
+    r"draft|compose|generate|summarize|tell\s+me|give\s+me)\b",
     re.IGNORECASE,
 )
+_REPEAT_TEXT_RE = re.compile(
+    r"^(?:(?P<item>.+?)\s+(?P<count>\d{1,4})\s+times"
+    r"(?:\s+(?:on\s+(?:new|separate)\s+lines?|per\s+line|each|in\s+new\s+lines?|with\s+(?:spaces?|commas?)))?|"
+    r"(?P<count2>\d{1,4})\s+times\s+(?P<item2>.+?))$",
+    re.IGNORECASE,
+)
+
+
+def _expand_repeated_literal(text: str, count_str: str, tail: str = "") -> str:
+    count = int(count_str)
+    if count < 1 or count > 500:
+        raise DesktopError("Repeat count must be between 1 and 500.")
+    sep = " " if re.search(r"\bspaces?\b", tail, re.I) else (
+        ", " if re.search(r"\bcommas?\b", tail, re.I) else "\n"
+    )
+    expanded = sep.join([text] * count)
+    if len(expanded) > 8192:
+        raise DesktopError("Repeated text is too long (maximum 8192 characters).")
+    return expanded
 
 
 def _prepare(command: str, enclave: PIIEnclave) -> tuple[str, str | None]:
@@ -214,12 +237,32 @@ def _prepare(command: str, enclave: PIIEnclave) -> tuple[str, str | None]:
     if literal:
         start, end = literal.span(literal.lastindex)
         raw_literal = command[start:end]
-        if literal.lastindex == 4 and _CREATIVE_WRITE_RE.search(raw_literal):
-            raise DesktopError("Creative or long-form generation requires Vision AI.")
-        if end - start > 512:
-            raise DesktopError("Insert at most 512 characters at a time.")
+        replace_start, replace_end = start, end
+        if literal.lastindex in (1, 2, 3):
+            after_quote = literal.end()
+            if rep_tail := re.match(
+                r"\s+(?P<count>\d{1,4})\s+times(?:\s+(?:on\s+(?:new|separate)\s+lines?|per\s+line|each|in\s+new\s+lines?|with\s+(?:spaces?|commas?)))?",
+                command[after_quote:],
+                re.I,
+            ):
+                raw_literal = _expand_repeated_literal(
+                    raw_literal, rep_tail.group("count"), rep_tail.group(0)
+                )
+                replace_start = literal.start(literal.lastindex) - 1
+                replace_end = after_quote + rep_tail.end()
+        else:
+            if rep := _REPEAT_TEXT_RE.fullmatch(raw_literal.strip()):
+                item = (rep.group("item") or rep.group("item2")).strip().strip('"\'“”')
+                count_str = rep.group("count") or rep.group("count2")
+                if not item:
+                    raise DesktopError("Specify the text to repeat in Notepad.")
+                raw_literal = _expand_repeated_literal(item, count_str, raw_literal)
+            elif _CREATIVE_WRITE_RE.search(raw_literal):
+                raise DesktopError("Creative or long-form generation requires Vision AI.")
+        if len(raw_literal) > 8192:
+            raise DesktopError("Insert at most 8192 characters at a time.")
         token = enclave.vault.tokenize("TEXT", raw_literal)
-        command = command[:start] + token + command[end:]
+        command = command[:replace_start] + token + command[replace_end:]
     safe = enclave.sanitize_text(command)
     return normalize_request(safe, token, _available_apps_map(), MENUS, APPS), token
 
