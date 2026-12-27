@@ -30,6 +30,7 @@ from taskdive.agents.in_app import (
     BackgroundRequest,
     ClearNotepadRequest,
     ControlSequence,
+    NewNote,
     NotepadWriteRequest,
     SaveNote,
     SendNote,
@@ -37,7 +38,7 @@ from taskdive.agents.in_app import (
     _VIEW,
 )
 from taskdive.agents.media_controls import MediaPlayer, MediaRequest
-from taskdive.agents.note_files import save_note
+from taskdive.agents.note_files import check_note, open_note, save_note
 from taskdive.agents.paint import Drawing, draw
 from taskdive.agents.whatsapp import WhatsAppMessage, WhatsAppSender
 from taskdive.agents.whatsapp_actions import WhatsAppAction, WhatsAppController
@@ -291,6 +292,7 @@ class WindowsDesktop:
         self.app = ""
         self.fresh_document = False
         self._note_token: str | None = None
+        self._new_note: Path | None = None
         self._saved_note: Path | None = None
         self.input = GuardedInput(self.check)
         self.executor = OSKinematicsExecutor(
@@ -300,10 +302,19 @@ class WindowsDesktop:
     def check(self):
         if self.cancel.is_set():
             raise DesktopError("Stopped.")
-        if self.hwnd and self.auto.GetForegroundWindow() != self.hwnd:
-            raise DesktopError(
-                "Focus changed. Switch back to the intended app and retry."
-            )
+        if not self.hwnd:
+            return
+        hwnd = self.auto.GetForegroundWindow()
+        if hwnd == self.hwnd:
+            return
+        if (
+            self.app == "notepad"
+            and hwnd
+            and self.auto.GetAncestor(hwnd, self.auto.GAFlag.Root) == self.hwnd
+            and self.auto.ControlFromHandle(hwnd).ClassName == "RichEditD2DPT"
+        ):
+            return
+        raise DesktopError("Focus changed. Switch back to the intended app and retry.")
 
     def wait(self, condition, message, timeout=4):
         deadline = time.monotonic() + timeout
@@ -441,7 +452,14 @@ class WindowsDesktop:
         self.check()
         if app not in PROGRAMS:
             return self._open_catalog_app(app)
-        current = self.auto.GetForegroundControl()
+
+        def foreground():
+            control = self.auto.GetForegroundControl()
+            if app == "notepad" and control and control.ClassName == "RichEditD2DPT":
+                return control.GetTopLevelControl()
+            return control
+
+        current = foreground()
         if self.identify(current) == app:
             self.hwnd = current.NativeWindowHandle
             if self.auto.IsIconic(self.hwnd):
@@ -459,7 +477,7 @@ class WindowsDesktop:
                 os.startfile(str(path))
 
             def activated():
-                window = self.auto.GetForegroundControl()
+                window = foreground()
                 if self.identify(window) == app and (
                     not existing or window.NativeWindowHandle == existing[0]
                 ):
@@ -543,6 +561,13 @@ class WindowsDesktop:
             self.check()
             try:
                 editor = self.auto.GetFocusedControl()
+                # After Ctrl+N, WinUI may still report focus on the hidden old tab.
+                if (
+                    editor
+                    and editor.ClassName == "RichEditD2DPT"
+                    and not self.auto.IsWindowVisible(editor.NativeWindowHandle)
+                ):
+                    editor = None
                 # WinUI sometimes starts with None focus or focus on a menu/tab.
                 # Focus the unique, visible document in this exact Notepad window.
                 if not editor or editor.ControlTypeName not in {
@@ -589,6 +614,11 @@ class WindowsDesktop:
                     raise DesktopError("Couldn’t verify the Notepad editor.")
                 if editor.GetTopLevelControl().NativeWindowHandle != self.hwnd:
                     return None
+                if (
+                    editor.ClassName == "RichEditD2DPT"
+                    and not self.auto.IsWindowVisible(editor.NativeWindowHandle)
+                ):
+                    return None
                 return editor
             except _COM_ERRORS:
                 return None
@@ -601,7 +631,11 @@ class WindowsDesktop:
         self._note_token = self._saved_note = None
         editor = self.notepad_editor()
         pattern = editor.GetTextPattern()
-        if self.fresh_document and pattern.DocumentRange.GetText(10).strip("\r\n"):
+        if self._new_note:
+            check_note(self, self._new_note)
+            if pattern.DocumentRange.GetText(10).strip("\r\n"):
+                raise DesktopError("The new Notepad document is no longer blank.")
+        elif self.fresh_document and pattern.DocumentRange.GetText(10).strip("\r\n"):
             self.dispatch("hotkey", self.window_target(), "ctrl+n")
 
             def empty_editor():
@@ -639,12 +673,19 @@ class WindowsDesktop:
             if offset % 32 == 0 and not editor.HasKeyboardFocus:
                 raise DesktopError("Typing stopped because the document lost focus.")
             unit = int.from_bytes(raw[offset : offset + 2], "little")
-            if not ctypes.windll.user32.SendMessageTimeoutW(
-                target, 0x0102, unit, 1, 2, 500, None
-            ):
-                raise DesktopError(
-                    "Typing stopped. Check the document before retrying."
-                )
+            # Windows 11 Notepad ignores WM_CHAR carriage returns. Send a
+            # targeted Enter key pair to its editor, never to global focus.
+            if unit == 13 and editor.ClassName == "RichEditD2DPT":
+                messages = ((0x0100, 0x001C0001), (0x0101, 0xC01C0001))
+            else:
+                messages = ((0x0102, 1),)
+            for message, flags in messages:
+                if not ctypes.windll.user32.SendMessageTimeoutW(
+                    target, message, unit, flags, 2, 500, None
+                ):
+                    raise DesktopError(
+                        "Typing stopped. Check the document before retrying."
+                    )
 
         def inserted():
             after_norm = (
@@ -807,7 +848,10 @@ class WindowsDesktop:
             )
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
-    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | ClearNotepadRequest | SaveNote | SendNote):
+    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | ClearNotepadRequest | NewNote | SaveNote | SendNote):
+        if isinstance(step, NewNote):
+            self._new_note = open_note(self, installed_program("notepad"))
+            return "Opened a new file in Documents/TaskDive"
         if isinstance(step, (SaveNote, SendNote)):
             self.check()
             if not self._note_token:
@@ -815,7 +859,10 @@ class WindowsDesktop:
             text = self.enclave.vault.detokenize(self._note_token)
             text = text.replace("\r\n", "\n").replace("\r", "\n")
             if isinstance(step, SaveNote):
-                self._saved_note = save_note(self, text)
+                if not self._new_note:
+                    raise DesktopError("No new Notepad file to save.")
+                self._saved_note = save_note(self, self._new_note, text)
+                self._new_note = None
                 return f"Saved Documents/TaskDive/{self._saved_note.name}"
             if not self._saved_note:
                 raise DesktopError("No verified saved file to send.")

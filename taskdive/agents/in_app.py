@@ -59,6 +59,11 @@ class NotepadWriteRequest:
 
 
 @dataclass(frozen=True)
+class NewNote:
+    """Open a unique text file for a workflow that explicitly requests saving."""
+
+
+@dataclass(frozen=True)
 class SaveNote:
     """Save only the verified output of this run."""
 
@@ -279,7 +284,7 @@ def _note_workflow(command, enclave):
         actions = [step.action for step in steps]
         if actions != ["open", "type"] or steps[0].value != "notepad":
             raise RejectedCommand("Only a new Notepad note can be saved this way.")
-    steps.append(SaveNote())
+    steps = [NewNote(), steps[1], SaveNote()]
     if match["rest"]:
         send = _SEND_NOTE.fullmatch(text[match.start("rest") :])
         if (

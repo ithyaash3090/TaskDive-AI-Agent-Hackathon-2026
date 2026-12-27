@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import subprocess
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,11 +16,11 @@ def _root_owner(hwnd):
     return ctypes.windll.user32.GetAncestor(hwnd, 3)
 
 
-def choose_file(desktop, path: Path, *, save=False):
+def choose_file(desktop, path: Path):
     """Use the standard Windows file dialog without global keystrokes or clipboard."""
     auto = desktop.auto
     owner = _root_owner(desktop.hwnd)
-    title = "Save As" if save else "Open"
+    title = "Open"
     error = f"Couldn’t verify the {title} dialog. Check the active window."
 
     def dialog():
@@ -61,7 +62,7 @@ def choose_file(desktop, path: Path, *, save=False):
             if (
                 node.ControlTypeName == "ButtonControl"
                 and node.AutomationId == "1"
-                and node.Name == ("Save" if save else "Open")
+                and node.Name == "Open"
             ):
                 buttons.append(node)
         if len(fields) == len(buttons) == 1:
@@ -72,7 +73,7 @@ def choose_file(desktop, path: Path, *, save=False):
     check()
     value.SetValue(str(path))
     check()
-    if value.Value != str(path) or not button.IsEnabled or (save and path.exists()):
+    if value.Value != str(path) or not button.IsEnabled:
         raise DesktopError(error)
     check()
     button.GetInvokePattern().Invoke()
@@ -96,7 +97,9 @@ def matches_note(path: Path, text: str) -> bool:
         return False
 
 
-def save_note(desktop, text: str) -> Path:
+def open_note(desktop, program: Path) -> Path:
+    """Reserve a unique filename before typing so Save never uses a suggested path."""
+    desktop.check()
     folders = _default_user_folder("documents")
     directory = (folders[0] if folders else Path.home() / "Documents") / "TaskDive"
     try:
@@ -104,6 +107,52 @@ def save_note(desktop, text: str) -> Path:
     except OSError as exc:
         raise DesktopError("Couldn’t create the TaskDive folder in Documents.") from exc
     path = directory / f"TaskDive-{uuid4().hex[:12]}.txt"
+    try:
+        path.touch(exist_ok=False)
+        subprocess.Popen([str(program), str(path)])
+    except OSError as exc:
+        raise DesktopError("Couldn’t open a new file in Documents/TaskDive.") from exc
+
+    def opened():
+        window = desktop.auto.GetForegroundControl()
+        if window and window.ClassName == "RichEditD2DPT":
+            window = window.GetTopLevelControl()
+        if (
+            window
+            and window.ClassName == "Notepad"
+            and path.stem in window.Name
+            and desktop.identify(window) == "notepad"
+        ):
+            return window.NativeWindowHandle
+        return None
+
+    desktop.hwnd = desktop.wait(opened, "Couldn’t verify the new Notepad file.", 10)
+    desktop.app = "notepad"
+    return path
+
+
+def check_note(desktop, path: Path):
+    desktop.check()
+    window = desktop.auto.ControlFromHandle(desktop.hwnd)
+    if not window or path.stem not in window.Name or not matches_note(path, ""):
+        raise DesktopError("The new file or Notepad tab changed. Stopped.")
+    return window
+
+
+def _menu_item(desktop, window, label):
+    desktop.check()
+    items = [
+        node
+        for node, _ in desktop.auto.WalkControl(window, includeTop=False, maxDepth=9)
+        if node.ControlTypeName == "MenuItemControl"
+        and node.Name == label
+        and node.IsEnabled
+        and not node.IsOffscreen
+    ]
+    return items[0] if len(items) == 1 else None
+
+
+def save_note(desktop, path: Path, text: str) -> Path:
     editor = desktop.notepad_editor()
     current = editor.GetTextPattern().DocumentRange.GetText(65536)
     current = current.replace("\r\n", "\n").replace("\r", "\n")
@@ -113,8 +162,20 @@ def save_note(desktop, text: str) -> Path:
         or not editor.HasKeyboardFocus
     ):
         raise DesktopError("Notepad changed. No file saved or sent.")
-    desktop.dispatch("hotkey", desktop.window_target(), "ctrl+shift+s")
-    choose_file(desktop, path, save=True)
+    window = check_note(desktop, path)
+    # Target Notepad's Save item directly. Global shortcuts can be swallowed
+    # by the editor or reach a different application during a focus change.
+    menu = _menu_item(desktop, window, "File")
+    if not menu:
+        raise DesktopError("Couldn’t find Notepad’s File menu. Nothing sent.")
+    desktop.check()
+    menu.GetExpandCollapsePattern().Expand()
+    save = desktop.wait(
+        lambda: _menu_item(desktop, window, "Save"),
+        "Couldn’t find Notepad’s Save action. Nothing sent.",
+    )
+    check_note(desktop, path)
+    save.GetInvokePattern().Invoke()
     desktop.wait(
         lambda: matches_note(path, text),
         "Couldn’t verify the saved note in Documents/TaskDive. Nothing sent.",

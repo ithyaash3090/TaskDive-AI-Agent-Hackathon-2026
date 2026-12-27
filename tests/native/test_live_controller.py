@@ -83,6 +83,8 @@ def test_notepad_topic_starts_local_model_before_opening_editor(live_window):
 
 @pytest.mark.parametrize("fail_save", [False, True])
 def test_note_workflow_stops_before_send_on_save_failure(live_window, fail_save):
+    from taskdive.agents.in_app import NewNote
+
     window, controller = live_window
     controller.perform.side_effect = [
         "Opened", "Written",
@@ -95,7 +97,7 @@ def test_note_workflow_stops_before_send_on_save_failure(live_window, fail_save)
     QTest.keyClick(window.command, Qt.Key_Return)
     wait_for(lambda: not window.session.active)
     calls = [call.args[0] for call in controller.perform.call_args_list]
-    assert calls[0].action == "open"
+    assert calls[0] == NewNote()
     assert isinstance(calls[1], desktop.NotepadWriteRequest)
     assert calls[2] == desktop.SaveNote()
     if fail_save:
