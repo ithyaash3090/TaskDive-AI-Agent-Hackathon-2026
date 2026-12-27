@@ -10,12 +10,13 @@ from taskdive import AgentState, EventTopic, ExecutionEvent
 from taskdive.agents.app_controls import ControlRequest, MissingNavigationTarget
 from taskdive.agents.app_launcher import AppLaunchError
 from taskdive.agents.desktop_language import RejectedCommand
+from taskdive.agents.documents import Document
 from taskdive.agents.desktop_plan import (
     NLP_CONFIG,
     DesktopError,
     start_language_server,
 )
-from taskdive.agents.in_app import InAppTask, NotepadWriteRequest, SaveNote, SendNote, desktop_steps
+from taskdive.agents.in_app import ControlSequence, InAppTask, NotepadWriteRequest, SaveNote, SendNote, desktop_steps
 from taskdive.agents.windows_desktop import AppInput, WindowsDesktop
 from taskdive.agents.personal import FileQuery, ScheduledCommand, find_files
 from taskdive.agents.task_undo import NoteUndo, WindowUndo
@@ -159,7 +160,8 @@ class DesktopRunner(QObject):
                     return
                 started_execution = True
                 if self.vision_fallback is not None and any(
-                    isinstance(step, NotepadWriteRequest) for step in steps
+                    isinstance(step, NotepadWriteRequest)
+                    or (isinstance(step, Document) and step.needs_model) for step in steps
                 ):
                     self._publish(run_id, AgentState.GROUNDING, "Preparing local writing model…")
                     self.vision_fallback.ensure_vlm_ready()
@@ -191,6 +193,7 @@ class DesktopRunner(QObject):
                         )
                         return
                     stage = {
+                        Document: "Creating and checking a local draft",
                         NotepadWriteRequest: "Writing in Notepad",
                         SaveNote: "Saving and checking the file",
                         SendNote: "Attaching the file in WhatsApp",
@@ -205,23 +208,64 @@ class DesktopRunner(QObject):
                         result = desktop.perform(step)
                     except MissingNavigationTarget as missing:
                         if (
-                            not isinstance(step, ControlRequest) or len(steps) != 1
-                            or self.vision_fallback is None or stop.is_set()
+                            not isinstance(step, (ControlRequest, ControlSequence))
+                            or len(steps) != 1
+                            or self.vision_fallback is None
+                            or stop.is_set()
                         ):
                             raise
-                        app_input = AppInput(desktop, step.app, binding=(missing.root, missing.origin))
+                        remaining = missing.remaining or (step,)
+                        if any(
+                            not isinstance(r, ControlRequest)
+                            or r.panel
+                            or r.tab
+                            or r.operation
+                            not in {
+                                "open the",
+                                "switch to",
+                                "select",
+                                "choose",
+                                "enable",
+                                "disable",
+                                "turn on",
+                                "turn off",
+                                "switch on",
+                                "switch off",
+                                "fill",
+                            }
+                            for r in remaining
+                        ):
+                            raise
+                        command_tail = " then ".join(
+                            f'fill {r.label} with "{r.value}"'
+                            if r.operation == "fill"
+                            else f"{r.operation} {r.label}"
+                            for r in remaining
+                        )
+                        app_input = AppInput(
+                            desktop,
+                            remaining[0].app,
+                            binding=(missing.root, missing.origin),
+                        )
                         app_input.check()
-                        self._publish(run_id, AgentState.GROUNDING, "Checking this app’s navigation…")
+                        self._publish(
+                            run_id,
+                            AgentState.GROUNDING,
+                            "Checking this app’s navigation…",
+                        )
                         self.vision_fallback.run_sync(
-                            run_id, f"{step.operation} {step.label}",
-                            target_hwnd=desktop.hwnd, app_input=app_input,
+                            run_id,
+                            command_tail,
+                            target_hwnd=desktop.hwnd,
+                            app_input=app_input,
                         )
                         return
                 if not stop.is_set():
                     # Only the final action may supply an inverse. An optional
                     # first step can focus its target, but never modify it.
                     single_edit = len(steps) == 1 or (
-                        len(steps) == 2 and getattr(steps[0], "action", None) in {"open", "switch"}
+                        len(steps) == 2
+                        and getattr(steps[0], "action", None) in {"open", "switch"}
                     )
                     if (
                         self.stop is stop and single_edit
