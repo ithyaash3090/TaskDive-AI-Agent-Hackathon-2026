@@ -111,8 +111,15 @@ for Later** (**Alt + S**) to plan something without leaving the bar.
    **Daily**, **Every weekday**, **Weekly**, **Monthly**, or **Custom** (every
    1–365 days). Choose **Schedule** or press **Enter**.
 
-Spotlight runs repeating tasks automatically, including message sends.
-Use **Reminder** for a notification instead. Workflows schedules still open
+Spotlight runs self-contained commands automatically, including message sends.
+For example, enter **Calculate 92 * 7** or **Switch to Notepad and select all**.
+Commands that depend on the focused app, such as **Select all**, open in **Do Now**
+for review. Undo, deletion and nested schedules also need review.
+Choose **Review in Do Now when due** to schedule any Do Now command this way,
+including commands that need local vision or an abbreviated message.
+Review the target window and command, then press **Enter** to run it.
+Repeating drafts require confirmation each time. Editing a draft starts a
+separate Do Now task. Use **Reminder** for a notification. Workflows schedules still open
 drafts for review. Both follow the PC's local clock. A weekday schedule skips
 weekends. A monthly schedule set for the 31st uses the last day of shorter
 months and returns to the 31st when available.
@@ -146,7 +153,7 @@ wait during an active task, while you type, or while viewing search or shortcut 
 
 Shortcuts open up to eight known apps in order. Scheduling a shortcut saves
 its current app list, so deleting the shortcut leaves the schedule intact.
-For other tasks, name the target app. TaskDive checks the command when you
+For unattended tasks, name the target app. TaskDive checks the command when you
 schedule it and plans it again when due. The usual desktop session, sign-in,
 and recipient checks still apply. **Scheduling a send authorizes one attempt
 at the due time.** For WhatsApp, use `text Full Name: message` or

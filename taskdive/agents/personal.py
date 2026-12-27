@@ -19,14 +19,14 @@ from taskdive.agents.app_launcher import (
     catalog_app_aliases,
     is_safe_app_launch_target,
 )
-from taskdive.agents.desktop_language import DesktopError, RejectedCommand
+from taskdive.agents.desktop_language import POLITE, DesktopError, RejectedCommand
 from taskdive.agents.desktop_plan import APPS, Action
 from taskdive.agents.in_app import desktop_steps
 from taskdive.agents.shortcuts import ShortcutRequest
 from taskdive.agents.whatsapp import WhatsAppMessage, scheduled_whatsapp
 from taskdive.enclave import PIIEnclave
 from taskdive.memory import occurrences
-from taskdive.schedules import Recurrence
+from taskdive.schedules import REVIEW, Recurrence
 
 
 _DAY = r"(?:today|tomorrow|(?:on )?\d{4}-\d{2}-\d{2})"
@@ -87,7 +87,7 @@ def split_schedule(body):
     return (match["task"].strip(), match["time"]) if match else None
 
 
-def parse_schedule(text, now, lookup=None):
+def parse_schedule(text, now, lookup=None, *, allow_review=False):
     prefix = re.match(r"^(remind me|set (?:a )?reminder|schedule)\b[:, ]*", text, re.I)
     if not prefix:
         return None
@@ -103,11 +103,106 @@ def parse_schedule(text, now, lookup=None):
         raise RejectedCommand(_TIME_HELP)
     launch = prefix[1].lower() == "schedule"
     if launch:
-        if lookup and not re.match(r"^(?:open|launch|start) ", task, re.I):
-            name = re.sub(r"^(?:run shortcut|run|activate) ", "", task, flags=re.I)
-            task = lookup(name) or task
-        ScheduledCommand(task).validate()
+        task, launch = schedule_task(task, lookup, allow_review=allow_review)
     return schedule_time(when, now), task, launch
+
+
+def command_text(command):
+    text = POLITE.sub("", command.strip())
+    return text if re.match(r"^schedule\b", text, re.I) else text.rstrip(".!?")
+
+
+def local_action(text):
+    """Recognize local operations without changing the store during validation."""
+    lower = text.casefold()
+    if re.fullmatch(
+        r"(?:show|list|view) (?:my )?(?:reminders|scheduled tasks|schedule)", lower
+    ):
+        return "upcoming", ()
+    if re.fullmatch(r"(?:show|list|view) (?:my )?(?:custom )?shortcuts", lower):
+        return "shortcuts", ()
+    if m := re.fullmatch(
+        r"(?:(?:create|add|save|define) (?:a )?shortcut (?:called )?|when i say )"
+        r"(.+?)(?:\s*[:,=]\s*| (?:to|for|as) | (?=open ))(.+)",
+        text,
+        re.I,
+    ):
+        return "define", (m[1].strip('"“”'), m[2])
+    if m := re.fullmatch(
+        r"(?:cancel|delete|remove) (?:reminder|scheduled task|task) #?(\d{1,9})", lower
+    ):
+        return "cancel", (int(m[1]),)
+    if m := re.fullmatch(r"(?:delete|remove|forget) shortcut (.+)", lower):
+        return "delete", (m[1],)
+    if re.fullmatch(
+        r"undo (?:that|what you just did|(?:my |the )?(?:last|previous) (?:task|action|command|step))",
+        lower,
+    ):
+        return "undo", ()
+    return None, ()
+
+
+def validate_shortcut(name, task):
+    name = name.strip().casefold()
+    if not re.fullmatch(r"[\w][\w -]{0,47}", name) or re.match(
+        r"^(?:undo|cancel|delete|schedule|remind|show|list|find|search|open|run|send|type|write|create|when|stop|activate|remove)\b",
+        name,
+    ):
+        raise RejectedCommand("Choose a short name like ‘study mode’.")
+    app_steps(task)
+    return name
+
+
+def shortcut_task(text, lookup):
+    name = re.sub(r"^(?:run shortcut|activate|run) ", "", text.casefold())
+    return lookup(name) if lookup else None
+
+
+def app_or_file(text):
+    """Use the same exact app lists and local file grammar in both modes."""
+    if re.match(r"^(?:open|launch|start) ", text, re.I):
+        try:
+            return app_steps(text)
+        except RejectedCommand:
+            pass
+    return file_query(text, datetime.now())
+
+
+class NeedsForeground(RejectedCommand):
+    pass
+
+
+def schedule_task(task, lookup=None, *, allow_review=True, review=False):
+    if (
+        not task.strip()
+        or not task.isprintable()
+        or len(task.encode("utf-16-le")) > 1600
+    ):
+        raise RejectedCommand("Use a shorter, single-line task.")
+    if review:
+        return task, REVIEW
+    text = command_text(task)
+    action, args = local_action(text)
+    if action == "define":
+        validate_shortcut(*args)
+        return task, True
+    if action in {"upcoming", "shortcuts"}:
+        return task, True
+    if allow_review and (
+        action or re.match(r"^(schedule|remind me|set (?:a )?reminder)\b", text, re.I)
+    ):
+        # Undo, deletion and nested schedules depend on state at the time of use.
+        return task, REVIEW
+    if app_or_file(text):
+        return task, True
+    task = shortcut_task(text, lookup) or task
+    try:
+        ScheduledCommand(task).validate()
+    except NeedsForeground:
+        if not allow_review:
+            raise
+        return task, REVIEW
+    return task, True
 
 
 @dataclass(frozen=True, repr=False)
@@ -115,27 +210,24 @@ class ScheduledCommand:
     text: str
 
     def plan(self, enclave):
-        # Shortcuts can include app lists outside the normal command grammar.
-        try:
-            return app_steps(self.text)
-        except RejectedCommand:
-            pass
-        if query := file_query(self.text, datetime.now()):
-            return query
+        if prepared := app_or_file(command_text(self.text)):
+            return prepared
         command = scheduled_whatsapp(self.text)
         steps = desktop_steps(command, enclave)
         first = steps[0]
         if isinstance(first, WhatsAppMessage) and not re.search(
             r"\b(?:whats\s?app?|wapp|wp|wa)\b", self.text, re.I
         ):
-            raise RejectedCommand("Name WhatsApp explicitly for a scheduled message.")
+            raise RejectedCommand(
+                "Name WhatsApp explicitly or choose ‘Review in Do Now when due’."
+            )
         if (
             isinstance(first, ShortcutRequest) and not first.app and not first.is_global
         ) or (
             isinstance(first, Action)
-            and first.action not in {"open", "switch", "close"}
+            and first.action not in {"open", "switch", "close", "calculate"}
         ):
-            raise RejectedCommand("Name the target app for a scheduled action.")
+            raise NeedsForeground("Name the target app for a scheduled action.")
         return steps
 
     def validate(self):
@@ -144,11 +236,31 @@ class ScheduledCommand:
         enclave = PIIEnclave()
         try:
             self.plan(enclave)
+        except NeedsForeground:
+            raise
         except DesktopError as exc:
+            self._check_foreground(enclave, exc)
             raise RejectedCommand(str(exc)) from exc
         finally:
             # Literal typing tokens belong to one execution, never to the database.
             enclave.vault.clear()
+
+    def _check_foreground(self, enclave, error):
+        # A parser-only probe for requests like "click Settings" which require
+        # focus to parse. Its output must never reach the execution worker.
+        target = object()
+        try:
+            probe = desktop_steps(self.text, enclave, foreground=target)
+        except DesktopError:
+            return
+        for step in probe:
+            for control in getattr(step, "controls", (step,)):
+                if getattr(control, "hwnd", None) is target or getattr(
+                    control, "use_foreground", False
+                ):
+                    raise NeedsForeground(
+                        "Name the target app for a scheduled action."
+                    ) from error
 
 
 def app_steps(command: str) -> list[Action]:
@@ -243,13 +355,7 @@ class PersonalStore:
         return None
 
     def define(self, name, task):
-        name = name.strip().casefold()
-        if not re.fullmatch(r"[\w][\w -]{0,47}", name) or re.match(
-            r"^(?:undo|cancel|delete|schedule|remind|show|list|find|search|open|run|send|type|write|create|when|stop|activate|remove)\b",
-            name,
-        ):
-            raise RejectedCommand("Choose a short name like ‘study mode’.")
-        app_steps(task)
+        name = validate_shortcut(name, task)
         return Created(
             "shortcuts",
             self.query("INSERT INTO shortcuts(name,task) VALUES (?,?)", (name, task)),
@@ -301,6 +407,8 @@ class PersonalStore:
             if not job[3]
             else "MISSED"
             if now - due >= 300
+            else "PRESENTED"
+            if job[3] == REVIEW
             else "DISPATCHED"
         )
         event = (job, status, run_id)
