@@ -775,3 +775,76 @@ def test_notepad_repeat_expansion_and_local_generative_writing(monkeypatch) -> N
     )
     assert desk.fresh_document is True
     assert typed_payloads == ["Generated content for: explain AI"]
+
+
+def test_clear_notepad_background_windows_and_typo_topics() -> None:
+    from taskdive.agents.in_app import (
+        ClearNotepadRequest,
+        NotepadWriteRequest,
+        ViewCommand,
+        desktop_steps,
+    )
+    from taskdive.agents.windows_desktop import WindowsDesktop
+
+    enclave = PIIEnclave()
+    assert desktop_steps("clear the content in notepad", enclave) == [
+        ClearNotepadRequest(use_foreground=False)
+    ]
+    assert desktop_steps("in notepad clear everything", enclave) == [
+        ClearNotepadRequest(use_foreground=False)
+    ]
+    assert desktop_steps("clear content", enclave, foreground=77) == [
+        ClearNotepadRequest(use_foreground=True)
+    ]
+    assert desktop_steps("clsoe this notepad", enclave) == [
+        Action(action="close", value="notepad")
+    ]
+    assert desktop_steps("close this tab", enclave, foreground=77) == [
+        ViewCommand("close this tab", 77)
+    ]
+    assert desktop_steps("name of prime minister of india in notepad", enclave) == [
+        Action(action="open", value="notepad"),
+        NotepadWriteRequest("name of prime minister of india", new_document=False),
+    ]
+
+    # ClearNotepadRequest focuses running/background Notepad and clears via ctrl+a + backspace
+    doc_text = ["Existing text in notepad"]
+    dispatched: list[tuple[str, str]] = []
+    switched: list[tuple[str, bool]] = []
+
+    class FakePattern:
+        class _Range:
+            @staticmethod
+            def GetText(_limit):
+                return doc_text[0]
+
+        DocumentRange = _Range()
+
+    desk = WindowsDesktop(
+        SimpleNamespace(GetForegroundControl=lambda: None),
+        SimpleNamespace(is_set=lambda: False),
+        enclave,
+    )
+    desk.check = lambda: None
+    desk.open_app = lambda app, *, switch=False: switched.append((app, switch)) or setattr(desk, "app", app)
+    desk.notepad_editor = lambda: SimpleNamespace(GetTextPattern=lambda: FakePattern())
+    desk.window_target = lambda: SimpleNamespace(bounds=None)
+    desk.wait = lambda fn, _msg="": fn()
+
+    def fake_dispatch(kind, _target, key):
+        dispatched.append((kind, key))
+        if key == "backspace":
+            doc_text[0] = ""
+
+    desk.dispatch = fake_dispatch
+
+    assert (
+        desk.perform(ClearNotepadRequest(use_foreground=False))
+        == "Cleared content in Notepad"
+    )
+    assert switched == [("notepad", True)]
+    assert dispatched == [("hotkey", "ctrl+a"), ("hotkey", "backspace")]
+    assert (
+        desk.perform(ClearNotepadRequest(use_foreground=False))
+        == "Notepad is already empty"
+    )

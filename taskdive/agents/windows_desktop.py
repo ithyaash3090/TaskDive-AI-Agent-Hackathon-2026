@@ -28,6 +28,7 @@ from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend, _fo
 from taskdive.agents.gmail import GmailMessage, GmailSender
 from taskdive.agents.in_app import (
     BackgroundRequest,
+    ClearNotepadRequest,
     ControlSequence,
     NotepadWriteRequest,
     ViewCommand,
@@ -443,10 +444,8 @@ class WindowsDesktop:
         else:
             existing = self._existing_windows(app)
             self.check()
-            if len(existing) == 1:
+            if existing:
                 _focus_win32_window(hwnd=existing[0])
-            elif existing:
-                raise DesktopError("Several windows match. Focus the intended window first.")
             elif switch:
                 raise DesktopError(f"Open {app.title()} first.")
             else:
@@ -512,7 +511,8 @@ class WindowsDesktop:
 
     def _existing_windows(self, app):
         names = PROGRAMS[app]
-        matches = []
+        visible_matches = []
+        minimized_matches = []
         pids = {
             p.pid for p in self.auto.GetProcesses(False) if p.exeName.lower() in names
         }
@@ -523,8 +523,11 @@ class WindowsDesktop:
             if candidate and self.identify(control) == app:
                 hwnd = control.NativeWindowHandle
                 if hwnd:
-                    matches.append(hwnd)
-        return matches
+                    if self.auto.IsIconic(hwnd):
+                        minimized_matches.append(hwnd)
+                    else:
+                        visible_matches.append(hwnd)
+        return visible_matches + minimized_matches
 
     def notepad_editor(self):
         self.check()
@@ -684,6 +687,33 @@ class WindowsDesktop:
         token = self.enclave.vault.tokenize("TEXT", generated)
         return self.type_text(token)
 
+    def clear_notepad(self, request: ClearNotepadRequest) -> str:
+        """Focus a running Notepad window and clear all content in the active tab."""
+        self.check()
+        if request.use_foreground:
+            ctrl = self.auto.GetForegroundControl()
+            if not ctrl or self.identify(ctrl) != "notepad":
+                self.open_app("notepad", switch=True)
+            else:
+                self.app = "notepad"
+                self.hwnd = ctrl.NativeWindowHandle
+        elif self.app != "notepad":
+            self.open_app("notepad", switch=True)
+        editor = self.notepad_editor()
+        pattern = editor.GetTextPattern()
+        if not pattern.DocumentRange.GetText(65536).strip("\r\n"):
+            self.fresh_document = False
+            return "Notepad is already empty"
+        target = self.window_target()
+        self.dispatch("hotkey", target, "ctrl+a")
+        self.dispatch("hotkey", target, "backspace")
+        self.wait(
+            lambda: not pattern.DocumentRange.GetText(65536).strip("\r\n"),
+            "Couldn’t verify Notepad cleared. Retry with Notepad focused.",
+        )
+        self.fresh_document = False
+        return "Cleared content in Notepad"
+
     def calculate(self, expression):
         if self.app != "calculator":
             self.open_app("calculator")
@@ -769,7 +799,9 @@ class WindowsDesktop:
             )
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
-    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest):
+    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | ClearNotepadRequest):
+        if isinstance(step, ClearNotepadRequest):
+            return self.clear_notepad(step)
         if isinstance(step, NotepadWriteRequest):
             return self.write_generated_notepad(step)
         if isinstance(step, GmailMessage):

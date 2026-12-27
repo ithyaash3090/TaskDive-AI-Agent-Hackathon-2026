@@ -66,13 +66,23 @@ def parse_whatsapp(command: str) -> WhatsAppMessage | None:
     if not app and inline:
         app = inline[2]
         body = f"{inline[1]} to group {inline[3]}"
+    verb = match["verb"].lower()
     if not app:
-        return None
+        if (
+            "@" in cleaned
+            or re.search(
+                r"\b(?:mail|gmail|outlook|email|letter|file|folder|slack|discord|telegram|teams)\b",
+                cleaned,
+                re.I,
+            )
+            or (verb == "send" and not re.search(r" +to +", body, re.I))
+        ):
+            return None
+        app = "whatsapp"
     if len(command) > 800 or not command.isprintable():
         raise RejectedCommand(_USAGE)
     if suffix:
         body = body[: suffix.start()]
-    verb = match["verb"].lower()
     quoted = re.fullmatch(
         r'(?:"([^"]+)"|“([^”]+)”|\'([^\']+)\') +(to|in) +(.+)', body, re.I
     )

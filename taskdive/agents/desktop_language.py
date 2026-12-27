@@ -10,6 +10,49 @@ from rapidfuzz.distance import DamerauLevenshtein
 from taskdive.agents.intent_model import load_intents
 
 
+_TYPO_MAP = {
+    "clsoe": "close",
+    "clse": "close",
+    "clos": "close",
+    "cls": "close",
+    "opne": "open",
+    "oepn": "open",
+    "opn": "open",
+    "swicth": "switch",
+    "swtich": "switch",
+    "swich": "switch",
+    "tyep": "type",
+    "tpye": "type",
+    "wrtie": "write",
+    "wirte": "write",
+    "maxmize": "maximize",
+    "maximze": "maximize",
+    "minmize": "minimize",
+    "minimze": "minimize",
+    "selct": "select",
+    "scrol": "scroll",
+    "scrll": "scroll",
+    "caluclate": "calculate",
+    "calculat": "calculate",
+    "claer": "clear",
+    "clera": "clear",
+    "eraze": "erase",
+}
+
+
+def correct_command_typos(text: str) -> str:
+    """Fix common keyboard transpositions outside opaque tokens or quotes."""
+    parts = re.split(r'(\[TEXT_\d+\]|"[^"]*"|\'[^\']*\'|“[^”]*”)', text)
+    for idx in range(0, len(parts), 2):
+        parts[idx] = re.sub(
+            r"\b[a-z]+\b",
+            lambda m: _TYPO_MAP.get(m.group(0).lower(), m.group(0)),
+            parts[idx],
+            flags=re.I,
+        )
+    return "".join(parts)
+
+
 class DesktopError(Exception):
     """An operator-facing status with no command or captured content."""
 
@@ -378,7 +421,7 @@ def _phrase(original, token, apps, menus):
 
 def normalize_request(safe: str, token: str | None, apps, menus, native_apps) -> str:
     """Classify all clauses before any model or controller work."""
-    text = re.sub(r"\s+", " ", safe).strip().replace("’", "'")
+    text = correct_command_typos(re.sub(r"\s+", " ", safe).strip().replace("’", "'"))
     if NON_REQUEST.search(text) or QUESTION.search(POLITE.sub("", text)):
         raise RejectedCommand("Use a direct, supported desktop command.")
     # Keep the 'and' of an addition inside the expression, even after an app launch.
