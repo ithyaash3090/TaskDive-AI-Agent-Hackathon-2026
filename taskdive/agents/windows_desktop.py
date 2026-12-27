@@ -23,6 +23,7 @@ from taskdive.agents.app_launcher import (
     close_desktop_app,
     execute_launch_resolution,
 )
+from taskdive.agents.desktop_language import evaluate_arithmetic
 from taskdive.agents.desktop_plan import MENUS, Action, DesktopError
 from taskdive.agents.executor import OSKinematicsExecutor, PyAutoGUIBackend, _focus_win32_window
 from taskdive.agents.gmail import GmailMessage, GmailSender
@@ -76,7 +77,12 @@ SHORTCUTS = {
 }
 BROWSERS = {"chrome", "firefox", "edge", "brave"}
 WINDOW_ACTIONS = {"minimize": 6, "maximize": 3, "restore": 9}
-_COM_ERRORS = (OSError, getattr(ctypes, "COMError", OSError))
+try:
+    import _ctypes
+
+    _COM_ERRORS = (OSError, _ctypes.COMError)
+except ImportError:
+    _COM_ERRORS = (OSError,)
 
 
 def installed_program(app: str) -> Path:
@@ -178,24 +184,84 @@ def locate_control(reference: np.ndarray, region: np.ndarray) -> tuple[int, int]
 
 def matches_result(expression: str, display: str) -> bool:
     """Cross-check the visible result of a validated arithmetic expression."""
-    parts = re.split(r"([+*/-])", expression)
-    terms = [Decimal(parts[0])]
-    for op, digits in zip(parts[1::2], parts[2::2], strict=True):
-        value = Decimal(digits)
-        if op in "+-":
-            terms.append(value if op == "+" else -value)
-        elif op == "*":
-            terms[-1] *= value
-        else:
-            terms[-1] /= value
-    expected = sum(terms)
     try:
+        expected = evaluate_arithmetic(expression)
         shown = Decimal(display.replace("−", "-").replace(",", ""))
-    except InvalidOperation:
+    except (ValueError, InvalidOperation, ZeroDivisionError):
         return False
-    return shown.is_finite() and abs(shown - expected) <= abs(expected) * Decimal(
-        "1e-12"
-    )
+    tolerance = max(abs(expected) * Decimal("1e-12"), Decimal("1e-12"))
+    return shown.is_finite() and abs(shown - expected) <= tolerance
+
+
+def _calculator_button_ids(expression: str) -> list[str]:
+    """Map a BODMAS expression to Windows Calculator UIA button AutomationIds."""
+    keys = {
+        "+": "plusButton",
+        "-": "minusButton",
+        "*": "multiplyButton",
+        "/": "divideButton",
+        ".": "decimalSeparatorButton",
+        "(": "openParenthesisButton",
+        ")": "closeParenthesisButton",
+    }
+    ids: list[str] = []
+    wrap_negate_depths: list[int] = []
+    paren_depth = 0
+    prev: str | None = None
+    index = 0
+    length = len(expression)
+    while index < length:
+        char = expression[index]
+        if char in "+-" and prev in (None, "op", "("):
+            if char == "-":
+                if index + 1 < length and expression[index + 1].isdigit():
+                    index += 1
+                    while index < length and (
+                        expression[index].isdigit() or expression[index] == "."
+                    ):
+                        c = expression[index]
+                        ids.append(keys.get(c, f"num{c}Button"))
+                        index += 1
+                    ids.append("negateButton")
+                    prev = "num"
+                    continue
+                if index + 1 < length and expression[index + 1] == "(":
+                    ids.extend(["openParenthesisButton", "num0Button", "minusButton"])
+                    wrap_negate_depths.append(paren_depth)
+                    prev = "op"
+                    index += 1
+                    continue
+            index += 1
+            continue
+        if char == "(":
+            paren_depth += 1
+            ids.append(keys[char])
+            prev = "("
+        elif char == ")":
+            paren_depth -= 1
+            ids.append(keys[char])
+            while wrap_negate_depths and wrap_negate_depths[-1] == paren_depth:
+                ids.append("closeParenthesisButton")
+                wrap_negate_depths.pop()
+            prev = ")"
+        elif char in "+-*/":
+            ids.append(keys[char])
+            prev = "op"
+        elif char == "." or char.isdigit():
+            ids.append(keys.get(char, f"num{char}Button"))
+            prev = "num"
+        index += 1
+    ids.append("equalButton")
+    return ids
+
+
+def _requires_scientific_calculator(expression: str) -> bool:
+    """BODMAS parentheses and mixed precedence need Scientific mode on Windows."""
+    if "(" in expression or ")" in expression:
+        return True
+    has_add_sub = bool(re.search(r"(?<=[0-9)])[+-]", expression))
+    has_mul_div = "*" in expression or "/" in expression
+    return has_add_sub and has_mul_div
 
 
 class GuardedInput(PyAutoGUIBackend):
@@ -717,27 +783,73 @@ class WindowsDesktop:
     def calculate(self, expression):
         if self.app != "calculator":
             self.open_app("calculator")
-        keys = {
-            "+": "plusButton",
-            "-": "minusButton",
-            "*": "multiplyButton",
-            "/": "divideButton",
-            ".": "decimalSeparatorButton",
-        }
-        ids = [keys.get(char, f"num{char}Button") for char in expression]
-        ids.append("equalButton")
+        ids = _calculator_button_ids(expression)
+        needs_scientific = _requires_scientific_calculator(expression)
 
-        def keypad():
+        def keypad(require_scientific=False):
             try:
                 controls = self.tree.build_snapshot(self.hwnd).nodes
             except _COM_ERRORS:
                 return None
             lookup = {node.element_id: node for node in controls}
+            if require_scientific and "openParenthesisButton" not in lookup:
+                return None
             if all(key in lookup for key in ids) and "CalculatorResults" in lookup:
                 return lookup
             return None
 
-        controls = self.wait(keypad, "Switch Calculator to Standard mode and retry.")
+        if needs_scientific and not keypad(require_scientific=True):
+            def toggle_button():
+                try:
+                    snap = self.tree.build_snapshot(self.hwnd).nodes
+                except _COM_ERRORS:
+                    return None
+                return next(
+                    (node for node in snap if node.element_id == "TogglePaneButton"),
+                    None,
+                )
+
+            toggle = None
+            try:
+                toggle = self.wait(
+                    toggle_button, "Switch Calculator to Scientific mode and retry."
+                )
+            except DesktopError:
+                toggle = None
+            if toggle is not None and not keypad(require_scientific=True):
+                self.click(toggle)
+
+                def sci_item():
+                    try:
+                        items = self.tree.build_snapshot(self.hwnd).nodes
+                    except _COM_ERRORS:
+                        return None
+                    return next(
+                        (
+                            item
+                            for item in items
+                            if item.element_id == "Scientific"
+                            or "scientific calculator" in (item.name or "").lower()
+                        ),
+                        None,
+                    )
+
+                sci = self.wait(
+                    sci_item, "Switch Calculator to Scientific mode and retry."
+                )
+                # Let the NavigationView drawer finish sliding before clicking Scientific.
+                self.cancel.wait(0.2)
+                sci = sci_item() or sci
+                self.click(sci)
+
+        controls = self.wait(
+            lambda: keypad(require_scientific=needs_scientific),
+            (
+                "Switch Calculator to Scientific mode and retry."
+                if needs_scientific
+                else "Switch Calculator to Standard mode and retry."
+            ),
+        )
         clear = controls.get("clearButton") or controls.get("clearEntryButton")
         if not clear:
             raise DesktopError("Couldn’t find Calculator’s clear button.")
@@ -748,7 +860,7 @@ class WindowsDesktop:
 
         def read_result():
             self.check()
-            controls = keypad()
+            controls = keypad(require_scientific=needs_scientific)
             if controls and "CalculatorExpression" in controls:
                 formula = controls["CalculatorExpression"].name
                 if formula.rstrip().endswith("="):

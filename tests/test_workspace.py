@@ -200,6 +200,13 @@ def test_shortcuts_and_local_assets(page, site, width, theme):
     field.fill("6 / 0")
     page.keyboard.press("Enter")
     expect(page.locator("#error")).to_contain_text("zero")
+    field.fill("1 / (5 - 5)")
+    page.keyboard.press("Enter")
+    expect(page.locator("#error")).to_contain_text("zero")
+    field.fill("24x34x(65-55)+43")
+    page.keyboard.press("Enter")
+    expect(page.locator("dialog")).not_to_be_visible()
+    page.locator(".tile.calc").click()
     field.fill("7 × 6")
     page.keyboard.press("Enter")
     expect(page.locator("dialog")).not_to_be_visible()
@@ -212,6 +219,7 @@ def test_shortcuts_and_local_assets(page, site, width, theme):
     expect(page.locator("#spotlight")).to_be_enabled()
     assert drafts == [
         'Open Notepad and type "Buy milk"',
+        "Open Calculator and calculate 24*34*(65-55)+43",
         "Open Calculator and calculate 7*6",
         "Move Calculator to the right",
         "",
