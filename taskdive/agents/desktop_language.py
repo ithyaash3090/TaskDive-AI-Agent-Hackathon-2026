@@ -20,13 +20,14 @@ class RejectedCommand(DesktopError):
 
 AMBIGUOUS = "I’m unsure what to do. Try one action and name the app."
 POLITE = re.compile(
-    r"^(?:(?:hey|hi|okay|ok|taskdive|spotlight|pls+|plz|please|kindly|just|go ahead and|help me|"
-    r"would you mind|(?:can|could|would|will) (?:you|u|we)(?: please)?|"
+    r"^(?:(?:yo|hey|hi|bruh|bro|dude|fam|bestie|ayy|sup|umm|uh|okay|ok|lowkey|fr|tbh|ngl|literally|"
+    r"taskdive|spotlight|pls+|plz|please|kindly|just|gimme|lemme|go ahead and|help me|"
+    r"would you mind|(?:can|could|would|will) (?:you|u|we)(?: (?:please|pls+|plz))?|"
     r"i(?:'d like| want| need) (?:you|u) to|can i|could i)[:, ]+)+",
     re.I,
 )
 ENDING = re.compile(
-    r"(?:[, ]+(?:please|pls+|plz|thank you|thanks|for me|real quick|for now|right now|now|immediately|quickly|fast|asap|already))+$",
+    r"(?:[, ]+(?:please|pls+|plz|thank you|thanks|ty|thx|for me|real quick|for now|right now|rn|now|immediately|quickly|quick|fast|asap|already|fr|ngl|tbh|lowkey|bro|dude|fam|bestie))+$",
     re.I,
 )
 NON_REQUEST = re.compile(
@@ -49,7 +50,7 @@ QUESTION = re.compile(
 # The classifier may suggest an action, but it cannot supply a target or literal.
 CUES = {
     "close": r"close|quit|exit|shut",
-    "open": r"open|opn|oepn|launch|run|start|strt|fire|boot|pull|pop|bring|get|show|load|need|want|wanna|like|give|use|turn on",
+    "open": r"open|opn|oepn|launch|run|start|strt|fire|boot|pull|pop|bring|get|show|load|need|want|wanna|like|give|gimme|use|turn on|hop|head|hit",
     "switch": r"switch|back|focus|jump|bring|return|go|take|foreground|front|move",
     "select_all": r"all|everything|whole|entire|every",
     "copy": r"copy|clipboard",
@@ -60,7 +61,7 @@ CUES = {
     "restore": r"restore|unmaximi[sz]e|normal|original size|old size|previous size|windowed|exit|leave|back the way",
     "snap_left": r"left",
     "snap_right": r"right",
-    "new_tab": r"new|fresh|blank|another|add|create|one more",
+    "new_tab": r"new|fresh|blank|empty|another|add|create|make|one more",
     "next_tab": r"next|forward|right|following",
     "previous_tab": r"previous|prior|back|left|last|backwards",
     "scroll_up": r"up|upwards?|higher",
@@ -227,6 +228,40 @@ def _phrase(original, token, apps, menus):
         raise DesktopError("Use a direct, supported command. No actions taken.")
     if text.startswith(("what ", "what's ", "how ", "could ", "can ", "maybe ")):
         raise RejectedCommand(AMBIGUOUS)
+    for office_canon, noun_pat, app_pat in (
+        (
+            "microsoft powerpoint",
+            r"(?:ppt|ppts|pptx|presentation|presentations|deck|decks|slide|slides)",
+            r"(?:powerpoint|microsoft powerpoint|ms powerpoint|ppt|power point)",
+        ),
+        (
+            "microsoft excel",
+            r"(?:workbook|workbooks|spreadsheet|spreadsheets|sheet|sheets|xl)",
+            r"(?:excel|microsoft excel|ms excel|xl)",
+        ),
+        (
+            "microsoft word",
+            r"(?:doc|docs|docx|document|documents)",
+            r"(?:word|microsoft word|ms word|winword)",
+        ),
+    ):
+        if m := re.fullmatch(
+            rf"(?:(?:open|create|start|launch|make|add)(?: a| an)? )?"
+            rf"(?:(?:new|fresh|blank|empty|another) )+{noun_pat}"
+            rf"(?: (?:in|on|inside) (?P<app>{app_pat}))?",
+            text,
+        ):
+            if m.group("app"):
+                verb_prefix = (
+                    "open"
+                    if re.match(r"^(?:open|create|start|launch|make|add)\b", text)
+                    else "switch to"
+                )
+                return f"{verb_prefix} {office_canon} and new tab"
+            if office_canon == "microsoft powerpoint" or re.search(
+                r"\b(?:workbook|spreadsheet|xl|sheet|docx)\b", text
+            ):
+                return "new tab"
     text, app = _app_slot(text, apps)
     menu = None
     if token and token.lower() in text:
@@ -247,7 +282,7 @@ def _phrase(original, token, apps, menus):
     )
     masked = re.sub(r"\bappname\s+(?:app|application|window|program|software)\b", "appname", masked)
     if re.fullmatch(
-        r"(?:(?:open|create|start|launch|make|add)(?: a| an)? )?(?:(?:new|fresh|blank|empty|another) )+(?:workbook|workbooks|spreadsheet|spreadsheets|document|documents|presentation|presentations|ppt|ppts|deck|decks|slide|slides)(?: (?:in|on|inside) appname)?",
+        r"(?:(?:open|create|start|launch|make|add)(?: a| an)? )?(?:(?:new|fresh|blank|empty|another) )+(?:workbook|workbooks|spreadsheet|spreadsheets|sheet|sheets|document|documents|doc|docs|presentation|presentations|ppt|ppts|deck|decks|slide|slides|page|pages)(?: (?:in|on|inside) appname)?",
         masked,
     ):
         action, score, margin = "new_tab", 1.0, 1.0
@@ -258,7 +293,7 @@ def _phrase(original, token, apps, menus):
     if masked != "appname" and not re.search(rf"\b(?:{CUES[action]})\b", text):
         raise DesktopError(AMBIGUOUS)
     if action == "new_tab" and not re.search(
-        r"\b(?:tabs?|documents?|workbooks?|spreadsheets?|presentations?|ppts?|decks?|slides?)\b",
+        r"\b(?:tabs?|documents?|docs?|workbooks?|spreadsheets?|sheets?|presentations?|ppts?|decks?|slides?|pages?)\b",
         text,
     ):
         raise DesktopError(AMBIGUOUS)
@@ -314,12 +349,20 @@ def _phrase(original, token, apps, menus):
         in {
             "microsoft excel",
             "excel",
+            "ms excel",
+            "xl",
             "microsoft word",
             "word",
+            "ms word",
+            "winword",
             "microsoft powerpoint",
             "powerpoint",
+            "ms powerpoint",
             "ppt",
+            "power point",
             "notepad",
+            "np",
+            "notepd",
         }
         and action == "new_tab"
         and re.match(r"^(?:open|create|start|launch|make|add)\b", text)
@@ -348,6 +391,21 @@ def normalize_request(safe: str, token: str | None, apps, menus, native_apps) ->
     if len(pieces) > 8:
         raise DesktopError(AMBIGUOUS)
     phrases = [_phrase(part, token, apps, menus) for part in pieces]
+    if len(pieces) == 1 and phrases == ["new tab"]:
+        if re.search(
+            r"\b(?:ppt|ppts|pptx|presentation|presentations|deck|decks|slide|slides)\b",
+            text,
+            re.I,
+        ):
+            return "open microsoft powerpoint and new tab"
+        if re.search(
+            r"\b(?:workbook|workbooks|spreadsheet|spreadsheets|sheet|sheets|xl|xlsx)\b",
+            text,
+            re.I,
+        ):
+            return "open microsoft excel and new tab"
+        if re.search(r"\bdocx\b", text, re.I):
+            return "open microsoft word and new tab"
     # Catalog launches can open a browser. Do not treat that browser as the
     # named native application's editor or apply follow-up actions to it.
     for index, phrase in enumerate(phrases):

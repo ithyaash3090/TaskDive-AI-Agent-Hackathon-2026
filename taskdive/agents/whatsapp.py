@@ -18,11 +18,11 @@ from taskdive.agents.app_launcher import (
 from taskdive.agents.desktop_language import DesktopError, RejectedCommand
 from taskdive.agents.executor import _win32_send_unicode_text
 
-_APP = r"whats\s?app?(?: web)?"
+_APP = r"(?:whats\s?app?(?: web)?|wapp|wp|wa)"
 _PREFIX = re.compile(
-    rf"^(?:please |(?:can|could) you (?:please )?)?"
-    rf"(?:(?:open|launch|start|go to|switch to|bring up|pull up) (?P<app>{_APP})(?:,? (?:and then|and|then) |, ))?"
-    r"send +(?P<body>.+)$",
+    rf"^(?:(?:yo|hey|hi|bro|bruh|dude|fam|please|pls+|plz|(?:can|could) (?:you|u) (?:please )?)[:, ]+)*"
+    rf"(?:(?:open|launch|start|go to|switch to|bring up|pull up|hop on|fire up) (?P<app>{_APP})(?:,? (?:and then|and|then) |, ))?"
+    r"(?P<verb>send|dm|msg|message|txt|text|ping) +(?P<body>.+)$",
     re.I,
 )
 _SUFFIX = re.compile(rf" (?:in|on|via|using) (?:the )?({_APP})[.!?]?$", re.I)
@@ -45,7 +45,13 @@ def _words(name: str) -> list[str]:
 
 def parse_whatsapp(command: str) -> WhatsAppMessage | None:
     """Parse only explicit, complete sends. Never infer recipients or generate text."""
-    match = _PREFIX.fullmatch(command.strip())
+    cleaned = re.sub(
+        r"[, ]+(?:rn|right now|plz|pls|please|fr|asap|quick|bro|dude)[.!?]*$",
+        "",
+        command.strip(),
+        flags=re.I,
+    )
+    match = _PREFIX.fullmatch(cleaned)
     if not match:
         return None
     body = match["body"]
@@ -57,16 +63,29 @@ def parse_whatsapp(command: str) -> WhatsAppMessage | None:
         raise RejectedCommand(_USAGE)
     if suffix:
         body = body[: suffix.start()]
+    verb = match["verb"].lower()
     quoted = re.fullmatch(r'(?:"([^"]+)"|“([^”]+)”|\'([^\']+)\') +to +(.+)', body, re.I)
     if quoted:
         message = quoted[1] or quoted[2] or quoted[3]
         name = quoted[4]
     else:
         parts = re.split(r" +to +", body, flags=re.I)
-        if len(parts) != 2 or body.startswith(('"', "“", "'")):
-            raise RejectedCommand(_USAGE)
-        message, name = parts
-        if re.search(r"\b(?:and then|then send|and send)\b", message, re.I):
+        if len(parts) == 2 and not body.startswith(('"', "“", "'")):
+            message, name = parts
+            if re.search(r"\b(?:and then|then send|and send)\b", message, re.I):
+                raise RejectedCommand(_USAGE)
+        elif (
+            verb in {"dm", "msg", "message", "txt", "text", "ping"}
+            and not body.startswith(('"', "“", "'"))
+        ):
+            if ":" in body:
+                name, message = (p.strip() for p in body.split(":", 1))
+            else:
+                direct_parts = body.split(None, 1)
+                if len(direct_parts) != 2:
+                    raise RejectedCommand(_USAGE)
+                name, message = direct_parts
+        else:
             raise RejectedCommand(_USAGE)
     name = name.strip().rstrip(".!?")
     if (

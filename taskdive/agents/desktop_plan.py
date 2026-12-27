@@ -39,18 +39,18 @@ NLP_CONFIG = VLMConfig(
     llama_server_bin=STATE / "bin/llama/llama-server.exe",
 )
 APPS = {
-    "notepad": ("notepad", "note pad", "text editor"),
-    "calculator": ("calculator", "calc"),
-    "paint": ("paint", "mspaint"),
-    "explorer": ("file explorer", "explorer", "files", "this pc"),
-    "edge": ("microsoft edge", "edge"),
-    "chrome": ("google chrome", "chrome"),
-    "brave": ("brave",),
-    "firefox": ("firefox",),
-    "code": ("visual studio code", "vs code", "vscode"),
-    "word": ("microsoft word", "word"),
-    "excel": ("microsoft excel", "excel"),
-    "powerpoint": ("microsoft powerpoint", "powerpoint", "ppt"),
+    "notepad": ("notepad", "note pad", "text editor", "np", "notepd"),
+    "calculator": ("calculator", "calc", "calci", "calcu"),
+    "paint": ("paint", "mspaint", "ms paint"),
+    "explorer": ("file explorer", "explorer", "files", "this pc", "file manager"),
+    "edge": ("microsoft edge", "edge", "msedge"),
+    "chrome": ("google chrome", "chrome", "gchrome"),
+    "brave": ("brave", "brave browser"),
+    "firefox": ("firefox", "ff"),
+    "code": ("visual studio code", "vs code", "vscode", "vsc"),
+    "word": ("microsoft word", "word", "ms word", "winword"),
+    "excel": ("microsoft excel", "excel", "ms excel", "xl"),
+    "powerpoint": ("microsoft powerpoint", "powerpoint", "ms powerpoint", "ppt", "power point"),
 }
 MENUS = {"file", "edit", "view", "help", "format", "home", "insert", "layout"}
 
@@ -405,7 +405,7 @@ def _compile_library_nlp(safe: str) -> Plan:
 
 
 _DIRECT_OPEN_FILE_RE = re.compile(
-    r"^(?:open|launch|start|show|pull up|load|view|go to)\s+(?P<target>.+)$",
+    r"^(?:open up|open|launch|start|show me|show|pull up|pop open|fire up|boot up|load|view|go to|hop on|head to)\s+(?P<target>.+)$",
     re.IGNORECASE,
 )
 _VAGUE_OPEN_TARGETS = frozenset(
@@ -453,6 +453,7 @@ _FILE_QUERY_HINTS = (
     "txt",
     "pptx",
     "ppt",
+    "slides",
     "desktop",
     "downloads",
     "documents",
@@ -462,6 +463,8 @@ _FILE_QUERY_HINTS = (
     "screenshot",
     "image",
     "file",
+    "latest",
+    "recent",
 )
 
 
@@ -500,7 +503,11 @@ def parse_direct_desktop_action(
             and target_norm not in _VAGUE_OPEN_TARGETS
             and not re.search(r"\bor\b", target_norm)
             and not re.search(
-                r"\b(?:in|on|inside)\s+(?:notepad|word|excel|powerpoint|ppt|onenote|outlook|microsoft word|microsoft excel|microsoft powerpoint|microsoft onenote|microsoft outlook)\b",
+                r"\b(?:in|on|inside)\s+(?:notepad|np|word|ms word|excel|ms excel|xl|powerpoint|ms powerpoint|ppt|onenote|outlook|microsoft word|microsoft excel|microsoft powerpoint|microsoft onenote|microsoft outlook)\b",
+                target_norm,
+            )
+            and not re.fullmatch(
+                r"(?:a |an )?(?:new|fresh|blank|empty)(?: (?:new|fresh|blank|empty))? (?:ppt|pptx|presentation|slide|deck|doc|docx|document|xl|xlsx|workbook|sheet|spreadsheet|tab)",
                 target_norm,
             )
             and is_safe_app_launch_target(target)

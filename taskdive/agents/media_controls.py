@@ -120,7 +120,11 @@ def parse_media(command, *, foreground=None):
     )
     simple = {
         "resume": "play",
+        "unpause": "play",
         "skip": "next",
+        "next song": "next",
+        "prev": "previous",
+        "prev song": "previous",
         "skip to next": "next",
         "skip to the next": "next",
         "play next": "next",
@@ -413,9 +417,12 @@ class MediaPlayer:
                     return
                 self._search(query)
             return
-        name = req.app.casefold()
-        if name == "yt":
-            name = "youtube"
+        name = {
+            "yt": "youtube",
+            "ytube": "youtube",
+            "utube": "youtube",
+            "spoti": "spotify",
+        }.get(req.app.casefold(), req.app.casefold())
         if name == "youtube" and req.action == "track":
             # A YouTube app shortcut may resolve to an unscoped browser window.
             name = "youtube.com"

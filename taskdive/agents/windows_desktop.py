@@ -67,6 +67,7 @@ SHORTCUTS = {
 }
 BROWSERS = {"chrome", "firefox", "edge", "brave"}
 WINDOW_ACTIONS = {"minimize": 6, "maximize": 3, "restore": 9}
+_COM_ERRORS = (OSError, getattr(ctypes, "COMError", OSError))
 
 
 def installed_program(app: str) -> Path:
@@ -521,44 +522,64 @@ class WindowsDesktop:
         self.check()
         if self.app != "notepad":
             raise DesktopError("Open Notepad before editing text.")
-        editor = self.auto.GetFocusedControl()
-        # WinUI sometimes restores focus to the last menu or tab on activation.
-        # Only refocus a unique, visible document in this exact Notepad window.
-        if editor and editor.ControlTypeName not in {"DocumentControl", "EditControl"}:
-            root = self.auto.ControlFromHandle(self.hwnd)
-            if root.ClassName != "Notepad":
-                raise DesktopError("Close the Notepad dialog before editing.")
-            documents = [
-                control
-                for control, _ in self.auto.WalkControl(
-                    root, includeTop=False, maxDepth=3
-                )
-                if control.ControlTypeName == "DocumentControl"
-                and control.ClassName.lower() in {"richeditd2dpt", "richedit50w"}
-                and control.IsEnabled
-                and not control.IsOffscreen
-                and control.GetTopLevelControl().NativeWindowHandle == self.hwnd
-            ]
-            if len(documents) == 1:
-                self.check()
-                documents[0].SetFocus()
-                self.wait(
-                    lambda: documents[0].HasKeyboardFocus,
-                    "Couldn’t focus the Notepad document.",
-                    1,
-                )
-                self.check()
+
+        def resolve_editor():
+            self.check()
+            try:
                 editor = self.auto.GetFocusedControl()
-        if not editor or editor.ControlTypeName not in {
-            "DocumentControl",
-            "EditControl",
-        }:
-            raise DesktopError("Place the cursor in the Notepad document first.")
-        if editor.ClassName.lower() not in {"richeditd2dpt", "edit", "richedit50w"}:
-            raise DesktopError("Couldn’t verify the Notepad editor.")
-        if editor.GetTopLevelControl().NativeWindowHandle != self.hwnd:
-            raise DesktopError("The document lost focus.")
-        return editor
+                # WinUI sometimes starts with None focus or focus on a menu/tab.
+                # Focus the unique, visible document in this exact Notepad window.
+                if not editor or editor.ControlTypeName not in {
+                    "DocumentControl",
+                    "EditControl",
+                }:
+                    root = self.auto.ControlFromHandle(self.hwnd)
+                    if not root:
+                        return None
+                    if root.ClassName != "Notepad":
+                        raise DesktopError("Close the Notepad dialog before editing.")
+                    documents = [
+                        control
+                        for control, _ in self.auto.WalkControl(
+                            root, includeTop=False, maxDepth=4
+                        )
+                        if control.ControlTypeName in {"DocumentControl", "EditControl"}
+                        and control.ClassName.lower()
+                        in {"richeditd2dpt", "edit", "richedit50w"}
+                        and control.IsEnabled
+                        and not control.IsOffscreen
+                        and control.GetTopLevelControl().NativeWindowHandle == self.hwnd
+                    ]
+                    if len(documents) == 1:
+                        self.check()
+                        documents[0].SetFocus()
+                        self.wait(
+                            lambda: documents[0].HasKeyboardFocus,
+                            "Couldn’t focus the Notepad document.",
+                            1,
+                        )
+                        self.check()
+                        editor = self.auto.GetFocusedControl()
+                if not editor or editor.ControlTypeName not in {
+                    "DocumentControl",
+                    "EditControl",
+                }:
+                    return None
+                if editor.ClassName.lower() not in {
+                    "richeditd2dpt",
+                    "edit",
+                    "richedit50w",
+                }:
+                    raise DesktopError("Couldn’t verify the Notepad editor.")
+                if editor.GetTopLevelControl().NativeWindowHandle != self.hwnd:
+                    return None
+                return editor
+            except _COM_ERRORS:
+                return None
+
+        return self.wait(
+            resolve_editor, "Place the cursor in the Notepad document first.", 3
+        )
 
     def type_text(self, value):
         editor = self.notepad_editor()
@@ -626,7 +647,10 @@ class WindowsDesktop:
         ids.append("equalButton")
 
         def keypad():
-            controls = self.tree.build_snapshot(self.hwnd).nodes
+            try:
+                controls = self.tree.build_snapshot(self.hwnd).nodes
+            except _COM_ERRORS:
+                return None
             lookup = {node.element_id: node for node in controls}
             if all(key in lookup for key in ids) and "CalculatorResults" in lookup:
                 return lookup
@@ -822,34 +846,59 @@ class WindowsDesktop:
             "word": "blank document",
             "powerpoint": "blank presentation",
         }[self.app]
-        root = self.auto.ControlFromHandle(self.hwnd) if self.hwnd else None
-        if root is None:
-            return False
         walk = getattr(self.auto, "WalkControl", None)
         if not callable(walk):
             return False
-        for ctrl, _ in walk(root, maxDepth=10):
-            if ctrl.ControlTypeName not in {
-                "ButtonControl",
-                "ListItemControl",
-                "MenuItemControl",
-            }:
-                continue
-            if getattr(ctrl, "IsOffscreen", False) or not getattr(ctrl, "IsEnabled", True):
-                continue
-            if (ctrl.Name or "").strip().casefold() != wanted:
-                continue
-            invoke = getattr(ctrl, "GetInvokePattern", None)
-            pattern = invoke() if callable(invoke) else None
-            if pattern is not None:
-                pattern.Invoke()
-                return True
-            box = getattr(ctrl, "BoundingRectangle", None)
-            if box and box.right > box.left and box.bottom > box.top:
-                self.auto.Click(
-                    (box.left + box.right) // 2,
-                    (box.top + box.bottom) // 2,
-                    waitTime=0.2,
-                )
-                return True
+        for attempt in range(15):
+            self.check()
+            backstage = False
+            saw_com_error = False
+            try:
+                root = self.auto.ControlFromHandle(self.hwnd) if self.hwnd else None
+                if root is None:
+                    saw_com_error = True
+                else:
+                    for ctrl, _ in walk(root, maxDepth=10):
+                        try:
+                            ctype = ctrl.ControlTypeName
+                            name = (ctrl.Name or "").strip().casefold()
+                            offscreen = getattr(ctrl, "IsOffscreen", False)
+                            enabled = getattr(ctrl, "IsEnabled", True)
+                        except _COM_ERRORS:
+                            saw_com_error = True
+                            continue
+                        if name in {"home", "new", "open", wanted} and not offscreen:
+                            backstage = True
+                        if (
+                            ctype
+                            not in {"ButtonControl", "ListItemControl", "MenuItemControl"}
+                            or offscreen
+                            or not enabled
+                            or name != wanted
+                        ):
+                            continue
+                        try:
+                            invoke = getattr(ctrl, "GetInvokePattern", None)
+                            pattern = invoke() if callable(invoke) else None
+                            if pattern is not None:
+                                pattern.Invoke()
+                                return True
+                        except _COM_ERRORS:
+                            pass
+                        try:
+                            box = getattr(ctrl, "BoundingRectangle", None)
+                            if box and box.right > box.left and box.bottom > box.top:
+                                self.auto.Click(
+                                    (box.left + box.right) // 2,
+                                    (box.top + box.bottom) // 2,
+                                    waitTime=0.2,
+                                )
+                                return True
+                        except _COM_ERRORS:
+                            saw_com_error = True
+            except _COM_ERRORS:
+                saw_com_error = True
+            if not backstage and not saw_com_error and attempt >= 1:
+                return False
+            time.sleep(0.2)
         return False
