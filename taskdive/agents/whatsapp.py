@@ -19,6 +19,7 @@ from taskdive.agents.app_launcher import (
 )
 from taskdive.agents.desktop_language import DesktopError, RejectedCommand
 from taskdive.agents.executor import _focus_win32_window, _win32_send_unicode_text
+from taskdive.agents.note_files import choose_file, matches_note
 
 _APP = r"(?:whats\s?app?(?: web)?|wapp|wp|wa)"
 _PREFIX = re.compile(
@@ -881,6 +882,117 @@ class WhatsAppSender:
         if not edit.HasKeyboardFocus or value.Value.rstrip("\r\n") != request.text:
             raise DesktopError("Draft changed. Check WhatsApp before retrying.")
         return name, button
+
+    def _attachment_nodes(self):
+        self._check()
+        nodes = list(_walk(self.document, 18))
+        main = _one(n for n in nodes if n.AutomationId == "main")
+        if main:
+            nodes.extend(n for n in _walk(main) if n is not main)
+        return [n for n in nodes if _visible(n)]
+
+    @_refreshable
+    def _file_preview(self, name, filename):
+        nodes = self._attachment_nodes()
+        main = _one(n for n in nodes if n.AutomationId == "main")
+        if not main:
+            return None
+        header = _one(
+            n for n in _walk(main, depth=3) if n.LocalizedControlType == "header"
+        )
+        if not header or not any(
+            c.ControlTypeName == "TextControl" and c.Name == name and _visible(c)
+            for c in _walk(header)
+        ):
+            return None
+        if not any(n.Name == filename for n in nodes):
+            return None
+        for node in nodes:
+            if node.ControlTypeName == "EditControl" and (
+                "caption" in node.Name.lower() or node.Name.startswith("Type a message")
+            ):
+                value = node.GetValuePattern()
+                if not value or value.Value.strip():
+                    raise DesktopError("Attachment caption changed. Nothing sent.")
+            if re.fullmatch(
+                r"(?:[2-9]|\d{2,}) (?:files|documents|attachments)(?: selected)?",
+                node.Name,
+                re.I,
+            ):
+                raise DesktopError("Multiple attachments detected. Nothing sent.")
+        return _one(
+            n
+            for n in nodes
+            if n.ControlTypeName == "ButtonControl" and n.Name == "Send"
+        )
+
+    def send_note(self, recipient, web, path, text):
+        """Only attach the output of this run to one exact personal chat."""
+        request = WhatsAppMessage(recipient, "", web)
+        self._open(web)
+        name = self._message_target(request)
+        if _words(name) != _words(recipient):
+            raise DesktopError("Use the full WhatsApp contact name. Nothing sent.")
+        edit, footer = self.desktop.wait(
+            lambda: self._chat(name), "Couldn’t verify a personal WhatsApp chat."
+        )
+        value = edit.GetValuePattern()
+        if not value or value.IsReadOnly or value.Value.strip("\r\n"):
+            raise DesktopError(
+                "Clear the existing WhatsApp draft before attaching a file."
+            )
+        self._invoke(_control(footer, {"Attach", "Attach file", "Attach files"}))
+
+        def document_option():
+            nodes = self._attachment_nodes()
+            for kind in ("MenuItemControl", "ButtonControl", "TextControl"):
+                option = _one(
+                    n
+                    for n in nodes
+                    if n.ControlTypeName == kind and n.Name == "Document"
+                )
+                if option:
+                    return option
+            return None
+
+        option = self.desktop.wait(
+            document_option, "Couldn’t find WhatsApp’s Document option."
+        )
+        if (
+            not matches_note(path, text)
+            or not self._chat(name)
+            or value.Value.strip("\r\n")
+        ):
+            raise DesktopError("The saved file or chat changed. Nothing sent.")
+        self._invoke(option)
+        choose_file(self.desktop, path)
+        button = self.desktop.wait(
+            lambda: self._file_preview(name, path.name),
+            "Check the WhatsApp attachment preview. Nothing sent.",
+            12,
+        )
+        current = self._file_preview(name, path.name)
+        if (
+            not current
+            or not self.auto.ControlsAreSame(button, current)
+            or not matches_note(path, text)
+        ):
+            raise DesktopError("Attachment or chat changed. Nothing sent.")
+        self._check()
+        uncertain = "File submission unconfirmed. Check WhatsApp before retrying."
+        try:
+            button.GetInvokePattern().Invoke()
+            self.desktop.wait(
+                lambda: (
+                    self._chat(name)
+                    and not any(n.Name == path.name for n in self._attachment_nodes())
+                ),
+                uncertain,
+                12,
+            )
+        except Exception as exc:
+            raise DesktopError(uncertain) from exc
+        return f"Submitted Documents/TaskDive/{path.name} to WhatsApp"
 
     def send(self, request: WhatsAppMessage) -> str:
         name, button = self._prepare_message(request)
