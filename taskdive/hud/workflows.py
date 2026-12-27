@@ -69,6 +69,16 @@ def task_title(command: str) -> str:
         return "Notepad task"
     if re.search(r"\b(calculator|calculate|compute)\b", text):
         return "Calculator task"
+    if re.match(r"^(remind me|set (a )?reminder)\b", text):
+        return "Set a reminder"
+    if text.startswith("schedule "):
+        return "Schedule a desktop task"
+    for app in ("WhatsApp", "Gmail", "YouTube", "Spotify", "File Explorer", "Paint",
+                "Chrome", "Edge", "Firefox", "Excel", "Word", "Visual Studio Code"):
+        if re.search(r"\b" + re.escape(app.casefold()) + r"\b", text):
+            if re.match(r"^(open|launch|start) ", text) and text.endswith(app.casefold()):
+                return "Open " + app
+            return app + " task"
     return "Desktop task"
 
 
@@ -96,9 +106,10 @@ class WorkflowLink(QObject):
         if self.window.session.active or self.window.command.text() or self.window.isVisible():
             return
         with suppress(sqlite3.Error):
-            command = self.store.claim_draft(datetime.now())
-            if command:
-                self._handle(command)
+            draft = self.store.claim_draft(datetime.now(), with_id=True)
+            if draft:
+                self._handle(draft[1])
+                self.window.draft_event = draft[0]
 
     def close(self):
         self.timer.stop()
@@ -106,6 +117,10 @@ class WorkflowLink(QObject):
         self.store.close()
 
     def _start(self, run_id, command):
+        draft = self.window.session.draft_event
+        if draft:
+            with suppress(sqlite3.Error):
+                self.store.link_draft(draft, run_id)
         self.current = AuditRunRecord(
             run_id=run_id,
             command=task_title(command),

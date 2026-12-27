@@ -138,6 +138,8 @@ class Spotlight(QWidget):
         self.setWindowTitle("TaskDive")
         self.setWindowIcon(taskdive_icon())
         self.command = CommandEdit()
+        self.draft_event = None
+        self.command.textChanged.connect(self._unlink_draft)
         self.command_fields = [self.command]
         # Commands can contain private messages. History lives only in this window.
         self.task_history = self.command.history.copy()
@@ -514,6 +516,10 @@ class Spotlight(QWidget):
     def remember_command(self, command):
         self.command.remember(command)
 
+    def _unlink_draft(self):
+        # Editing, clearing or recalling a command detaches the scheduled draft.
+        self.draft_event = None
+
     def submit(self):
         command = self.command.text().strip()
         if command and not self.session.active:
@@ -521,8 +527,9 @@ class Spotlight(QWidget):
             for history in (self.task_history, self.reminder_history):
                 if not history or history[-1] != command:
                     history.append(command)
+            event = self.draft_event
             self.command.setText("")
-            self.session.start(command)
+            self.session.start(command, draft_event=event)
 
     def refresh(self):
         self._sync_idle_timer()

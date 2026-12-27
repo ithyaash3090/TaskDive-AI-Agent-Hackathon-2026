@@ -130,3 +130,30 @@ def test_due_draft_waits_for_idle_desktop(hud, tmp_path):
         assert server.store.schedules()[0][2] > datetime.now()
     finally:
         server.close()
+
+
+def test_recurring_draft_tracks_reviewed_run_once(hud, tmp_path):
+    from datetime import datetime
+    from taskdive.schedules import Schedule
+    from web.activity import activity
+
+    server = WorkflowLink(hud, tmp_path)
+    try:
+        start = datetime(2020, 1, 1)
+        spec = Schedule(command="Open Calculator", repeat="weekly", start=start)
+        server.store.add_schedule(spec, start)
+        hud.hide()
+        server._scheduled()
+        assert {row["status"] for row in activity(server.store, None)} == {"UPCOMING", "PRESENTED"}
+        hud.submit()
+        hud.session.interrupt()
+        rows = activity(server.store, None)
+        assert len(rows) == 2
+        assert {row["category"] for row in rows} == {"recurring"}
+        assert {row["status"] for row in rows} == {"UPCOMING", "INTERRUPTED"}
+        assert all(row["next"] for row in rows)
+        hud.session.start(spec.command)
+        hud.session.interrupt()
+        assert activity(server.store, None)[0]["category"] == "now"
+    finally:
+        server.close()

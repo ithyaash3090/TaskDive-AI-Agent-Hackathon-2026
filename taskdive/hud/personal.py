@@ -5,6 +5,7 @@ import re
 import subprocess
 import time
 from datetime import datetime
+from uuid import uuid4
 
 from PyQt5.QtCore import QEvent, Qt, QTimer
 from PyQt5.QtWidgets import (
@@ -163,7 +164,8 @@ class PersonalTools:
             run = launch and now - due < 300
             if not run and not notify and busy:
                 return
-            if not self.store.claim(job, now):
+            run_id = uuid4().hex if run else None
+            if not self.store.claim(job, now, run_id=run_id):
                 return
             if self.runner.undo == Created("schedule", key):
                 self.runner.undo = None
@@ -174,7 +176,7 @@ class PersonalTools:
             if run:
                 self.scheduled = ScheduledCommand(task)
                 try:
-                    self.window.session.start("Scheduled task")
+                    self.window.session.start("Scheduled task", run_id=run_id)
                 finally:
                     self.scheduled = None
                 return

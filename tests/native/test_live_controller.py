@@ -670,3 +670,32 @@ def test_hybrid_does_not_retry_negations_questions_or_ambiguous_targets(live_win
     assert window.session.state == AgentState.FAILED
     controller.perform.assert_not_called()
     fallback.run_sync.assert_not_called()
+
+
+def test_dropdown_activity_sync(tools_window, tmp_path):
+    from taskdive.hud.workflows import WorkflowLink
+    from web.activity import activity
+
+    tools, controller, run = tools_window
+    link = WorkflowLink(tools.window, tmp_path)
+    try:
+        run("Open Notepad")
+        assert activity(link.store, None)[0]["category"] == "now"
+        section = tools.section
+        section.toggle.click()
+        section.text.setText("Open Calculator")
+        section.when.setText("in 1 minute")
+        section.repeat.setCurrentText("Daily")
+        section.submit.click()
+        assert any(item["status"] == "UPCOMING" for item in activity(link.store, None))
+        tools.store.query("UPDATE schedule SET due=?", (time.time() - 1,))
+        tools.tick()
+        wait_for(lambda: not tools.window.session.active)
+        rows = activity(link.store, None)
+        assert len(rows) == 3
+        scheduled = next(item for item in rows if item.get("run") and item["category"] == "recurring")
+        assert scheduled["status"] == "COMPLETED"
+        assert scheduled["repeat"] == "Daily" and scheduled["next"]
+        assert controller.perform.call_count == 2
+    finally:
+        link.close()
