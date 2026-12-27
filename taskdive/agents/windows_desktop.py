@@ -42,6 +42,7 @@ from taskdive.agents.media_controls import MediaPlayer, MediaRequest
 from taskdive.agents.note_files import check_note, open_note, save_note
 from taskdive.agents.paint import Drawing, draw
 from taskdive.agents.shortcuts import ShortcutRequest
+from taskdive.agents.task_undo import NoteUndo, WindowUndo, placement
 from taskdive.agents.whatsapp import WhatsAppMessage, WhatsAppSender
 from taskdive.agents.whatsapp_actions import WhatsAppAction, WhatsAppController
 from taskdive.config import VLMConfig
@@ -361,6 +362,7 @@ class WindowsDesktop:
         self._note_token: str | None = None
         self._new_note: Path | None = None
         self._saved_note: Path | None = None
+        self.undo_record = None
         self.input = GuardedInput(self.check)
         self.executor = OSKinematicsExecutor(
             vault=enclave.vault, backend=self.input, move_duration_s=0.01
@@ -758,17 +760,19 @@ class WindowsDesktop:
                         "Typing stopped. Check the document before retrying."
                     )
 
+        after = ""
+
         def inserted():
-            after_norm = (
-                pattern.DocumentRange.GetText(65536)
-                .replace("\r\n", "\n")
-                .replace("\r", "\n")
-            )
+            nonlocal after
+            after = pattern.DocumentRange.GetText(65536)
+            after_norm = after.replace("\r\n", "\n").replace("\r", "\n")
             return text_norm in after_norm and len(after_norm) == len(before_norm) + len(
                 text_norm
             )
 
         self.wait(inserted, "Couldn’t verify the text. Check Notepad before retrying.")
+        if not self._new_note and len(after) < 65536 and getattr(editor, "ProcessId", None):
+            self.undo_record = NoteUndo(self.hwnd, editor.ProcessId, target, before, after)
         if not before_norm.strip("\n"):
             self._note_token = value
         return "Text inserted in Notepad"
@@ -821,17 +825,26 @@ class WindowsDesktop:
             self.open_app("notepad", switch=True)
         editor = self.notepad_editor()
         pattern = editor.GetTextPattern()
-        if not pattern.DocumentRange.GetText(65536).strip("\r\n"):
+        before = pattern.DocumentRange.GetText(65536)
+        if not before.strip("\r\n"):
             self.fresh_document = False
             return "Notepad is already empty"
         target = self.window_target()
         self.dispatch("hotkey", target, "ctrl+a")
         self.dispatch("hotkey", target, "backspace")
-        self.wait(
-            lambda: not pattern.DocumentRange.GetText(65536).strip("\r\n"),
-            "Couldn’t verify Notepad cleared. Retry with Notepad focused.",
-        )
+        after = before
+
+        def cleared():
+            nonlocal after
+            after = pattern.DocumentRange.GetText(65536)
+            return not after.strip("\r\n")
+
+        self.wait(cleared, "Couldn’t verify Notepad cleared. Retry with Notepad focused.")
         self.fresh_document = False
+        if len(before) < 65536 and getattr(editor, "ProcessId", None):
+            self.undo_record = NoteUndo(
+                self.hwnd, editor.ProcessId, editor.NativeWindowHandle, before, after,
+            )
         return "Cleared content in Notepad"
 
     def calculate(self, expression):
@@ -935,6 +948,7 @@ class WindowsDesktop:
     def arrange(self, action):
         user = ctypes.windll.user32
         self.check()
+        before = placement(self.hwnd)
         if action in WINDOW_ACTIONS:
             self.auto.ShowWindow(self.hwnd, WINDOW_ACTIONS[action])
             verify = {
@@ -963,6 +977,10 @@ class WindowsDesktop:
                 lambda: abs(self.auto.GetWindowRect(self.hwnd).left - x) < 12,
                 "Couldn’t verify window position.",
             )
+        after = placement(self.hwnd)
+        if before and after and before != after:
+            window = self.auto.ControlFromHandle(self.hwnd)
+            self.undo_record = WindowUndo(self.hwnd, window.ProcessId, before, after)
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
     def execute_shortcut(self, step: ShortcutRequest) -> str:
@@ -1028,6 +1046,7 @@ class WindowsDesktop:
         return f"{step.label} ({step.keys.upper()})"
 
     def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | ClearNotepadRequest | NewNote | SaveNote | SendNote | ShortcutRequest):
+        self.undo_record = None
         if isinstance(step, ShortcutRequest):
             return self.execute_shortcut(step)
         if isinstance(step, NewNote):

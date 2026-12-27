@@ -17,6 +17,9 @@ from taskdive.agents.desktop_plan import (
 )
 from taskdive.agents.in_app import InAppTask, NotepadWriteRequest, SaveNote, SendNote, desktop_steps
 from taskdive.agents.windows_desktop import AppInput, WindowsDesktop
+from taskdive.agents.personal import FileQuery, find_files
+from taskdive.agents.task_undo import NoteUndo, WindowUndo
+from taskdive.hud.personal import PersonalTools
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import (
     LlamaServerClient,
@@ -30,6 +33,7 @@ __all__ = ["DesktopRunner", "LlamaServerClient", "NLP_CONFIG", "start_language_s
 
 class DesktopRunner(QObject):
     release_focus = pyqtSignal(str, object)
+    files_ready = pyqtSignal(str, object, bool)
 
     def __init__(self, window, *, vision_fallback=None):
         super().__init__(window)
@@ -39,6 +43,9 @@ class DesktopRunner(QObject):
         self.vision_fallback = vision_fallback
         self.stop = threading.Event()
         self.input_lock = threading.Lock()
+        self.undo = None
+        self.tools = PersonalTools(self)
+        self.files_ready.connect(self._files_ready, Qt.QueuedConnection)
         self.session.commandRequested.connect(self.start)
         self.session.changed.connect(self._state_changed)
         self.release_focus.connect(self._hide, Qt.QueuedConnection)
@@ -50,9 +57,27 @@ class DesktopRunner(QObject):
 
     def start(self, run_id, command):
         self.stop = threading.Event()
+        try:
+            prepared = self.tools.prepare(command)
+        except RejectedCommand as exc:
+            self._publish(run_id, AgentState.FAILED, str(exc))
+            return
+        except Exception:
+            self._publish(run_id, AgentState.FAILED, "Couldn’t prepare this command.")
+            return
+        if isinstance(prepared, str):
+            self._publish(run_id, AgentState.COMPLETED, prepared)
+            return
+        if not isinstance(prepared, FileQuery):
+            self.undo = None
         threading.Thread(
-            target=self._run, args=(run_id, command, self.stop), daemon=True
+            target=self._run, args=(run_id, command, self.stop, prepared), daemon=True
         ).start()
+
+    def _files_ready(self, run_id, matches, limited):
+        if run_id == self.session.run_id and self.session.active:
+            self.tools.show_files(matches, limited)
+            self._publish(run_id, AgentState.COMPLETED, f"Found {len(matches)} files")
 
     def cancel(self):
         self.stop.set()
@@ -105,16 +130,22 @@ class DesktopRunner(QObject):
             )
         )
 
-    def _run(self, run_id, command, stop):
+    def _run(self, run_id, command, stop, prepared=None):
         enclave = PIIEnclave()
         started_execution = False
         try:
+            if isinstance(prepared, FileQuery):
+                self._publish(run_id, AgentState.GROUNDING, "Searching local files…")
+                matches, limited = find_files(prepared, stop)
+                if not stop.is_set():
+                    self.files_ready.emit(run_id, matches, limited)
+                return
             import uiautomation as auto
 
             self._publish(run_id, AgentState.GROUNDING, "Interpreting request…")
             # Only the operator's literal request can authorize this action. It is
             # deliberately absent from the model's Action schema and tool list.
-            steps = desktop_steps(
+            steps = prepared or desktop_steps(
                 command, enclave, foreground=getattr(self.window, "last_external_hwnd", None)
             )
             if stop.is_set():
@@ -138,6 +169,9 @@ class DesktopRunner(QObject):
                 for index, step in enumerate(steps, 1):
                     if stop.is_set():
                         return
+                    if isinstance(step, (NoteUndo, WindowUndo)):
+                        result = step.restore(desktop)
+                        continue
                     if isinstance(step, InAppTask):
                         if self.vision_fallback is None:
                             raise DesktopError("Try naming a visible control or use Hybrid mode.")
@@ -180,10 +214,21 @@ class DesktopRunner(QObject):
                         )
                         return
                 if not stop.is_set():
+                    # Only the final action may supply an inverse. An optional
+                    # first step can focus its target, but never modify it.
+                    single_edit = len(steps) == 1 or (
+                        len(steps) == 2 and getattr(steps[0], "action", None) in {"open", "switch"}
+                    )
+                    if (
+                        self.stop is stop and single_edit
+                        and isinstance(desktop.undo_record, (NoteUndo, WindowUndo))
+                    ):
+                        self.undo = desktop.undo_record
                     self._publish(run_id, AgentState.COMPLETED, result)
         except (DesktopError, AppLaunchError, VLMClientError) as exc:
             if (
-                not started_execution
+                prepared is None
+                and not started_execution
                 and not isinstance(exc, (RejectedCommand, AppLaunchError))
                 and self.vision_fallback is not None
                 and not stop.is_set()
