@@ -19,6 +19,7 @@ from taskdive.agents.desktop_language import (
     UNSAFE,
 )
 from taskdive.agents.desktop_plan import APPS
+from taskdive.agents.app_controls import _refreshable
 from taskdive.agents.goals import SENSITIVE
 from taskdive.graph.vlm_client import LlamaServerClient
 from taskdive.config import VLMConfig
@@ -301,6 +302,58 @@ def _presentation(request, data):
     return buf.getvalue()
 
 
+def _verify_open(desktop, app, path):
+    """Observe the file's own Office frame, even behind a first-run dialog.
+
+    This is a terminal read-only check. Never type into a dialog, steal focus
+    back, or launch a second copy when the process is still starting.
+    """
+    frame = {"excel": "XLMAIN", "powerpoint": "PPTFrameClass"}[app]
+    title = re.compile(
+        rf"(?<![\w-]){re.escape(path.stem)}(?:{re.escape(path.suffix)})?(?=$|[\s\[])",
+        re.I,
+    )
+
+    def matches(window):
+        return (
+            window
+            and window.NativeWindowHandle
+            and window.ClassName == frame
+            and title.search(window.Name)
+            and desktop.identify(window) == app
+        )
+
+    @_refreshable
+    def opened():
+        desktop.check()
+        active = desktop.auto.GetForegroundControl()
+        if matches(active):
+            return active, True
+        for window in desktop.auto.GetRootControl().GetChildren():
+            if matches(window):
+                return window, False
+        return None
+
+    window, focused = desktop.wait(
+        opened,
+        f"Saved {path.name} in Documents/TaskDive. Office did not confirm opening it.",
+        25,
+        0.2,
+    )
+    desktop.check()
+    if focused:
+        desktop.hwnd = window.NativeWindowHandle
+        desktop.app = app
+    message = f"Created and opened {path.name} in Documents/TaskDive"
+    if "unlicensed product" in window.Name.casefold():
+        return (
+            message + " · Office reports an unlicensed product. Editing may be limited."
+        )
+    if not focused:
+        return message + " · Check the Office window for prompts."
+    return message
+
+
 def create_document(desktop, request, program, directory=None):
     """Never overwrite an existing document or open a model-provided path."""
     data = _content(request, desktop)
@@ -324,19 +377,4 @@ def create_document(desktop, request, program, directory=None):
             "Check the new draft in Documents/TaskDive and your Office installation."
         ) from exc
 
-    def opened():
-        window = desktop.auto.GetForegroundControl()
-        if (
-            window
-            and path.stem in window.Name
-            and desktop.identify(window) == request.app
-        ):
-            return window.NativeWindowHandle
-        return None
-
-    desktop.hwnd = desktop.wait(
-        opened, "Draft created in Documents/TaskDive. Opening it was not confirmed.", 15
-    )
-    desktop.app = request.app
-    desktop.check()
-    return f"Created and opened {path.name} in Documents/TaskDive"
+    return _verify_open(desktop, request.app, path)

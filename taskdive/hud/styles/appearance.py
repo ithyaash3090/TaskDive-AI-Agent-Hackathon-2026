@@ -12,6 +12,7 @@ from .tokens import QSS_TOKENS
 CHARCOAL = "#1c1e22"
 SILVER = "#d6dae1"
 SIGNAL = "#f32c36"
+PERSONALIZE = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 
 LIGHT = {
     **QSS_TOKENS,
@@ -70,8 +71,7 @@ def system_colors() -> dict[str, str]:
         try:
             import winreg
 
-            path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, PERSONALIZE) as key:
                 light, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
             if light in (0, 1):
                 return LIGHT if light else DARK
@@ -79,3 +79,47 @@ def system_colors() -> dict[str, str]:
             pass
     background = QApplication.palette().color(QPalette.Window)
     return DARK if background.lightness() < 128 else LIGHT
+
+
+def transparency_enabled():
+    if sys.platform != "win32" or QApplication.platformName() != "windows":
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, PERSONALIZE) as key:
+            enabled, _ = winreg.QueryValueEx(key, "EnableTransparency")
+        return bool(enabled)
+    except OSError:
+        return True
+
+
+def glass_colors(colors):
+    if colors is DARK:
+        top, bottom, rim, edge, well, focus = (
+            "35, 38, 48, 227",
+            "18, 20, 26, 237",
+            "208, 218, 242, 59",
+            "225, 230, 248, 100",
+            "11, 13, 20, 178",
+            "#ff626b",
+        )
+    else:
+        top, bottom, rim, edge, well, focus = (
+            "255, 255, 255, 234",
+            "236, 240, 248, 239",
+            "53, 63, 85, 65",
+            "255, 255, 255, 250",
+            "255, 255, 255, 210",
+            "#bc2436",
+        )
+    return {
+        **colors,
+        "r-hud": "18px",
+        "glass-top": f"rgba({top})",
+        "glass-bottom": f"rgba({bottom})",
+        "glass-rim": f"rgba({rim})",
+        "glass-edge": f"rgba({edge})",
+        "glass-well": f"rgba({well})",
+        "glass-focus": focus,
+    }

@@ -345,6 +345,10 @@ def arithmetic(text: str) -> str | None:
         text,
     )
     text = NUMBER_WORD.sub(lambda m: str(NUMBERS[m[0]]), text)
+    # Expand only a complete percentage request, before the normal expression
+    # checks. Multiplication followed by division works in Standard Calculator.
+    if percent := re.fullmatch(rf"{NUM}\s*(?:%|per ?cent)\s*of\s*{NUM}", text):
+        text = f"{percent[1]}*{percent[2]}/100"
     for pattern, op, reverse in [
         (rf"add {NUM} (?:to|and) {NUM}", "+", False),
         (rf"(?:subtract|take) {NUM} (?:away )?from {NUM}", "-", True),

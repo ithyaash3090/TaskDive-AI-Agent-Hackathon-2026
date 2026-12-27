@@ -202,6 +202,7 @@ def test_ads_never_supply_elapsed_content_time():
         ([None, None, None, None], False),
         ([0, 0, 0, 0], False),
         ([None, None, 0, 1], True),
+        ([0, "replaced", 0, 1], True),
     ],
 )
 def test_video_requires_advancing_time_and_dispatches_once(
@@ -218,7 +219,7 @@ def test_video_requires_advancing_time_and_dispatches_once(
     monkeypatch.setattr(
         media_controls,
         "_player_status",
-        Mock(side_effect=[(Mock(), "pause", n) for n in elapsed]),
+        Mock(side_effect=[None if n == "replaced" else (Mock(), "pause", n) for n in elapsed]),
     )
     activate = Mock()
     monkeypatch.setattr(media_controls, "_activate", activate)
@@ -277,7 +278,11 @@ def test_in_app_media_uses_foreground_without_app_resolver(monkeypatch):
         Mock(side_effect=AssertionError("Should not look up launcher for foreground app")),
     )
     player = MediaPlayer(desktop)
+    player._search = Mock()
     player._open(MediaRequest("this app", "track", "aeroplane", "", hwnd=42))
+    player._search.assert_not_called()
+    player._open(MediaRequest("this app", "track", "relaxing music", "", hwnd=42))
+    player._search.assert_called_once_with("relaxing music")
     assert player.root is doc
     assert player.origin == "www.youtube.com"
     assert desktop.hwnd == 42

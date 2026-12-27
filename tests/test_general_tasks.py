@@ -8,7 +8,7 @@ import pytest
 from openpyxl import load_workbook
 from pptx import Presentation
 
-from taskdive.agents import documents, timers
+from taskdive.agents import appearance, app_controls, documents, timers
 from taskdive.agents.app_controls import _window_matches
 from taskdive.agents.desktop_language import DesktopError, RejectedCommand
 from taskdive.agents.in_app import InAppTask, desktop_steps
@@ -75,7 +75,9 @@ def test_explicit_columns_and_sum_open_only_verified_unique_workbooks(
     )
 
     def current():
-        return NS(NativeWindowHandle=613, Name=launch.call_args.args[0][1])
+        return NS(
+            NativeWindowHandle=613, ClassName="XLMAIN", Name=launch.call_args.args[0][1]
+        )
 
     desktop = NS(
         check=Mock(),
@@ -166,7 +168,8 @@ def timer_control(parent, ident, name="", kind="Button", **patterns):
 
 
 @pytest.mark.parametrize("failure", ["", "duration", "start"])
-def test_clock_only_starts_its_own_verified_timer_once(monkeypatch, failure):
+@pytest.mark.parametrize("verbose", [False, True])
+def test_clock_only_starts_its_own_verified_timer_once(monkeypatch, failure, verbose):
     root = timer_control(None, "Clock", kind="Window")
     monkeypatch.setattr(timers, "bind_controls", lambda *args: (root, None))
     timer_control(root, "TimerButton", select=NS(IsSelected=True))
@@ -188,12 +191,18 @@ def test_clock_only_starts_its_own_verified_timer_once(monkeypatch, failure):
     start = Mock()
 
     def save_timer():
-        card = timer_control(root, "TimerViewGrid", name.Value, kind="DataItem")
+        label = f"Edit timer, {name.Value}, Not Started, 10 minutes 0 seconds"
+        card = timer_control(root, "TimerViewGrid", label, kind="DataItem")
         play = timer_control(
-            card, "TimerPlayPauseButton", "Start", invoke=NS(Invoke=start)
+            card,
+            "TimerPlayPauseButton",
+            "Timer paused, Start" if verbose else "Start",
+            invoke=NS(Invoke=start),
         )
         if failure != "start":
-            start.side_effect = lambda: setattr(play, "Name", "Pause")
+            start.side_effect = lambda: setattr(
+                play, "Name", "Timer running, Pause" if verbose else "Pause"
+            )
 
     save = Mock(side_effect=save_timer)
     timer_control(form, "PrimaryButton", "Save", invoke=NS(Invoke=save))
@@ -206,9 +215,10 @@ def test_clock_only_starts_its_own_verified_timer_once(monkeypatch, failure):
         ),
     )
 
-    def wait(fn, msg):
-        if value := fn():
-            return value
+    def wait(fn, msg, *args):
+        for _ in range(4):
+            if value := fn():
+                return value
         raise DesktopError(msg)
 
     desktop = NS(check=Mock(), auto=auto, wait=wait, hwnd=12)
@@ -245,3 +255,190 @@ def test_natural_field_and_navigation_commands():
         desktop_steps(
             'Open Nimbus and create a new payment titled "Test"', PIIEnclave()
         )
+
+
+@pytest.mark.parametrize("hidden_card", [False, True])
+def test_clock_scrolls_and_reacquires_recycled_timer(hidden_card):
+    root = timer_control(None, "Clock", kind="Window")
+    marker = "TaskDive 1234abcd"
+    scroll = Mock()
+    card = timer_control(root, "TimerViewGrid", marker, "DataItem", scroll=scroll)
+    card.IsOffscreen = hidden_card
+    timer_control(card, "TimerPlayPauseButton", "Start").IsOffscreen = True
+    desktop = NS(auto=NS(PatternId=NS(ScrollItemPattern="scroll")))
+    read = timers._timer_button(desktop, root, marker, Mock())
+    assert read() is None
+    assert read() is None
+    scroll.ScrollIntoView.assert_called_once_with()
+    root.children.clear()
+    new = timer_control(root, "TimerViewGrid", marker, "DataItem")
+    target = timer_control(new, "TimerPlayPauseButton", "Start")
+    timer_control(root, "TimerViewGrid", marker + "2", "DataItem")
+    assert read() is target
+    timer_control(root, "TimerViewGrid", marker, "DataItem")
+    with pytest.raises(DesktopError, match="Multiple"):
+        read()
+
+
+def checked_wait(fn, message, *args):
+    for _ in range(3):
+        if found := fn():
+            return found
+    raise DesktopError(message)
+
+
+@pytest.mark.parametrize(
+    "outcome", ["already", "committed", "unchanged", "open", "duplicate"]
+)
+def test_color_mode_requires_unique_option_and_committed_selection(
+    monkeypatch, outcome
+):
+    root = timer_control(None, "Settings", kind="Window")
+    monkeypatch.setattr(appearance, "_open_colors", lambda desktop: root)
+    state = NS(ExpandCollapseState=0)
+    state.Expand = Mock(side_effect=lambda: setattr(state, "ExpandCollapseState", 1))
+    current = NS(Name="Light" if outcome == "already" else "Dark")
+    combo = timer_control(
+        root,
+        "SystemSettings_Personalize_Color_ColorMode_ComboBox",
+        kind="ComboBox",
+        expand=state,
+        selection=NS(GetSelection=lambda: [current]),
+    )
+    light = timer_control(combo, "", "Light", "ListItem")
+    if outcome == "duplicate":
+        timer_control(combo, "", "Light", "ListItem")
+
+    def click(desktop, item, guard):
+        guard()
+        assert item is light
+        if outcome != "unchanged":
+            current.Name = item.Name
+        if outcome != "open":
+            state.ExpandCollapseState = 0
+
+    perform = Mock(side_effect=click)
+    monkeypatch.setattr(appearance, "_pointer_click", perform)
+    auto = NS(
+        ControlFromHandle=lambda hwnd: root,
+        ControlsAreSame=lambda a, b: a is b,
+        PatternId=NS(SelectionPattern="selection", ExpandCollapsePattern="expand"),
+    )
+    desktop = NS(auto=auto, hwnd=3, wait=checked_wait, check=Mock())
+    cmd = "Open Settings and switch to light mode"
+    request = desktop_steps(cmd, PIIEnclave())[0]
+    assert request == appearance.ColorMode("Light")
+    if outcome in {"already", "committed"}:
+        assert "Light" in appearance.set_color_mode(desktop, request)
+    else:
+        with pytest.raises(DesktopError):
+            appearance.set_color_mode(desktop, request)
+    assert perform.call_count == int(outcome not in {"already", "duplicate"})
+
+
+def test_office_modal_requires_matching_file_frame_and_process(tmp_path):
+    path = tmp_path / "TaskDive-123.pptx"
+    modal = NS(ClassName="NUIDialog", NativeWindowHandle=5, Name=path.name)
+    frame = NS(
+        ClassName="PPTFrameClass",
+        NativeWindowHandle=12,
+        Name=path.name + " - PowerPoint (Unlicensed Product)",
+    )
+    auto = NS(
+        GetForegroundControl=lambda: modal,
+        GetRootControl=lambda: NS(GetChildren=lambda: [frame]),
+    )
+    desktop = NS(
+        auto=auto,
+        check=Mock(),
+        wait=checked_wait,
+        identify=Mock(return_value="powerpoint"),
+        hwnd=0,
+    )
+    assert "unlicensed" in documents._verify_open(desktop, "powerpoint", path)
+    assert desktop.hwnd == 0
+    desktop.identify.return_value = "excel"
+    with pytest.raises(DesktopError, match="did not confirm"):
+        documents._verify_open(desktop, "powerpoint", path)
+    desktop.identify.return_value = "powerpoint"
+    frame.Name = "TaskDive-1234.pptx - PowerPoint"
+    with pytest.raises(DesktopError, match="did not confirm"):
+        documents._verify_open(desktop, "powerpoint", path)
+
+
+@pytest.mark.parametrize(
+    "text", ["18% of 4500", "18 percent of 4500", "18 per cent of 4500"]
+)
+def test_percentage_calculation(text):
+    command = "Calculate " + text
+    steps = desktop_steps(command, PIIEnclave())
+    assert steps[0].value == "18*4500/100"
+    assert ScheduledCommand(command).plan(PIIEnclave()) == steps
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "In this app, change the theme to dark",
+        "In this app, click Settings",
+        'In this app, fill Title with "My Project"',
+    ],
+)
+def test_current_app_requests_require_bound_window_and_scheduled_review(command):
+    assert desktop_steps(command, PIIEnclave(), foreground=42)[0].hwnd == 42
+    assert schedule_task(command) == (command, 2)
+
+
+@pytest.mark.parametrize(
+    "command,site,url",
+    [
+        (
+            "Open Edge and search for TaskDive",
+            "bing.com",
+            "https://www.bing.com/search?q=TaskDive",
+        ),
+        (
+            "Open Edge and search YouTube for TaskDive",
+            "youtube.com",
+            "https://www.youtube.com/results?search_query=TaskDive",
+        ),
+        (
+            "Open Edge and search for TaskDive on Google",
+            "google.com",
+            "https://www.google.com/search?q=TaskDive",
+        ),
+    ],
+)
+def test_browser_search_checks_requested_destination(monkeypatch, command, site, url):
+    req = desktop_steps(command, PIIEnclave())[0]
+    plan = NS(
+        url="https://www." + site, model_copy=lambda update: NS(url=update["args"][0])
+    )
+    resolve = Mock(return_value=plan)
+    monkeypatch.setattr(app_controls, "_browser_page", resolve)
+    value = NS(Value=url)
+    doc = NS(IsOffscreen=False, GetValuePattern=lambda: value)
+
+    def bind(desktop, plan, new_page, matches):
+        assert new_page and plan.url == url and matches(url)
+        assert not matches(url + "x") and not matches(url.replace(site, "invalid.com"))
+        return doc
+
+    monkeypatch.setattr(app_controls, "_bind_web", bind)
+    desktop = NS(check=Mock())
+    assert "search page" in app_controls.control_action(desktop, req)
+    resolve.assert_called_once_with("edge", site)
+    value.Value = "https://invalid.com"
+    with pytest.raises(DesktopError, match="Website changed"):
+        app_controls.control_action(desktop, req)
+
+
+def test_browser_media_respects_player_and_browser():
+    request = desktop_steps(
+        "Open Edge and play relaxing music on YouTube", PIIEnclave()
+    )[0]
+    assert (request.app, request.browser, request.title) == (
+        "YouTube",
+        "edge",
+        "relaxing music",
+    )

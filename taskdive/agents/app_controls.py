@@ -16,6 +16,7 @@ from taskdive.agents.control_memory import ControlMemory
 from taskdive.agents.app_launcher import (
     AppLaunchError,
     DesktopAppResolver,
+    catalog_hosts,
     execute_launch_resolution,
     is_safe_app_launch_target,
 )
@@ -377,6 +378,68 @@ def _search_page(desktop, plan, query):
     )
 
 
+def _browser_page(browser, site):
+    """Keep a catalog website bound to the requested browser, including verification."""
+    resolver = DesktopAppResolver()
+    try:
+        chosen = resolver.find_available_browser(browser, strict=True)
+        if not chosen:
+            raise DesktopError("The requested web browser is not installed.")
+        plan = resolver.resolve_launch_plan(f"{site} in {browser}")
+    except AppLaunchError as exc:
+        raise DesktopError("Couldn’t open that site in the requested browser.") from exc
+    if plan.kind != "browser_url" or plan.executable.casefold() != chosen[1].casefold():
+        raise DesktopError("Couldn’t verify the requested browser and website.")
+    return plan
+
+
+def _browser_request(desktop, request):
+    """Never send a native browser search to a random in-page text field."""
+    if request.hwnd or request.panel or request.tab:
+        return None
+    browser = next(
+        (
+            key
+            for key in ("edge", "chrome", "firefox", "brave")
+            if request.app.casefold() in APPS[key]
+        ),
+        None,
+    )
+    if not browser:
+        return None
+    if request.operation == "search":
+        query = request.value
+        site = {
+            "edge": "bing.com",
+            "chrome": "google.com",
+            "firefox": "google.com",
+            "brave": "duckduckgo.com",
+        }[browser]
+        providers = {
+            "bing": "bing.com",
+            "google": "google.com",
+            "youtube": "youtube.com",
+            "duckduckgo": "duckduckgo.com",
+            "github": "github.com",
+        }
+        if m := re.fullmatch(
+            r"(google|bing|youtube|duckduckgo|github) for (.+)", query, re.I
+        ):
+            site, query = providers[m[1].casefold()], m[2]
+        elif m := re.fullmatch(
+            r"(.+?) (?:on|using) (google|bing|youtube|duckduckgo|github)", query, re.I
+        ):
+            site, query = providers[m[2].casefold()], m[1]
+        plan = _browser_page(browser, site)
+        return _search_page(desktop, plan, query), _origin(plan.url)
+    if request.operation == "open the":
+        label = _name(request.label).removesuffix(" website").removeprefix("www.")
+        if label in catalog_hosts() or label in catalog_hosts().values():
+            plan = _browser_page(browser, label)
+            return _bind_web(desktop, plan, new_page=True), _origin(plan.url)
+    return None
+
+
 def _bind(desktop, app, *, plan=None, search=None):
     desktop.check()
     current = desktop.auto.GetForegroundControl()
@@ -443,7 +506,8 @@ def _bind(desktop, app, *, plan=None, search=None):
     return window
 
 
-def _scan(root, limit=1400, *, check=None, exhaustive=False, panel="", nested=False):
+def _scan(root, limit=1400, *, check=None, exhaustive=False, panel="", nested=False,
+          include_hidden_items=False):
     """Walk visible controls, including links nested inside accessible headings."""
     queue = deque([(root, not panel)])
     panel = _name(panel)
@@ -465,7 +529,9 @@ def _scan(root, limit=1400, *, check=None, exhaustive=False, panel="", nested=Fa
             and root.ControlTypeName == kind
         ):
             continue
-        if control.IsOffscreen and kind not in {"GroupControl", "PaneControl"}:
+        if control.IsOffscreen and kind not in {"GroupControl", "PaneControl"} and not (
+            include_hidden_items and kind == "DataItemControl"
+        ):
             continue
         if scoped:
             yield control
@@ -695,7 +761,11 @@ def control_action(desktop, request):
 def control_sequence(desktop, requests):
     """Bind once, re-read the UI after each action and never relaunch between steps."""
     first = requests[0]
-    root, origin = bind_controls(desktop, first)
+    page = _browser_request(desktop, first)
+    if page is not None:
+        root, origin = page
+    else:
+        root, origin = bind_controls(desktop, first)
     for index, request in enumerate(requests):
         if (request.app, request.hwnd) != (first.app, first.hwnd):
             raise DesktopError("Keep the actions in one application.")
@@ -705,7 +775,10 @@ def control_sequence(desktop, requests):
             root = desktop.wait(
                 lambda: _document(window, origin), "The website changed. Stopped."
             )
-        if (
+        if not index and page is not None:
+            _check_root(desktop, root, origin)
+            result = "Opened the requested search page" if request.operation == "search" else "Website opened"
+        elif (
             not index
             and request.operation == "search"
             and not (request.panel or request.tab)

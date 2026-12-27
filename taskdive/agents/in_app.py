@@ -12,6 +12,7 @@ from taskdive.agents.app_launcher import (
     is_safe_app_launch_target,
 )
 from taskdive.agents.camera import CameraPhoto, photo_requested
+from taskdive.agents.appearance import color_mode_request
 from taskdive.agents.desktop_language import (
     ENDING,
     DesktopError,
@@ -545,6 +546,8 @@ def desktop_steps(command, enclave, *, foreground=None):
             return compile_command(f"Open {app} and create a new {blank[2]}", None, enclave).steps
     if timer := timer_request(ENDING.sub("", operation)):
         return [timer]
+    if mode := color_mode_request(ENDING.sub("", operation)):
+        return [mode]
     if foreground and operation in _VIEW:
         return [ViewCommand(operation, foreground)]
     background = re.fullmatch(r"in the background[, ]+(.+)", text, re.I)
