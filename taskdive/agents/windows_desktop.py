@@ -41,6 +41,7 @@ from taskdive.agents.in_app import (
 from taskdive.agents.media_controls import MediaPlayer, MediaRequest
 from taskdive.agents.note_files import check_note, open_note, save_note
 from taskdive.agents.paint import Drawing, draw
+from taskdive.agents.shortcuts import ShortcutRequest
 from taskdive.agents.whatsapp import WhatsAppMessage, WhatsAppSender
 from taskdive.agents.whatsapp_actions import WhatsAppAction, WhatsAppController
 from taskdive.config import VLMConfig
@@ -362,7 +363,7 @@ class WindowsDesktop:
         self._saved_note: Path | None = None
         self.input = GuardedInput(self.check)
         self.executor = OSKinematicsExecutor(
-            vault=enclave.vault, backend=self.input, move_duration_s=0.05
+            vault=enclave.vault, backend=self.input, move_duration_s=0.01
         )
 
     def check(self):
@@ -382,7 +383,7 @@ class WindowsDesktop:
             return
         raise DesktopError("Focus changed. Switch back to the intended app and retry.")
 
-    def wait(self, condition, message, timeout=4):
+    def wait(self, condition, message, timeout=4, interval=0.03):
         deadline = time.monotonic() + timeout
         while not self.cancel.is_set():
             result = condition()
@@ -392,7 +393,7 @@ class WindowsDesktop:
                 if isinstance(message, DesktopError):
                     raise message
                 raise DesktopError(message)
-            self.cancel.wait(0.1)
+            self.cancel.wait(interval)
         raise DesktopError("Stopped.")
 
     def restore_background_focus(self, original, target, stamp):
@@ -474,21 +475,10 @@ class WindowsDesktop:
             source=GroundSource.UIA_FAST_PATH,
         )
 
-    def click(self, target: UIElementNode):
-        """Use a fresh crop, reject covered buttons, then click via the executor."""
+    def click(self, target: UIElementNode, *, fast: bool = False):
+        """Use a fresh crop (or verified UIA center), reject covered buttons, then click."""
         self.check()
         box = target.bounds
-        image = self.capture.capture_region(box).image_bgr
-        search = BoundingBox(
-            x=max(0, box.x - 14),
-            y=max(0, box.y - 14),
-            width=box.width + 28,
-            height=box.height + 28,
-        )
-        center = locate_control(image, self.capture.capture_region(search).image_bgr)
-        if center is None:
-            raise DesktopError("Couldn’t see the requested control.")
-        x, y = search.x + center[0], search.y + center[1]
 
         def verify_point(x, y):
             found = self.auto.ControlFromPoint(x, y)
@@ -502,6 +492,21 @@ class WindowsDesktop:
             top = found.GetTopLevelControl()
             if not top or not self.hwnd or top.NativeWindowHandle != self.hwnd:
                 raise DesktopError("Another window covers the target.")
+
+        if fast:
+            x, y = box.center
+        else:
+            image = self.capture.capture_region(box).image_bgr
+            search = BoundingBox(
+                x=max(0, box.x - 14),
+                y=max(0, box.y - 14),
+                width=box.width + 28,
+                height=box.height + 28,
+            )
+            center = locate_control(image, self.capture.capture_region(search).image_bgr)
+            if center is None:
+                raise DesktopError("Couldn’t see the requested control.")
+            x, y = search.x + center[0], search.y + center[1]
 
         verify_point(x, y)
         point = target.model_copy(
@@ -902,9 +907,9 @@ class WindowsDesktop:
         clear = controls.get("clearButton") or controls.get("clearEntryButton")
         if not clear:
             raise DesktopError("Couldn’t find Calculator’s clear button.")
-        self.click(clear)
+        self.click(clear, fast=True)
         for key in ids:
-            self.click(controls[key])
+            self.click(controls[key], fast=True)
         self.check()
 
         def read_result():
@@ -960,7 +965,71 @@ class WindowsDesktop:
             )
         return f"{self.app.title()} · {action.replace('_', ' ')}"
 
-    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | ClearNotepadRequest | NewNote | SaveNote | SendNote):
+    def execute_shortcut(self, step: ShortcutRequest) -> str:
+        """Execute an allowlisted shortcut fast across global OS or any focused/named app."""
+        keys = tuple(step.keys.split("+"))
+        user = ctypes.windll.user32
+        if step.app:
+            self.open_app(step.app, switch=not step.launch)
+        elif step.is_global:
+            self.check()
+            self.input.hotkey(*keys)
+            self.cancel.wait(0.05)
+            return step.label
+
+        if not step.app:
+            target_hwnd = step.hwnd or self.hwnd or int(user.GetForegroundWindow() or 0)
+            if target_hwnd and user.IsWindow(target_hwnd):
+                if user.GetForegroundWindow() != target_hwnd:
+                    _focus_win32_window(hwnd=target_hwnd)
+                    self.wait(
+                        lambda: self.auto.GetForegroundWindow() == target_hwnd,
+                        "Couldn’t focus the target window.",
+                        timeout=0.6,
+                    )
+                self.hwnd = target_hwnd
+                try:
+                    detected = self.identify(self.auto.ControlFromHandle(target_hwnd))
+                except _COM_ERRORS:
+                    detected = ""
+                self.app = detected or self.app or "active window"
+            else:
+                control = self.auto.GetForegroundControl()
+                if control is None or not control.NativeWindowHandle:
+                    raise DesktopError("Focus a window before running a shortcut.")
+                self.hwnd = control.NativeWindowHandle
+                self.app = self.identify(control) or "active window"
+
+        self.check()
+        if step.keys == "alt+f4":
+            closing_hwnd = self.hwnd
+            self.input.hotkey(*keys)
+            deadline = time.monotonic() + 1.5
+            while time.monotonic() < deadline and not self.cancel.is_set():
+                if not user.IsWindow(closing_hwnd) or user.GetForegroundWindow() != closing_hwnd:
+                    break
+                self.cancel.wait(0.03)
+            self.hwnd = 0
+            return "Closed window (Alt+F4)"
+
+        if step.keys in {"ctrl+c", "ctrl+x"}:
+            seq = user.GetClipboardSequenceNumber()
+            self.dispatch("hotkey", self.window_target(), step.keys)
+            deadline = time.monotonic() + 0.45
+            while time.monotonic() < deadline and not self.cancel.is_set():
+                if user.GetClipboardSequenceNumber() != seq:
+                    return f"{step.label} ({step.keys.upper()})"
+                self.cancel.wait(0.025)
+            return f"{step.label} ({step.keys.upper()})"
+
+        self.dispatch("hotkey", self.window_target(), step.keys)
+        if step.keys == "ctrl+w":
+            self.cancel.wait(0.05)
+        return f"{step.label} ({step.keys.upper()})"
+
+    def perform(self, step: Action | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | ClearNotepadRequest | NewNote | SaveNote | SendNote | ShortcutRequest):
+        if isinstance(step, ShortcutRequest):
+            return self.execute_shortcut(step)
         if isinstance(step, NewNote):
             self._new_note = open_note(self, installed_program("notepad"))
             return "Opened a new file in Documents/TaskDive"
@@ -989,9 +1058,7 @@ class WindowsDesktop:
         if isinstance(step, ViewCommand):
             self.hwnd = step.hwnd
             self.check()
-            self.app = self.identify(self.auto.ControlFromHandle(self.hwnd))
-            if self.app not in BROWSERS | {"notepad"}:
-                raise DesktopError("Use this shortcut in a browser or Notepad.")
+            self.app = self.identify(self.auto.ControlFromHandle(self.hwnd)) or "window"
             before = self.frame()
             self.dispatch("hotkey", self.window_target(), _VIEW[step.operation])
             self.wait_for_change(before, "No visible change detected.")
@@ -1022,10 +1089,10 @@ class WindowsDesktop:
             return self.calculate(step.value)
         if not self.hwnd:
             control = self.auto.GetForegroundControl()
-            self.app = self.identify(control)
-            if not self.app:
+            self.app = self.identify(control) or "window"
+            self.hwnd = control.NativeWindowHandle if control else 0
+            if not self.hwnd:
                 raise DesktopError("Name an app first, for example ‘Open Notepad’.")
-            self.hwnd = control.NativeWindowHandle
         self.check()
         if action == "type":
             return self.type_text(step.value)
@@ -1052,7 +1119,7 @@ class WindowsDesktop:
                 raise DesktopError("The window is covered.")
             self.dispatch("scroll", target, "5" if action == "scroll_up" else "-5")
         elif action in SHORTCUTS:
-            if action in {"select_all", "copy", "undo", "redo"}:
+            if self.app == "notepad" and action in {"select_all", "copy", "undo", "redo"}:
                 editor = self.notepad_editor()
                 pattern = editor.GetTextPattern()
                 if action == "select_all":
@@ -1084,14 +1151,13 @@ class WindowsDesktop:
                         "Couldn’t verify the copy.",
                     )
                     return "Selection copied"
-            elif action == "new_tab" and self.app in {"excel", "word", "powerpoint"}:
-                if self._office_new_blank():
-                    self.wait_for_change(before, "No visible change detected.")
-                    return f"{self.app.title()} · {action.replace('_', ' ')}"
-            elif self.app not in BROWSERS | {"notepad", "explorer"}:
-                raise DesktopError(
-                    "Tab controls aren’t available for that application."
-                )
+            elif (
+                action == "new_tab"
+                and self.app in {"excel", "word", "powerpoint"}
+                and self._office_new_blank()
+            ):
+                self.wait_for_change(before, "No visible change detected.")
+                return f"{self.app.title()} · {action.replace('_', ' ')}"
             key = (
                 "ctrl+n"
                 if self.app in {"notepad", "excel", "word", "powerpoint"}
@@ -1099,6 +1165,8 @@ class WindowsDesktop:
                 else SHORTCUTS[action]
             )
             self.dispatch("hotkey", target, key)
+            if action in {"select_all", "copy", "undo", "redo"}:
+                return f"{self.app.title()} · {action.replace('_', ' ')}"
         else:
             raise DesktopError("Unsupported operation.")
         self.wait_for_change(before, "No visible change detected.")
