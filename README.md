@@ -103,6 +103,10 @@ Choose **Workflows** in TaskDive or **Open Workflows** in its tray menu. To open
 
 The [Workflows page](http://127.0.0.1:8765/workflows) shows your local tasks. Choose **Quick note**, **Calculate**, **Arrange windows** or **New task**. Select **Open in TaskDive**, review the command on your PC and press **Enter** to run it. Use **Esc** to interrupt. See the [workflow guide](docs/studio.md) for saved tasks and troubleshooting.
 
+Choose **New task → Repeat** to schedule an hourly, daily, weekday, weekly, monthly or custom draft (every 1–365 days). Set the local time, start date and optional inclusive end date. Weekly uses the starting weekday. Monthly uses the starting day or the last day of shorter months. Open **Activity → Scheduled** to see the next draft or stop repeating.
+
+TaskDive stores the full scheduled command in its local SQLite database. Leave out secrets. Keep the desktop app running. The browser can close. When Spotlight is hidden and clear, it presents the draft for review. **Press Enter to run it.** Missed times combine into one draft per schedule when TaskDive becomes available, unless the end date has passed. Stopping a schedule leaves any already presented draft in place.
+
 ## The Problem
 
 Millions of critical back-office and cross-application workflows—reconciling invoices, updating legacy ERPs, extracting records from internal dashboards, and transferring structured data across desktop tools—still run inside software that exposes **no APIs**.

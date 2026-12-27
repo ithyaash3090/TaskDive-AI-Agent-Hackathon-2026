@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -10,6 +11,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from taskdive.memory.store import TaskDiveMemoryStore
+
+from taskdive.schedules import Schedule
 
 from .workflow_views import ledger_workflow
 
@@ -56,8 +59,7 @@ def workspace_routes(store: TaskDiveMemoryStore, spotlight: Callable) -> APIRout
             raise HTTPException(404, "Task unavailable.")
         return ledger_workflow(run, steps)
 
-    @router.post("/api/spotlight")
-    def present(request: Request, draft: Draft):
+    def check_local(request: Request):
         # Never accept a draft from a different website, a form or a remote host.
         host = request.headers["host"]
         if (
@@ -70,6 +72,37 @@ def workspace_routes(store: TaskDiveMemoryStore, spotlight: Callable) -> APIRout
             != "application/json"
         ):
             raise HTTPException(403, "Open Workflows on this PC.")
+
+    @router.post("/api/schedules/list")
+    def schedules(request: Request):
+        check_local(request)
+        return [
+            {"id": key, **spec.model_dump(), "due": due}
+            for key, spec, due in store.schedules()
+        ]
+
+    @router.post("/api/schedules")
+    def schedule(request: Request, spec: Schedule):
+        check_local(request)
+        due = spec.next_at(datetime.now().replace(second=0, microsecond=0))
+        if not due:
+            raise HTTPException(
+                422, "Choose dates with at least one future occurrence."
+            )
+        if len(spec.command.encode("utf-16-le")) // 2 > spotlight().get("limit", 800):
+            raise HTTPException(422, "Shorten the task to fit in TaskDive.")
+        store.add_schedule(spec, due)
+        return {"due": due}
+
+    @router.post("/api/schedules/{key}/remove")
+    def remove(request: Request, key: int):
+        check_local(request)
+        store.remove_schedule(key)
+        return {"removed": True}
+
+    @router.post("/api/spotlight")
+    def present(request: Request, draft: Draft):
+        check_local(request)
         if draft.command and not draft.command.isprintable():
             raise HTTPException(422, "Use one line of text for TaskDive.")
         result = spotlight(draft.command.strip())

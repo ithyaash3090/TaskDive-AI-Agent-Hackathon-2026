@@ -228,6 +228,11 @@ function compose(type = "task", task = null) {
   editing = task;
   const [title, label, example] = types[type];
   editor.reset();
+  const next = new Date(Date.now() + 3600000);
+  const local = new Date(next - next.getTimezoneOffset() * 60000).toISOString();
+  $("#start").value = local.slice(0, 10);
+  $("#at").value = local.slice(11, 16);
+  updateTiming();
   $("#save-info").open = false;
   $("#remove").hidden = !editing;
   $("#save").textContent = editing ? "Save changes" : "Save task";
@@ -609,7 +614,11 @@ $("#remove").onclick = () => {
 editor.onsubmit = (event) => {
   event.preventDefault();
   message("#error");
-  try { present(command()); }
+  try {
+    const value = command();
+    if ($("#repeat").value) saveSchedule(value);
+    else present(value);
+  }
   catch (error) { message("#error", error.message); }
 };
 editor.oninput = () => {
@@ -712,3 +721,66 @@ window.addEventListener("scroll", trackScroll);
 window.addEventListener("resize", trackScroll);
 window.addEventListener("hashchange", trackScroll);
 new ResizeObserver(trackScroll).observe(document.body);
+
+function updateTiming() {
+  const repeat = $("#repeat").value;
+  $("#timing").disabled = $("#timing").hidden = $("#schedule-info").hidden = !repeat;
+  $("#interval").hidden = $("#days").disabled = repeat !== "custom";
+  $("#hint").hidden = $("#save-info").hidden = !!repeat;
+  $("#editor .primary span").textContent = repeat ? "Schedule task" : "Open in TaskDive";
+  $("#end").min = $("#start").value;
+}
+$("#repeat").onchange = $("#start").onchange = updateTiming;
+
+async function schedules(path, body = {}) {
+  const response = await fetch("/api/schedules" + path, {
+    method: "POST", body: JSON.stringify(body),
+    headers: {"Content-Type": "application/json", "X-TaskDive": "workflows"}
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the command and schedule.");
+  return data;
+}
+
+async function saveSchedule(command) {
+  const submit = $("#editor .primary");
+  if (submit.disabled) return;
+  submit.disabled = true;
+  try {
+    const {due} = await schedules("", {
+      command, repeat: $("#repeat").value, days: $("#days").disabled ? 1 : Number($("#days").value),
+      start: $("#start").value + "T" + $("#at").value, end: $("#end").value || null
+    });
+    dialog.close();
+    toast("Scheduled for " + new Date(due).toLocaleString());
+  } catch (error) { message("#error", error.message); }
+  finally { submit.disabled = false; }
+}
+
+$("#scheduled").onclick = async () => {
+  show("Scheduled tasks", "clock");
+  const list = node("div");
+  panel.append(list);
+  try {
+    const items = await schedules("/list");
+    function empty() {
+      if (!list.children.length) list.append(node("p", "Choose Repeat in New task to schedule a draft."));
+    }
+    for (const item of items) {
+      const row = node("section", undefined, "schedule-row");
+      const frequency = item.repeat === "custom" ? (item.days === 1 ? "Daily" : "Every " + item.days + " days") :
+        $('#repeat option[value="' + item.repeat + '"]').textContent;
+      const stop = button("Stop repeating", async () => {
+        try {
+          await schedules("/" + item.id + "/remove");
+          row.remove();
+          empty();
+        } catch (error) { message("#error", error.message); }
+      });
+      row.append(node("strong", item.command), node("p", frequency + " - Next draft " +
+        new Date(item.due).toLocaleString() + (item.end ? " through " + item.end : ""), "caption"), stop);
+      list.append(row);
+    }
+    empty();
+  } catch (error) { message("#error", error.message); }
+};

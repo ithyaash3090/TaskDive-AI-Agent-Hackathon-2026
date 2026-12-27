@@ -108,3 +108,25 @@ def test_native_tasks_and_existing_vision_record(hud, link, qt):
         else:
             assert run.command == "Calculator task"
     assert len(store.list_runs()) == 2
+
+
+def test_due_draft_waits_for_idle_desktop(hud, tmp_path):
+    from datetime import datetime
+    from taskdive.schedules import Schedule
+
+    server = WorkflowLink(hud, tmp_path)
+    try:
+        start = datetime(2020, 1, 1)
+        spec = Schedule(command="Open Calculator", repeat="daily", start=start)
+        server.store.add_schedule(spec, start)
+        hud.hide()
+        hud.command.setText("Busy")
+        server._scheduled()
+        assert hud.command.text() == "Busy"
+        hud.command.clear()
+        server._scheduled()
+        assert hud.command.text() == spec.command
+        assert not hud.session.active
+        assert server.store.schedules()[0][2] > datetime.now()
+    finally:
+        server.close()
