@@ -140,6 +140,7 @@ class Spotlight(QWidget):
         self.last_external_hwnd: int | None = None
         self.setWindowTitle("TaskDive")
         self.command = CommandEdit()
+        self.command_fields = [self.command]
         # Commands can contain private messages. History lives only in this window.
         self._commands = deque(maxlen=50)
         self._history_depth = 0
@@ -265,7 +266,8 @@ class Spotlight(QWidget):
         palette.setColor(QPalette.Text, QColor(colors["ink"]))
         palette.setColor(QPalette.PlaceholderText, QColor(colors["muted"]))
         self.setPalette(palette)
-        self.command.setPalette(palette)
+        for field in self.command_fields:
+            field.setPalette(palette)
         if hasattr(self, "motion"):
             self.motion.sync(self.mark.tone)
 
@@ -528,11 +530,15 @@ class Spotlight(QWidget):
         self._draft = draft if depth else ""
         self.command.end(False)
 
+    def remember_command(self, command):
+        if not self._commands or self._commands[-1] != command:
+            self._commands.append(command)
+            self._reset_history_cursor()
+
     def submit(self):
         command = self.command.text().strip()
         if command and not self.session.active:
-            if not self._commands or self._commands[-1] != command:
-                self._commands.append(command)
+            self.remember_command(command)
             self.command.setText("")
             self.session.start(command)
 
