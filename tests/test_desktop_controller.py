@@ -703,6 +703,34 @@ def test_full_statements_and_cold_office_cursor_click(monkeypatch) -> None:
     assert clicks == [(200, 180)]
 
 
+@pytest.mark.parametrize(
+    "command,new_document",
+    [
+        ("say about Virat Kohli in notepad", False),
+        ("open notepad and say something about Virat Kohli", False),
+        ("write about Virat Kohli in a new notepad", True),
+        ("type about Virat Kohli in Notepad", False),
+        ("tell me a few words about Virat Kohli in Notepad", False),
+    ],
+)
+def test_notepad_topic_prompts(command, new_document):
+    from taskdive.agents.in_app import NotepadWriteRequest, desktop_steps
+
+    assert desktop_steps(command, PIIEnclave()) == [
+        Action(action="open", value="notepad"),
+        NotepadWriteRequest("write a short paragraph about Virat Kohli", new_document),
+    ]
+
+
+def test_quoted_notepad_topic_remains_literal():
+    from taskdive.agents.in_app import desktop_steps
+
+    enclave = PIIEnclave()
+    _, step = desktop_steps('open notepad and type "say about Virat Kohli"', enclave)
+    assert step.action == "type"
+    assert enclave.vault.detokenize(step.value) == "say about Virat Kohli"
+
+
 def test_notepad_repeat_expansion_and_local_generative_writing(monkeypatch) -> None:
     from taskdive.agents.in_app import NotepadWriteRequest, desktop_steps
     from taskdive.agents.windows_desktop import WindowsDesktop

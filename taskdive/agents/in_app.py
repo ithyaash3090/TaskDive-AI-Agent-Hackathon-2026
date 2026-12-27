@@ -57,7 +57,7 @@ class NotepadWriteRequest:
     new_document: bool = False
 
 
-_NOTEPAD_NAME = r"(?:(?:a |the )?(?:(new|fresh|blank) )?(?:note ?pad|np|notepd|text editor))"
+_NOTEPAD_NAME = r"(?:(?:a |the )?(?:(?P<new_doc>new|fresh|blank) )?(?:note ?pad|np|notepd|text editor))"
 _NOTEPAD_GEN_LEAD = re.compile(
     rf"^(?:(?:open|launch|start|use|switch to|go to) )?{_NOTEPAD_NAME}"
     rf"(?:,? (?:and then|and|then) |, )(?P<task>.+)$",
@@ -97,7 +97,7 @@ def parse_notepad_generate(command: str) -> list[Action | NotepadWriteRequest] |
     if not match:
         return None
     task = match.group("task").strip()
-    new_doc = bool(match.group(1))
+    new_doc = bool(match.group("new_doc"))
     # Explicit quotes stay strictly literal.
     if re.search(
         r"""^(?:type|write|insert|enter|jot down|note down)\b\s*:?\s*["“']""",
@@ -114,6 +114,14 @@ def parse_notepad_generate(command: str) -> list[Action | NotepadWriteRequest] |
     ).strip()
     if _REPEAT_TEXT_RE.fullmatch(stripped_body):
         return None
+    # A topic after "about" asks for prose, even without a genre or word count.
+    topic = re.fullmatch(
+        r"(?:say|tell(?: me)?|write|type)(?: something| a few words)? about (.+)",
+        task,
+        re.I,
+    )
+    if topic:
+        task = "write a short paragraph about " + topic[1]
     if not _NOTEPAD_GEN_START.search(task):
         return None
     is_generative = (

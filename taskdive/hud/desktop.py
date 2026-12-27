@@ -15,7 +15,7 @@ from taskdive.agents.desktop_plan import (
     DesktopError,
     start_language_server,
 )
-from taskdive.agents.in_app import InAppTask, desktop_steps
+from taskdive.agents.in_app import InAppTask, NotepadWriteRequest, desktop_steps
 from taskdive.agents.windows_desktop import AppInput, WindowsDesktop
 from taskdive.enclave import PIIEnclave
 from taskdive.graph.vlm_client import (
@@ -123,6 +123,13 @@ class DesktopRunner(QObject):
                 if stop.is_set():
                     return
                 started_execution = True
+                if self.vision_fallback is not None and any(
+                    isinstance(step, NotepadWriteRequest) for step in steps
+                ):
+                    self._publish(run_id, AgentState.GROUNDING, "Preparing local writing model…")
+                    self.vision_fallback.ensure_vlm_ready()
+                    if stop.is_set():
+                        return
                 ready = threading.Event()
                 self.release_focus.emit(run_id, ready)
                 if not ready.wait(4) or stop.is_set():

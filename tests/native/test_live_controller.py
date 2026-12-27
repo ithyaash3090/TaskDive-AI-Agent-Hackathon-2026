@@ -65,6 +65,22 @@ def submit(window):
     QTest.keyClick(window.command, Qt.Key_Return)
 
 
+def test_notepad_topic_starts_local_model_before_opening_editor(live_window):
+    window, controller = live_window
+    fallback = Mock()
+    window.controller.vision_fallback = fallback
+    fallback.ensure_vlm_ready.side_effect = controller.perform.assert_not_called
+    window.command.setText("say about virat kohli in notepad")
+    QTest.keyClick(window.command, Qt.Key_Return)
+    wait_for(lambda: not window.session.active)
+    assert window.session.state == AgentState.COMPLETED
+    fallback.ensure_vlm_ready.assert_called_once_with()
+    fallback.run_sync.assert_not_called()
+    assert controller.perform.call_args.args[0] == desktop.NotepadWriteRequest(
+        "write a short paragraph about virat kohli"
+    )
+
+
 def test_live_enter_dispatches_and_hides_literal_from_bus(live_window):
     window, controller = live_window
     assert window.compare.isHidden()
