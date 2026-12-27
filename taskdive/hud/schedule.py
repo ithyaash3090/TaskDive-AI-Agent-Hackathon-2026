@@ -18,7 +18,12 @@ from PyQt5.QtWidgets import (
 )
 
 from taskdive.agents.desktop_language import RejectedCommand
-from taskdive.agents.personal import Created, parse_schedule, schedule_when
+from taskdive.agents.personal import (
+    Created,
+    parse_schedule,
+    schedule_when,
+    split_schedule,
+)
 
 
 def remaining_time(seconds):
@@ -225,10 +230,11 @@ class ScheduleSection(QWidget):
         self.text.setPlaceholderText(
             "What should I remind you about?"
             if reminder
-            else "Open an app or run a saved shortcut"
+            else "Try “Play jazz on YouTube in 10 seconds”"
         )
+        task = self.text.text().strip()
         self.submit.setEnabled(
-            bool(self.text.text().strip() and self.when.text().strip())
+            bool(task and (self.when.text().strip() or split_schedule(task)))
         )
         if not self.feedback.isHidden():
             self.feedback.hide()
@@ -252,7 +258,7 @@ class ScheduleSection(QWidget):
             self.bar.adjustSize()
 
     def enter(self):
-        if self.when.text().strip():
+        if self.submit.isEnabled():
             self.save()
         else:
             self.when.setFocus()
@@ -266,13 +272,17 @@ class ScheduleSection(QWidget):
         if self.bar.session.active or not self.submit.isEnabled():
             return
         try:
-            when = schedule_when(self.when.text())
+            task = self.text.text().strip()
+            when = self.when.text().strip()
+            if not when:
+                task, when = split_schedule(task)
+            when = schedule_when(when)
             prefix = (
                 f"Remind me {when} to"
                 if self.reminder.isChecked()
                 else f"Schedule {when},"
             )
-            command = f"{prefix} {self.text.text().strip()}"
+            command = f"{prefix} {task}"
             if (
                 len(command.encode("utf-16-le")) // 2 > self.bar.command.maxLength()
                 or not command.isprintable()

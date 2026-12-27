@@ -9,6 +9,7 @@ from taskdive.agents import task_undo
 from taskdive.agents.desktop_language import DesktopError, RejectedCommand
 from taskdive.agents.personal import (
     PersonalStore,
+    ScheduledCommand,
     app_steps,
     file_query,
     find_files,
@@ -16,6 +17,8 @@ from taskdive.agents.personal import (
     schedule_time,
 )
 from taskdive.agents.task_undo import NoteUndo, WindowUndo
+from taskdive.agents.whatsapp import WhatsAppMessage
+from taskdive.enclave import PIIEnclave
 
 
 NOW = datetime(2026, 12, 27, 14, 0)
@@ -46,6 +49,10 @@ def test_times(command, minutes, launch):
     [
         "schedule send hi to Sam in 2 hours",
         "schedule open notepad and send it at 5 pm",
+        "schedule open WhatsApp and text Pranav CCE: in 10 seconds",
+        "schedule open WhatsApp and text Pranav CCE in 10 seconds in 10 seconds",
+        "schedule open Gmail and send to test@example.com in 10 seconds",
+        "schedule select all at 6 pm",
         "remind me to eat at 25:00",
         "remind me to eat today at 10 am",
         "remind me to eat in 0 minutes",
@@ -57,6 +64,36 @@ def test_times(command, minutes, launch):
 def test_invalid_schedule(command):
     with pytest.raises(RejectedCommand):
         parse_schedule(command, NOW)
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        'Open WhatsApp and send "Meet me in class!" to Pranav CCE',
+        'Open WhatsApp and text Pranav CCE "Meet me in class!"',
+        "Open WhatsApp and text Pranav CCE saying Meet me in class!",
+        "Text Pranav CCE: Meet me in class! on WhatsApp",
+    ],
+)
+def test_scheduled_whatsapp_preserves_literal_and_contact(request_text):
+    _, task, _ = parse_schedule(f"Schedule in 10 seconds, {request_text}", NOW)
+    assert ScheduledCommand(task).plan(PIIEnclave()) == [
+        WhatsAppMessage("Pranav CCE", "Meet me in class!")
+    ]
+
+
+def test_scheduled_typing_rebuilds_tokens_after_restart(tmp_path):
+    path = tmp_path / "tools.db"
+    PersonalStore(path).schedule(
+        *parse_schedule(
+            'Schedule open Notepad and type "private text!" in 10 seconds', NOW
+        )
+    )
+    _, _, task, _ = PersonalStore(path).pending()[0]
+    enclave = PIIEnclave()
+    steps = ScheduledCommand(task).plan(enclave)
+    assert [step.action for step in steps] == ["open", "type"]
+    assert enclave.vault.detokenize(steps[-1].value) == "private text!"
 
 
 def test_when_field():

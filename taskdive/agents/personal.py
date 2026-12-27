@@ -1,4 +1,4 @@
-"""Local Spotlight tools. Only named catalog apps may be launched unattended."""
+"""Local Spotlight tools and one-time desktop tasks."""
 
 from __future__ import annotations
 
@@ -18,8 +18,12 @@ from taskdive.agents.app_launcher import (
     catalog_app_aliases,
     is_safe_app_launch_target,
 )
-from taskdive.agents.desktop_language import RejectedCommand
+from taskdive.agents.desktop_language import DesktopError, RejectedCommand
 from taskdive.agents.desktop_plan import APPS, Action
+from taskdive.agents.in_app import desktop_steps
+from taskdive.agents.shortcuts import ShortcutRequest
+from taskdive.agents.whatsapp import WhatsAppMessage, scheduled_whatsapp
+from taskdive.enclave import PIIEnclave
 
 
 _DAY = r"(?:today|tomorrow|(?:on )?\d{4}-\d{2}-\d{2})"
@@ -72,6 +76,14 @@ def schedule_time(value: str, now: datetime) -> datetime:
     return due
 
 
+def split_schedule(body):
+    """Accept the time before or after the task, including in the dropdown."""
+    match = re.fullmatch(rf"(?P<time>{_WHEN})[, ]+(?P<task>.+)", body, re.I)
+    if not match:
+        match = re.fullmatch(rf"(?P<task>.+?) +(?P<time>{_WHEN})[.!?]?", body, re.I)
+    return (match["task"].strip(), match["time"]) if match else None
+
+
 def parse_schedule(text, now, lookup=None):
     prefix = re.match(r"^(remind me|set (?:a )?reminder|schedule)\b[:, ]*", text, re.I)
     if not prefix:
@@ -79,12 +91,11 @@ def parse_schedule(text, now, lookup=None):
     body = text[prefix.end() :]
     if re.fullmatch(_WHEN, body, re.I):
         raise RejectedCommand(_TIME_HELP)
-    match = re.fullmatch(rf"(?P<time>{_WHEN})[, ]+(?P<task>.+)", body, re.I)
-    if not match:
-        match = re.fullmatch(rf"(?P<task>.+?) +(?P<time>{_WHEN})", body, re.I)
-    if not match:
+    parts = split_schedule(body)
+    if not parts:
         raise RejectedCommand(_TIME_HELP)
-    task = re.sub(r"^(?:to|for) ", "", match["task"], flags=re.I).strip(" ,")
+    task, when = parts
+    task = re.sub(r"^(?:to|for) ", "", task, flags=re.I).strip()
     if not task:
         raise RejectedCommand(_TIME_HELP)
     launch = prefix[1].lower() == "schedule"
@@ -92,8 +103,49 @@ def parse_schedule(text, now, lookup=None):
         if lookup and not re.match(r"^(?:open|launch|start) ", task, re.I):
             name = re.sub(r"^(?:run shortcut|run|activate) ", "", task, flags=re.I)
             task = lookup(name) or task
-        app_steps(task)
-    return schedule_time(match["time"], now), task, launch
+        ScheduledCommand(task).validate()
+    return schedule_time(when, now), task, launch
+
+
+@dataclass(frozen=True, repr=False)
+class ScheduledCommand:
+    text: str
+
+    def plan(self, enclave):
+        # Shortcuts can include app lists outside the normal command grammar.
+        try:
+            return app_steps(self.text)
+        except RejectedCommand:
+            pass
+        if query := file_query(self.text, datetime.now()):
+            return query
+        command = scheduled_whatsapp(self.text)
+        steps = desktop_steps(command, enclave)
+        first = steps[0]
+        if isinstance(first, WhatsAppMessage) and not re.search(
+            r"\b(?:whats\s?app?|wapp|wp|wa)\b", self.text, re.I
+        ):
+            raise RejectedCommand("Name WhatsApp explicitly for a scheduled message.")
+        if (
+            isinstance(first, ShortcutRequest) and not first.app and not first.is_global
+        ) or (
+            isinstance(first, Action)
+            and first.action not in {"open", "switch", "close"}
+        ):
+            raise RejectedCommand("Name the target app for a scheduled action.")
+        return steps
+
+    def validate(self):
+        if not self.text.isprintable() or len(self.text) > 800:
+            raise RejectedCommand("Use a shorter, single-line task.")
+        enclave = PIIEnclave()
+        try:
+            self.plan(enclave)
+        except DesktopError as exc:
+            raise RejectedCommand(str(exc)) from exc
+        finally:
+            # Literal typing tokens belong to one execution, never to the database.
+            enclave.vault.clear()
 
 
 def app_steps(command: str) -> list[Action]:
@@ -183,8 +235,6 @@ class PersonalStore:
         )
 
     def schedule(self, due, task, launch, *, replace_id=None):
-        if launch:
-            app_steps(task)
         if replace_id is not None:
             if not self.query(
                 "UPDATE schedule SET due=?,task=?,launch=? WHERE id=?",

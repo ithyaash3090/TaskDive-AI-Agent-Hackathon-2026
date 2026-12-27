@@ -100,8 +100,9 @@ Open the live desktop bar with **Ctrl + Space**. **Do Now** (**Alt + N**)
 keeps the normal command field, history and Run button. Expand **Schedule
 for Later** (**Alt + S**) to plan something without leaving the bar.
 
-1. Choose **Task** for an app launch or saved shortcut, or **Reminder** for a notification.
+1. Choose **Task** for a desktop command or saved shortcut, or **Reminder** for a notification.
 2. Enter the task or message, then press **Enter** to move to **When**.
+   You can also include the time in the task and press **Enter** to schedule it directly.
 3. Type a duration like `15 minutes`, a time like `6 PM`, or a date and time
    like `2027-05-21 at 9 AM`. Choose **Schedule** or press **Enter**.
 
@@ -114,6 +115,10 @@ You can also type the full commands in the normal command field.
 | --- | --- |
 | Set a one-time reminder | `Remind me to submit my assignment at 6 PM` |
 | Schedule an app | `Schedule open Calculator in 10 minutes` |
+| Open a chat without sending | `Schedule open WhatsApp and text Pranav CCE in 10 seconds` |
+| Send a WhatsApp message | `Schedule open WhatsApp and text Pranav CCE: Hello! in 10 seconds` |
+| Send email | `Schedule open Gmail and send "Ready" to alex@example.com at 6 PM` |
+| Play music | `Schedule play jazz on YouTube in 15 minutes` |
 | Manage upcoming tasks | `List scheduled tasks`, then select a row and choose **Cancel** or type `Cancel task #2` using the displayed number |
 | Save a shortcut | `When I say study mode, open Chrome, VS Code, Calculator and Notepad` |
 | Use it now or later | `Study mode` or `Schedule study mode tomorrow at 9 AM` |
@@ -124,14 +129,18 @@ You can also type the full commands in the normal command field.
 Keep TaskDive running in the tray for on-time notifications. Times use the
 local clock. A time without a date rolls over to tomorrow if it has passed.
 An explicit date must be in the future. After a restart, overdue reminders appear
-and app launches at least five minutes late become notifications. Launches
+and tasks at least five minutes late become notifications. Tasks
 wait during an active task, while you type, or while viewing search or shortcut results.
 
 Shortcuts open up to eight known apps in order. Scheduling a shortcut saves
 its current app list, so deleting the shortcut leaves the schedule intact.
-Scheduling and shortcuts cannot send messages or execute arbitrary commands.
-The local `personal.sqlite3` file in the TaskDive state directory stores
-shortcut names, app lists, times and reminder text across restarts.
+For other tasks, name the target app. TaskDive checks the command when you
+schedule it and plans it again when due. The usual desktop session, sign-in,
+and recipient checks still apply. **Scheduling a send authorizes one attempt
+at the due time.** For WhatsApp, use `text Full Name: message` or
+`send "message" to Full Name`. A name alone opens the chat for you to type.
+The local `personal.sqlite3` file stores pending commands, including recipients
+and message text, as well as reminders and shortcuts across restarts.
 
 Search uses filenames, file types and last modification times in Documents,
 Downloads and Desktop. It reads only metadata and checks up to 50,000 files

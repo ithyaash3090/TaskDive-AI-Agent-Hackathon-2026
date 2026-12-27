@@ -17,7 +17,7 @@ from taskdive.agents.desktop_plan import (
 )
 from taskdive.agents.in_app import InAppTask, NotepadWriteRequest, SaveNote, SendNote, desktop_steps
 from taskdive.agents.windows_desktop import AppInput, WindowsDesktop
-from taskdive.agents.personal import FileQuery, find_files
+from taskdive.agents.personal import FileQuery, ScheduledCommand, find_files
 from taskdive.agents.task_undo import NoteUndo, WindowUndo
 from taskdive.hud.personal import PersonalTools
 from taskdive.enclave import PIIEnclave
@@ -134,6 +134,10 @@ class DesktopRunner(QObject):
         enclave = PIIEnclave()
         started_execution = False
         try:
+            if isinstance(prepared, ScheduledCommand):
+                # Rebuild with this worker's vault. Never route a failed scheduled
+                # command to a different foreground window or a vision retry.
+                prepared = prepared.plan(enclave)
             if isinstance(prepared, FileQuery):
                 self._publish(run_id, AgentState.GROUNDING, "Searching local files…")
                 matches, limited = find_files(prepared, stop)
