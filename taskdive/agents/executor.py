@@ -206,6 +206,7 @@ class PyAutoGUIBackend:
             import pyautogui
 
             pyautogui.FAILSAFE = True
+            pyautogui.PAUSE = 0.0
             self._pag = pyautogui
         return self._pag
 
@@ -249,16 +250,16 @@ class PyAutoGUIBackend:
         execute_launch_resolution(resolution)
         if sys.platform == "win32":
             deadline = time.monotonic() + (
-                3.2 if resolution.kind == "browser_url" else 2.8
+                2.8 if resolution.kind == "browser_url" else 2.2
             )
             while time.monotonic() < deadline:
                 if int(ctypes.windll.user32.GetForegroundWindow()) not in (
                     0,
                     before_fg,
                 ):
-                    time.sleep(0.55)
+                    time.sleep(0.25)
                     return
-                time.sleep(0.1)
+                time.sleep(0.04)
 
     def close_app(self, app_name: str) -> str:
         """Close only windows belonging to app_name safely."""

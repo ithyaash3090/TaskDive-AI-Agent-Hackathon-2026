@@ -32,6 +32,7 @@ from taskdive.agents.gmail import parse_gmail
 from taskdive.agents.media_controls import parse_media
 from taskdive.agents.paint import parse_drawing
 from taskdive.agents.sample_text import sample_request
+from taskdive.agents.shortcuts import ShortcutSequence, parse_shortcut
 from taskdive.agents.whatsapp import parse_whatsapp
 from taskdive.agents.whatsapp_actions import parse_whatsapp_action
 
@@ -453,6 +454,11 @@ def desktop_steps(command, enclave, *, foreground=None):
     gen_steps = parse_notepad_generate(command, enclave)
     if gen_steps:
         return gen_steps
+    shortcut = parse_shortcut(command, foreground=foreground)
+    if shortcut:
+        if isinstance(shortcut, ShortcutSequence):
+            return list(shortcut.steps)
+        return [shortcut]
     # A panel prefix or a control named "Show grid" can look like an app
     # followed by a verb. Resolve explicit panel scopes before splitting.
     if re.search(
