@@ -24,6 +24,7 @@ from taskdive.agents.app_launcher import (
     execute_launch_resolution,
 )
 from taskdive.agents.camera import CameraPhoto, take_photo
+from taskdive.agents.appearance import ColorMode, set_color_mode
 from taskdive.agents.desktop_language import evaluate_arithmetic
 from taskdive.agents.documents import Document, create_document
 from taskdive.agents.timers import Timer, start_timer
@@ -1048,7 +1049,7 @@ class WindowsDesktop:
             self.cancel.wait(0.05)
         return f"{step.label} ({step.keys.upper()})"
 
-    def perform(self, step: Action | Document | Timer | CameraPhoto | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | ClearNotepadRequest | NewNote | SaveNote | SendNote | ShortcutRequest):
+    def perform(self, step: Action | Document | Timer | ColorMode | CameraPhoto | GmailMessage | WhatsAppMessage | WhatsAppAction | ControlRequest | ControlSequence | MediaRequest | Drawing | BackgroundRequest | ViewCommand | NotepadWriteRequest | ClearNotepadRequest | NewNote | SaveNote | SendNote | ShortcutRequest):
         self.undo_record = None
         if isinstance(step, ShortcutRequest):
             return self.execute_shortcut(step)
@@ -1079,6 +1080,8 @@ class WindowsDesktop:
             return create_document(self, step, installed_program(step.app))
         if isinstance(step, Timer):
             return start_timer(self, step)
+        if isinstance(step, ColorMode):
+            return set_color_mode(self, step)
         if isinstance(step, CameraPhoto):
             return take_photo(self)
         if isinstance(step, GmailMessage):

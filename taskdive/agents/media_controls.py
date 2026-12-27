@@ -10,6 +10,7 @@ from taskdive.agents.app_controls import (
     _activate,
     _bind,
     _bind_web,
+    _browser_page,
     _check_root,
     _document,
     _memory,
@@ -30,6 +31,7 @@ from taskdive.agents.desktop_language import (
     POLITE,
     RejectedCommand,
 )
+from taskdive.agents.desktop_plan import APPS
 
 _TRANSPORT = {
     "play": ("play", "resume", "play/pause"),
@@ -65,6 +67,7 @@ class MediaRequest:
     title: str = ""
     artist: str = ""
     hwnd: int | None = None
+    browser: str = ""
 
 
 def parse_media(command, *, foreground=None):
@@ -92,6 +95,23 @@ def parse_media(command, *, foreground=None):
     else:
         return None
     app = app.strip(" .!?")
+    browser = ""
+    browser_name = next(
+        (
+            name
+            for name in ("chrome", "edge", "firefox", "brave")
+            if app.casefold() in APPS[name]
+        ),
+        None,
+    )
+    # Keep the requested player in the named browser.
+    if browser_name and (
+        site := re.fullmatch(
+            r"(.+?) (?:on|in|using) (youtube|spotify)(?: web)?[.!?]?", task, re.I
+        )
+    ):
+        browser = browser_name
+        task, app = site[1], site[2]
     if re.fullmatch(r"whats\s?app?(?: web)?", app, re.I):
         return None
     hwnd = None
@@ -135,7 +155,7 @@ def parse_media(command, *, foreground=None):
         "turn off shuffle": "unshuffle",
     }.get(simple, simple)
     if simple in _TRANSPORT:
-        return MediaRequest(app, simple, hwnd=hwnd)
+        return MediaRequest(app, simple, hwnd=hwnd, browser=browser)
     play = re.fullmatch(
         r'(?:play|watch|start playing) (?:(?:(?:the|a) )?(?:song|track|video) (?:called |named )?)?(?:"([^"]+)"|“([^”]+)”|(.+?))(?: by (.+))?',
         task,
@@ -149,7 +169,7 @@ def parse_media(command, *, foreground=None):
     artist = (play[4] or "").strip(' "')
     if not title or len(title) > 240 or len(artist) > 150 or '"' in title:
         raise RejectedCommand("Specify one song title and artist.")
-    return MediaRequest(app, "track", title, artist, hwnd=hwnd)
+    return MediaRequest(app, "track", title, artist, hwnd=hwnd, browser=browser)
 
 
 def _usable(c):
@@ -412,7 +432,7 @@ class MediaPlayer:
             if query:
                 if (
                     self.origin == _YOUTUBE
-                    and _video_link(self.root, req, self.desktop.check)[0] is not None
+                    and _video_link(self.root, req, self.desktop.check) is not None
                 ):
                     return
                 self._search(query)
@@ -427,7 +447,11 @@ class MediaPlayer:
             # A YouTube app shortcut may resolve to an unscoped browser window.
             name = "youtube.com"
         try:
-            plan = DesktopAppResolver().resolve_launch_plan(name)
+            if req.browser:
+                site = "youtube.com" if name.startswith("youtube") else "Spotify Web"
+                plan = _browser_page(req.browser, site)
+            else:
+                plan = DesktopAppResolver().resolve_launch_plan(name)
         except AppLaunchError as exc:
             raise DesktopError("Install the player or sign in to its web app.") from exc
         if plan.kind == "browser_url":
@@ -511,9 +535,16 @@ class MediaPlayer:
 
         player = self.desktop.wait(find_player, message, 10)
 
+        @_refreshable
         def status():
+            nonlocal player
             verify_page()
-            return _player_status(player)
+            # A transition from an ad to the video can replace the player.
+            # Reacquire it on the same verified watch page without replaying.
+            current = _player_status(player) if player else None
+            if current is None:
+                player = find_player()
+            return current
 
         button, label, _ = self.desktop.wait(status, message, 10)
         if label == "play":

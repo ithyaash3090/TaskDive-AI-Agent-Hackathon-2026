@@ -77,7 +77,7 @@ def task_title(command: str) -> str:
     if text.startswith("schedule "):
         return "Schedule a desktop task"
     for app in ("WhatsApp", "Gmail", "YouTube", "Spotify", "File Explorer", "Paint",
-                "Chrome", "Edge", "Firefox", "Excel", "Word", "Visual Studio Code"):
+                "Chrome", "Edge", "Firefox", "Excel", "PowerPoint", "Clock", "Settings", "Word", "Visual Studio Code"):
         if re.search(r"\b" + re.escape(app.casefold()) + r"\b", text):
             if re.match(r"^(open|launch|start) ", text) and text.endswith(app.casefold()):
                 return "Open " + app
@@ -136,6 +136,12 @@ class WorkflowLink(QObject):
         if self.current is None or self.current.run_id != session.run_id:
             return
         self.current.status = session.state.value
+        if self.current.status == "FAILED":
+            # Keep only bounded step numbers. Details may contain document
+            # names or other private data that must not enter the audit log.
+            step = re.match(r"Step ([0-9]{1,3}) of ([0-9]{1,3})\b", session.detail)
+            if step:
+                self.current.metadata.update(failed_step=int(step[1]), step_count=int(step[2]))
         if session.state in FINISHED:
             # A vision run writes its own detailed record. Never overwrite it.
             with suppress(sqlite3.Error):

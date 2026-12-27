@@ -157,3 +157,22 @@ def test_recurring_draft_tracks_reviewed_run_once(hud, tmp_path):
         assert activity(server.store, None)[0]["category"] == "now"
     finally:
         server.close()
+
+
+@pytest.mark.parametrize("app", ["PowerPoint", "Clock", "Settings"])
+def test_desktop_failure_records_app_and_step_without_detail(hud, link, qt, app):
+    _, store = link
+    hud.session.start(f"Open {app} and do private work")
+    hud.session.bus.publish(
+        ExecutionEvent(
+            run_id=hud.session.run_id,
+            topic=EventTopic.AGENT_STATE_CHANGED,
+            source_agent="desktop",
+            payload={"state": AgentState.FAILED.value, "detail": "Step 2 of 3 - private filename"},
+        )
+    )
+    qt.processEvents()
+    run, _ = store.get_run_detail(hud.session.run_id)
+    assert run.command == app + " task"
+    assert run.metadata == {"source": "spotlight", "failed_step": 2, "step_count": 3}
+    assert "private" not in str(run)

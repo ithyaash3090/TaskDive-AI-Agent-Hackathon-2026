@@ -54,6 +54,47 @@ def _unique(root, check, predicate):
     return matches[0] if matches else None
 
 
+def _timer_button(desktop, root, marker, check):
+    """Find the exact new card even when only its title is currently visible."""
+    scrolled = False
+    identity = re.compile(rf"(?:^|,\s*){re.escape(marker)}(?:,|$)")
+
+    @_refreshable
+    def button():
+        nonlocal scrolled
+        check()
+        cards = [
+            c
+            for c in _scan(
+                root, check=check, exhaustive=True, include_hidden_items=True
+            )
+            if c.AutomationId == "TimerViewGrid"
+            and identity.search(c.Name)
+            and c.IsEnabled
+        ]
+        if len(cards) > 1:
+            raise DesktopError("Multiple matching timers. Check Clock before retrying.")
+        if not cards:
+            return None
+        card = cards[0]
+        control = _unique(
+            card, check, lambda c: c.AutomationId == "TimerPlayPauseButton"
+        )
+        if not control and not scrolled:
+            scroll = card.GetPattern(desktop.auto.PatternId.ScrollItemPattern)
+            if scroll:
+                check()
+                if not identity.search(card.Name):
+                    raise DesktopError("Timer changed during scrolling.")
+                scrolled = True
+                scroll.ScrollIntoView()
+                # The list may recycle both the card and its children.
+                # The next poll must start again at the bound Clock window.
+        return control
+
+    return button
+
+
 def start_timer(desktop, request):
     root, origin = bind_controls(desktop, ControlRequest("Clock", "inspect"))
     ids = desktop.auto.PatternId
@@ -135,34 +176,38 @@ def start_timer(desktop, request):
         raise DesktopError("Couldn’t identify Save in Clock.")
     _activate(desktop, save, ready)
 
-    @_refreshable
-    def button():
-        check()
-        card = _unique(
-            root,
-            check,
-            lambda c: c.AutomationId == "TimerViewGrid" and marker in c.Name,
-        )
-        return locate(card, "TimerPlayPauseButton") if card else None
-
+    button = _timer_button(desktop, root, marker, check)
     start = desktop.wait(
-        button, "Timer creation unconfirmed. Check Clock before retrying."
+        button, "Timer saved but Start was not visible. Check Clock before retrying.", 8
     )
-    if start.Name == "Start":
+
+    def action(control):
+        # Clock may prefix the action with the current state, e.g.
+        # "Timer paused, Start". Only the final button verb is actionable.
+        return control.Name.rsplit(",", 1)[-1].strip()
+
+    if action(start) == "Start":
 
         def correct_timer():
             fresh = button()
             if (
                 not fresh
                 or not desktop.auto.ControlsAreSame(fresh, start)
-                or fresh.Name != "Start"
+                or action(fresh) != "Start"
             ):
                 raise DesktopError("The timer changed. Stopped.")
 
         _activate(desktop, start, correct_timer)
+
+    @_refreshable
+    def running():
+        control = button()
+        return control and action(control) == "Pause"
+
     desktop.wait(
-        lambda: (control := button()) and control.Name == "Pause",
+        running,
         "Timer start unconfirmed. Check Clock before retrying.",
+        8,
     )
     check()
     return f"Timer running · {request.duration}"

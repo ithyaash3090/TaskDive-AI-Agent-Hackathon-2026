@@ -11,6 +11,9 @@ from taskdive.agents.app_controls import ControlRequest, MissingNavigationTarget
 from taskdive.agents.app_launcher import AppLaunchError
 from taskdive.agents.desktop_language import RejectedCommand
 from taskdive.agents.documents import Document
+from taskdive.agents.appearance import ColorMode
+from taskdive.agents.timers import Timer
+from taskdive.agents.media_controls import MediaRequest
 from taskdive.agents.desktop_plan import (
     NLP_CONFIG,
     DesktopError,
@@ -134,6 +137,7 @@ class DesktopRunner(QObject):
     def _run(self, run_id, command, stop, prepared=None):
         enclave = PIIEnclave()
         started_execution = False
+        progress = None
         try:
             if isinstance(prepared, ScheduledCommand):
                 # Rebuild with this worker's vault. Never route a failed scheduled
@@ -193,17 +197,20 @@ class DesktopRunner(QObject):
                         )
                         return
                     stage = {
+                        ColorMode: "Verifying Windows color mode",
+                        Timer: "Setting and checking the Clock timer",
+                        MediaRequest: "Checking media playback",
+                        ControlRequest: "Checking the requested control",
+                        ControlSequence: "Checking app controls",
                         Document: "Creating and checking a local draft",
                         NotepadWriteRequest: "Writing in Notepad",
                         SaveNote: "Saving and checking the file",
                         SendNote: "Attaching the file in WhatsApp",
                     }.get(type(step))
                     progress = f"Step {index} of {len(steps)}"
-                    self._publish(
-                        run_id,
-                        AgentState.EXECUTING,
-                        f"{progress} · {stage}" if stage else progress,
-                    )
+                    if stage:
+                        progress += f" · {stage}"
+                    self._publish(run_id, AgentState.EXECUTING, progress)
                     try:
                         result = desktop.perform(step)
                     except MissingNavigationTarget as missing:
@@ -307,6 +314,8 @@ class DesktopRunner(QObject):
                 message = (
                     "Qwen could not plan this request. Try one action and name the app."
                 )
+            if progress:
+                message = f"{progress} · {message}"
             self._publish(run_id, AgentState.FAILED, message)
         except Exception as exc:
             # Commands, window titles and captured screen text stay off the bus.
@@ -317,7 +326,7 @@ class DesktopRunner(QObject):
             self._publish(
                 run_id,
                 AgentState.FAILED,
-                detail,
+                f"{progress} · {detail}" if progress else detail,
             )
         finally:
             enclave.vault.clear()
