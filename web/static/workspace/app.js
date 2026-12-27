@@ -1,8 +1,10 @@
+import { still } from "./effects.js";
+
 const $ = (selector) => document.querySelector(selector);
 const dialog = $("dialog"), prompt = $("#command"), editor = $("#editor");
 const storageKey = "taskdive.saved.v1";
 const types = {
-  task: ["New task", "What should TaskDive do?", "Open File Explorer"],
+  task: ["New task", "What should TaskDive do?", "Describe a task or choose an example"],
   note: ["Quick note", "Note text", "Pick up the parcel after work"],
   calc: ["Calculate", "Expression", "24 × 34"],
   windows: ["Arrange windows"]
@@ -112,6 +114,7 @@ function stamp(created) {
 function row(task) {
   const isSaved = view === "saved";
   const el = button("", () => isSaved ? compose("task", task) : inspect(task), "row");
+  el.dataset.taskId = task.id;
   const type = taskType(task.name);
   const app = node("span", "", "app-icon " + type);
   app.append(icon(type));
@@ -129,20 +132,32 @@ function render() {
   $(".filter").hidden = isSaved;
   $(".filter").classList.toggle("active", !!filter);
   $(".filter").title = filter ? $("#status").selectedOptions[0].text : "Filter by status";
+  $("#filter-name").textContent = $("#status").selectedOptions[0].text;
   const matches = (isSaved ? saved : tasks).filter(task =>
     task.name.toLowerCase().includes(query) && (!filter || status(task)[1] === filter));
-  const focusIndex = [...$("#list").children].indexOf(document.activeElement);
-  $("#list").replaceChildren(...matches.slice(0, limit).map(row));
-  if (focusIndex >= 0) $("#list").children[focusIndex]?.focus({ preventScroll: true });
+  const filtered = query || filter;
+  $(".results").hidden = !filtered || !matches.length;
+  $("#result-count").textContent = matches.length + (matches.length === 1 ? " match" : " matches");
+  // Incoming tasks can reorder the list during keyboard navigation.
+  const focused = document.activeElement?.dataset.taskId;
+  const rows = matches.slice(0, limit).map(row);
+  $("#list").replaceChildren(...rows);
+  if (focused) {
+    const restore = rows.find(el => el.dataset.taskId === focused);
+    (restore || $("#query")).focus({ preventScroll: true });
+  }
   $("#more").hidden = matches.length <= limit;
   $(".empty").hidden = matches.length > 0;
   if (matches.length) return;
-  const filtered = query || filter;
   $(".empty h2").textContent = filtered ? "No matching tasks" : isSaved ? "No saved tasks" : "No tasks yet";
   $(".empty p").textContent = filtered ? "Try another search or clear the filters." : isSaved
     ? "Save a task on this device to use it again." : "Choose a workflow or start with your own task.";
   $(".empty button").textContent = filtered ? "Clear filters" : "New task";
-  $(".empty button").onclick = () => filtered ? switchView(view) : compose();
+  $(".empty button").onclick = filtered ? resetFilters : () => compose();
+}
+function resetFilters() {
+  switchView(view);
+  $("#query").focus({ preventScroll: true });
 }
 function switchView(next) {
   view = next;
@@ -206,6 +221,7 @@ function compose(type = "task", task = null) {
   $("#hint").textContent = windows ? "Choose an app that’s already open. Review the command in TaskDive."
     : "Review the command in TaskDive and press Enter to start.";
   show(task ? "Saved task" : title, type, true);
+  updatePreview();
   (windows ? $("#application") : prompt).focus();
 }
 function normalizeCalculation(text) {
@@ -278,6 +294,32 @@ function evaluateCalculation(expression) {
   parseExpr();
   if (pos !== tokens.length || binaryOps < 1 || binaryOps > 24)
     throw new Error("Enter an arithmetic expression such as 24 × 34 or 24 × (65 - 55) + 43.");
+}
+function updatePreview() {
+  const freeform = kind === "task";
+  $(".draft-tools").hidden = !freeform;
+  $(".preview").hidden = freeform;
+  if (freeform) {
+    const showExamples = !editing && !prompt.value;
+    $("#examples").hidden = !showExamples;
+    $("#draft-info").hidden = showExamples;
+    $("#recall-hint").hidden = !commands.length;
+    const length = prompt.value.trim().length, limit = spotlight.limit || 800;
+    $("#length").textContent = length + " / " + limit;
+    $("#length").classList.toggle("over", length > limit);
+    return;
+  }
+  // Use the same validator and formatter as the actual handoff.
+  let value = "";
+  try {
+    value = command();
+  } catch (error) {
+    $("#placeholder").textContent = prompt.value.trim() || kind === "windows" ? error.message :
+      kind === "note" ? "Enter a note to preview the command." : "Enter a calculation to preview the command.";
+  }
+  $("#placeholder").hidden = !!value;
+  $("#preview").hidden = !value;
+  $("#preview").textContent = value;
 }
 function command() {
   const text = prompt.value.trim();
@@ -382,6 +424,18 @@ async function inspect(task) {
 }
 
 $("#new").onclick = () => compose();
+$("#add-task").onclick = () => compose();
+$("#reset").onclick = resetFilters;
+for (const example of ["Open File Explorer", "Maximize Notepad", "Open Calculator"]) {
+  const suggestion = button(example, () => {
+    prompt.value = example;
+    resetRecall();
+    updatePreview();
+    prompt.focus();
+  }, "example");
+  suggestion.type = "button";
+  $("#examples").append(suggestion);
+}
 $("#guide").onclick = () => {
   show("How it works", "task");
   const steps = node("ol");
@@ -393,10 +447,29 @@ $("#guide").onclick = () => {
   ]) steps.append(node("li", text));
   $("#details").append(steps);
 };
+$("#shortcuts").onclick = () => {
+  show("Keyboard shortcuts", "task");
+  const list = node("dl", "", "key-guide");
+  for (const [action, ...keys] of [
+    ["New task", "Ctrl", "K"],
+    ["Search tasks", "Ctrl", "/"],
+    ["Open TaskDive", "Ctrl", "Space"],
+    ["Recall drafts in New task", "↑", "↓"],
+    ["Send draft to TaskDive", "Enter"],
+    ["Close dialog or menu", "Esc"]
+  ]) {
+    const group = node("div"), shortcuts = node("dd");
+    shortcuts.append(...keys.map(key => node("kbd", key)));
+    group.append(node("dt", action), shortcuts);
+    list.append(group);
+  }
+  $("#details").append(list);
+};
 $("#spotlight").onclick = () => present();
 $("#dismiss").onclick = () => dialog.close();
 dialog.addEventListener("close", () => {
   prompt.value = "";
+  $("#preview").textContent = "";
   resetRecall();
   $("#details").replaceChildren();
   editing = selected = null;
@@ -404,7 +477,12 @@ dialog.addEventListener("close", () => {
 for (const el of document.querySelectorAll(".tile")) el.onclick = () => compose(el.dataset.kind);
 for (const el of document.querySelectorAll(".views button")) el.onclick = () => switchView(el.id);
 for (const id of ["#query", "#status"]) $(id).oninput = () => { limit = 10; render(); };
-$("#more").onclick = () => { limit += 10; render(); };
+$("#more").onclick = () => {
+  const firstNew = limit;
+  limit += 10;
+  render();
+  $("#list").children[firstNew]?.focus({ preventScroll: true });
+};
 $("#save").onclick = () => {
   try {
     const item = { name: command(), id: editing?.id || crypto.randomUUID(), created: new Date().toISOString() };
@@ -429,20 +507,32 @@ editor.onsubmit = (event) => {
   try { present(command()); }
   catch (error) { message("#error", error.message); }
 };
-prompt.oninput = resetRecall;
+editor.oninput = () => {
+  message("#error");
+  resetRecall();
+  updatePreview();
+};
 prompt.onkeydown = (event) => {
   if (event.isComposing) return;
   if (event.key === "ArrowUp" || event.key === "ArrowDown") {
     recall(event);
+    updatePreview();
   } else if (event.key === "Enter") {
     event.preventDefault();
     editor.requestSubmit();
   }
 };
 document.addEventListener("keydown", (event) => {
-  if (event.ctrlKey && event.code === "Space" && !dialog.open && !event.repeat) {
-    event.preventDefault();
-    present();
+  if (dialog.open || event.repeat || event.isComposing || !event.ctrlKey ||
+      event.altKey || event.shiftKey || event.metaKey) return;
+  if (!["Space", "KeyK", "Slash"].includes(event.code)) return;
+  event.preventDefault();
+  if (event.code === "Space") present();
+  else if (event.code === "KeyK") compose();
+  else {
+    $("#activity").scrollIntoView({ block: "start" });
+    $("#query").focus({ preventScroll: true });
+    $("#query").select();
   }
 });
 window.addEventListener("storage", event => {
@@ -456,10 +546,30 @@ setInterval(() => { if (!document.hidden) refresh(); }, 2500);
 // The rail is a mouse shortcut. Keep native scrolling and real anchor links.
 const rail = $(".rail");
 const links = [...document.querySelectorAll("nav a")];
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const menu = $("#menu-toggle");
+function toggleMenu(open) {
+  menu.setAttribute("aria-expanded", String(open));
+  menu.querySelector("use").setAttribute("href", open ? "#close" : "#menu");
+}
+menu.onclick = () => toggleMenu(menu.getAttribute("aria-expanded") !== "true");
+function dismissMenu(event) {
+  if (menu.getAttribute("aria-expanded") !== "true") return;
+  const outside = !event.target.closest("#navigation, #menu-toggle");
+  // Focus moves to the link before click. Keep it visible until activation.
+  if (outside || (event.type === "click" && event.target.closest("nav a"))) toggleMenu(false);
+}
+document.addEventListener("click", dismissMenu);
+document.addEventListener("focusin", dismissMenu);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+    toggleMenu(false);
+    menu.focus();
+  }
+});
+matchMedia("(max-width: 820px)").addEventListener("change", () => toggleMenu(false));
 for (const button of document.querySelectorAll(".cta > *, .tile, .foot .secondary")) {
   button.addEventListener("pointermove", event => {
-    if (reduced.matches || event.pointerType === "touch") return;
+    if (still.matches || event.pointerType === "touch") return;
     const box = button.getBoundingClientRect();
     button.style.setProperty("--pitch", 9 * (.5 - (event.clientY - box.top) / box.height) + "deg");
     button.style.setProperty("--yaw", 7 * ((event.clientX - box.left) / box.width - .5) + "deg");

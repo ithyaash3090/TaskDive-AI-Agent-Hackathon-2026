@@ -1,8 +1,35 @@
 // All effects are driven by input. Never intercept a wheel or a touch scroll.
-const quiet = matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)");
+import { still as quiet } from "./effects.js";
 const panel = document.querySelector(".sculpture");
 const stage = document.querySelector(".stage");
+const workflows = document.querySelector("#workflows");
 const tiles = document.querySelectorAll(".tile");
+
+// Draw each shortcut as a family of related contours. One highlighted strand
+// connects the folded page, the sine wave and the stack of window planes.
+const outlines = {
+  note: i => `M-15 ${54 + i * 4} C152 ${-88 + i * 4} 67 ${260 - i * 2} 292 ${12 + i * 4}`,
+  calc: i => `M-8 ${124 - i * 2} C67 ${252 - i * 7} 103 ${-107 + i * 8} 159 ${89 + i * 2}
+    S224 ${136 - i * 5} 299 ${28 + i * 3}`,
+  windows: i => `M38 ${70 + i * 4} l126 -56 q5 -2 10 0 l123 54 q5 2 0 5 l-123 56
+    q-5 2 -10 0 l-126 -54 q-5 -2 0 -5 Z`
+};
+for (const tile of tiles) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 280 220");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("class", "lines");
+  svg.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 27; i++) {
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", outlines[tile.dataset.kind](i));
+    if (i === 12) path.classList.add("highlight");
+    else if (Math.abs(i - 12) <= 4) path.classList.add("echo");
+    svg.append(path);
+  }
+  tile.append(svg);
+}
+
 const iris = new Image();
 iris.src = "/static/workspace/iris.webp";
 
@@ -136,15 +163,18 @@ function coast(now) {
   lastY = scrollY;
   speed = Math.max(-1, Math.min(1, speed * Math.exp(-dt / 115) + delta / 260));
   const strength = Math.abs(speed);
-  if (strength < .004) return stop();
-  stage.style.transform = `perspective(1050px) translate3d(0,${strength * 6}%,${-strength * 175}px) rotateX(${speed * 16}deg)`;
-  fly(strength);
+  const bounds = workflows.getBoundingClientRect();
+  if (strength < .004 || bounds.bottom < 0) return stop();
+  if (bounds.top > 0) {
+    stage.style.transform = `perspective(1050px) translate3d(0,${strength * 3}%,${-strength * 100}px) rotateX(${speed * 10}deg)`;
+    fly(strength);
+  }
   // Taper the trailing edge of each card. The pointer target and the actual
   // scroll layout remain in place while the surface stretches back into view.
   for (const [i, tile] of tiles.entries()) {
     const pinch = speed * (1 - i * .12);
-    tile.style.setProperty("--pinch", pinch * 17 + "%");
-    tile.style.setProperty("--tilt", pinch * 31 + "deg");
+    tile.style.setProperty("--pinch", pinch * 9 + "%");
+    tile.style.setProperty("--tilt", pinch * 20 + "deg");
   }
   frame = requestAnimationFrame(coast);
 }
