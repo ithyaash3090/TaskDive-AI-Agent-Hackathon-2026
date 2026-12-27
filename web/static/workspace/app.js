@@ -92,14 +92,19 @@ function status(task) {
   const state = task.status.toUpperCase();
   if (state === "COMPLETED") return ["Completed", "completed"];
   if (state === "FAILED") return ["Failed", "failed"];
-  if (["INTERRUPTED", "CANCELLED", "CANCELED"].includes(state)) return ["Stopped", "stopped"];
+  if (["UPCOMING", "MISSED", "DELIVERED", "PRESENTED", "EXPIRED", "DISPATCHED", "REPLACED", "SAVED"].includes(state))
+    return [state[0] + state.slice(1).toLowerCase(), state.toLowerCase()];
+  if (["CANCELLED", "CANCELED"].includes(state)) return ["Cancelled", "cancelled"];
+  if (state === "INTERRUPTED") return ["Stopped", "stopped"];
   if (state === "AWAITING_APPROVAL") return ["Needs approval", "running"];
   return [state.charAt(0) + state.slice(1).toLowerCase().replaceAll("_", " "), "running"];
 }
 function badge(task, className = "badge") {
   const [label, tone] = status(task);
   const el = node("span", label, className + " " + tone);
-  el.prepend(icon(task.status === "AWAITING_APPROVAL" ? "clock" : tone));
+  const icons = {saved: "bookmark", upcoming: "calendar", missed: "clock", expired: "clock",
+    cancelled: "stopped", replaced: "cycle", dispatched: "clock", presented: "trace", delivered: "completed"};
+  el.prepend(icon(task.status === "AWAITING_APPROVAL" ? "clock" : icons[tone] || tone));
   return el;
 }
 function dayLabel(date) {
@@ -123,27 +128,65 @@ function row(task) {
   const isSaved = view === "saved";
   const el = button("", () => isSaved ? compose("task", task) : inspect(task), "row");
   el.dataset.taskId = task.id;
-  const type = taskType(task.name);
+  const type = isSaved ? "bookmark" : task.repeat ? "cycle" : task.scheduled ? "calendar" : taskType(task.name);
   const app = node("span", "", "app-icon " + type);
   app.append(icon(type));
   const title = node("span", "", "title");
-  title.append(node("span", task.name), stamp(task.created, !isSaved));
+  const sub = node("small", typeLabel(task) + " · ");
+  sub.append(stamp(displayDate(task), !isSaved));
+  title.append(node("span", task.name), sub);
+  if (task.repeat || task.next) {
+    const text = task.queue && view !== "recent" ? task.repeat : timing(task);
+    if (text) title.append(node("small", text));
+  }
   el.append(app, title);
-  if (!isSaved) el.append(badge(task));
+  el.append(badge(task));
   el.append(icon("next"));
   return el;
 }
+const labels = {recent: "Recent", now: "Do Now", scheduled: "Scheduled", recurring: "Recurring", saved: "Saved"};
+function typeLabel(item) {
+  if (!item.scheduled) return item.kind;
+  return (item.repeat ? "Recurring " : "Scheduled ") + item.kind.toLowerCase();
+}
+function timing(item) {
+  return [item.repeat, item.next && "Next " + new Date(item.next).toLocaleString(),
+    item.end && "Through " + item.end].filter(Boolean).join(" · ");
+}
+function tabItems(tab) {
+  if (tab === "saved") return saved.map(item => ({...item, status: "SAVED", kind: "Saved"}));
+  if (tab === "recent") return tasks;
+  const items = tasks.filter(item => item.category === tab || (tab === "scheduled" && item.scheduled));
+  if (tab === "now") return items;
+  // Put the next scheduled item first, then show past occurrences newest first.
+  return items.sort((a, b) => a.queue && b.queue ? Date.parse(a.scheduled) - Date.parse(b.scheduled)
+    : Number(!!b.queue) - Number(!!a.queue));
+}
+function displayDate(item) {
+  return view !== "recent" && item.queue ? item.scheduled : item.created;
+}
+function localDay(stamp) {
+  const date = new Date(stamp);
+  return new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+function filteredItems() {
+  const query = $("#query").value.trim().toLowerCase(), filter = $("#status").value;
+  const start = $("#from").value, end = $("#to").value;
+  return tabItems(view).filter(item => {
+    const day = start || end ? localDay(displayDate(item)) : "";
+    return (!query || [item.name, typeLabel(item), item.repeat].join(" ").toLowerCase().includes(query))
+      && (!filter || status(item)[1] === filter) && (!start || day >= start) && (!end || day <= end);
+  });
+}
 function render() {
-  const isSaved = view === "saved", query = $("#query").value.trim().toLowerCase();
-  const filter = $("#status").value;
-  message("#count", saved.length || "");
+  const isSaved = view === "saved", filter = $("#status").value;
+  for (const tab of Object.keys(labels)) $("#" + tab + " span").textContent = tabItems(tab).length;
   $(".filter").hidden = isSaved;
   $(".filter").classList.toggle("active", !!filter);
   $(".filter").title = filter ? $("#status").selectedOptions[0].text : "Filter by status";
   $("#filter-name").textContent = $("#status").selectedOptions[0].text;
-  const matches = (isSaved ? saved : tasks).filter(task =>
-    task.name.toLowerCase().includes(query) && (!filter || status(task)[1] === filter));
-  const filtered = query || filter;
+  const matches = filteredItems();
+  const filtered = $("#query").value.trim() || filter || $("#from").value || $("#to").value;
   $(".results").hidden = !filtered || !matches.length;
   $("#result-count").textContent = matches.length + (matches.length === 1 ? " match" : " matches");
   // Incoming tasks can reorder the list during keyboard navigation.
@@ -153,7 +196,7 @@ function render() {
   const list = document.createDocumentFragment();
   let day;
   const rows = items.map(task => {
-    const label = dayLabel(new Date(task.created));
+    const label = dayLabel(new Date(displayDate(task)));
     if (!isSaved && day !== label) {
       day = label;
       list.append(node("h3", day, "day"));
@@ -171,9 +214,15 @@ function render() {
   $("#more").hidden = matches.length <= limit;
   $(".empty").hidden = matches.length > 0;
   if (matches.length) return;
-  $(".empty h2").textContent = filtered ? "No matching tasks" : isSaved ? "No saved tasks" : "No tasks yet";
+  const empty = {saved: "No saved tasks", recent: "No tasks yet", now: "No immediate tasks yet",
+    scheduled: "No scheduled tasks", recurring: "No recurring tasks"};
+  $(".empty h2").textContent = filtered ? "No matching tasks" : empty[view];
+  $(".empty use").setAttribute("href", $("#" + view + " use").getAttribute("href"));
   $(".empty p").textContent = filtered ? "Try another search or clear the filters." : isSaved
-    ? "Save a task on this device to use it again." : "Choose a workflow or start with your own task.";
+    ? "Save a task on this device to use it again." : view === "recurring"
+    ? "Choose Repeat in New task to schedule a draft." : view === "scheduled"
+    ? "Use Schedule for Later in Spotlight or choose Repeat in New task."
+    : "Choose a workflow or start with your own task.";
   $(".empty button").textContent = filtered ? "Clear filters" : "New task";
   $(".empty button").onclick = filtered ? resetFilters : () => compose();
 }
@@ -184,7 +233,7 @@ function resetFilters() {
 function switchView(next) {
   view = next;
   for (const el of document.querySelectorAll(".views button")) el.setAttribute("aria-pressed", el.id === view);
-  $("#query").value = $("#status").value = "";
+  $("#query").value = $("#status").value = $("#from").value = $("#to").value = "";
   limit = 10;
   render();
 }
@@ -192,7 +241,7 @@ function switchView(next) {
 async function refresh() {
   const current = ++requestNumber;
   try {
-    const response = await fetch("/api/workflows", { signal: AbortSignal.timeout(4500) });
+    const response = await fetch("/api/workflows", { headers: {"X-TaskDive": "workflows"}, signal: AbortSignal.timeout(4500) });
     if (!response.ok) throw new Error();
     const data = await response.json();
     if (current !== requestNumber) return;
@@ -430,6 +479,7 @@ function syncInspection() {
   } else if (!split.matches && runDialogOpen()) {
     const current = tasks.find(task => task.id === selected.id);
     if (current) inspect(current);
+    else dialog.close();
   } else {
     clearInspection();
   }
@@ -449,7 +499,7 @@ function inspect(task) {
   const target = split.matches ? $("#details") : panel;
   if ((split.matches || runDialogOpen()) && inspectionTarget === target &&
       selected?.id === task.id && selected.status === task.status &&
-      selected.live === task.live && selected.name === task.name) return;
+      selected.live === task.live && selected.name === task.name && selected.next === task.next && selected.repeat === task.repeat) return;
   if (!split.matches) show("Task details", taskType(task.name));
   selected = task;
   inspectionTarget = target;
@@ -458,10 +508,30 @@ function inspect(task) {
   target.replaceChildren(node("h3", task.name, "run-name"), meta);
   target.scrollTop = 0;
   detailRequest?.abort();
+  if (task.scheduled) {
+    const details = node("div", "", "schedule-info");
+    details.append(node("p", typeLabel(task) + " · " + (task.source === "web" ? "Workflows" : "Spotlight")),
+      node("p", "Scheduled for " + new Date(task.scheduled).toLocaleString()), node("p", timing(task)));
+    if (task.queue && task.source === "web") {
+      details.append(node("p", "Review this draft in TaskDive and press Enter to run it."),
+        button("Stop repeating", async () => {
+          try {
+            await schedules("/" + task.queue + "/remove");
+            if (!split.matches) dialog.close();
+            await refresh();
+            toast("Schedule stopped.");
+          } catch (error) { toast(error.message); }
+        }));
+    } else if (task.queue) {
+      details.append(node("p", "Manage this item in Spotlight under Schedule for Later."));
+    }
+    target.append(details);
+  }
   if (task.live) {
     target.append(button("Open TaskDive", () => present()));
     return;
   }
+  if (!task.run) return;
   const info = node("div", "", "run-info");
   target.append(info);
   loadSteps(task, info);
@@ -472,7 +542,7 @@ async function loadSteps(task, info) {
   detailRequest = request;
   info.replaceChildren(node("p", "Loading steps…", "caption"));
   try {
-    const response = await fetch("/api/workflows/" + encodeURIComponent(task.id), {
+    const response = await fetch("/api/workflows/" + encodeURIComponent(task.run), {
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(5000)])
     });
     if (!response.ok) throw new Error();
@@ -586,7 +656,7 @@ dialog.addEventListener("close", () => {
 });
 for (const el of document.querySelectorAll(".tile")) el.onclick = () => compose(el.dataset.kind);
 for (const el of document.querySelectorAll(".views button")) el.onclick = () => switchView(el.id);
-for (const id of ["#query", "#status"]) $(id).oninput = () => { limit = 10; render(); };
+for (const id of ["#query", "#status", "#from", "#to"]) $(id).oninput = () => { limit = 10; render(); };
 $("#more").onclick = () => {
   const firstNew = limit;
   limit += 10;
@@ -752,35 +822,102 @@ async function saveSchedule(command) {
       start: $("#start").value + "T" + $("#at").value, end: $("#end").value || null
     });
     dialog.close();
+    await refresh();
     toast("Scheduled for " + new Date(due).toLocaleString());
   } catch (error) { message("#error", error.message); }
   finally { submit.disabled = false; }
 }
 
-$("#scheduled").onclick = async () => {
-  show("Scheduled tasks", "clock");
-  const list = node("div");
-  panel.append(list);
-  try {
-    const items = await schedules("/list");
-    function empty() {
-      if (!list.children.length) list.append(node("p", "Choose Repeat in New task to schedule a draft."));
+function chooser(container, label, choices) {
+  const field = node("label", label), select = node("select");
+  select.setAttribute("aria-label", label);
+  for (const [value, text] of Object.entries(choices)) select.add(new Option(text, value));
+  field.append(select);
+  container.append(field);
+  return select;
+}
+
+function historyDialog(clear) {
+  show(clear ? "Clear History" : "Download activity", clear ? "trash" : "download-icon");
+  const box = node("div", "", "history-options");
+  panel.append(box);
+  // Freeze the selection while the dialog is open so incoming runs are never cleared.
+  const sets = {tab: tabItems(view), filtered: filteredItems(), all: [...tasks]};
+  const scopes = {tab: labels[view] + " tab"};
+  if (!clear) scopes.filtered = "Filtered results";
+  scopes.all = "All activity history";
+  const scope = chooser(box, "Include", scopes);
+  const format = clear ? null : chooser(box, "File format", {csv: "CSV", xlsx: "Excel (.xlsx)", json: "JSON"});
+  const description = node("p", "", "caption"), actions = node("div", "", "actions");
+  const confirm = button(clear ? "Confirm clear" : "Download file", async () => {
+    confirm.disabled = true;
+    try {
+      const rows = selection();
+      if (clear) {
+        const response = await postActivity("clear", rows.map(item => item.id));
+        const ids = new Set((await response.json()).cleared);
+        requestNumber++;
+        tasks = tasks.filter(item => !ids.has(item.id));
+        render();
+        toast(ids.size + (ids.size === 1 ? " record cleared." : " records cleared."));
+      } else {
+        await download(rows, format.value, scope.value === "all" ? "all" : view);
+      }
+      if (box.isConnected) dialog.close();
+    } catch (error) {
+      message("#error", error.message);
+      confirm.disabled = false;
     }
-    for (const item of items) {
-      const row = node("section", undefined, "schedule-row");
-      const frequency = item.repeat === "custom" ? (item.days === 1 ? "Daily" : "Every " + item.days + " days") :
-        $('#repeat option[value="' + item.repeat + '"]').textContent;
-      const stop = button("Stop repeating", async () => {
-        try {
-          await schedules("/" + item.id + "/remove");
-          row.remove();
-          empty();
-        } catch (error) { message("#error", error.message); }
-      });
-      row.append(node("strong", item.command), node("p", frequency + " - Next draft " +
-        new Date(item.due).toLocaleString() + (item.end ? " through " + item.end : ""), "caption"), stop);
-      list.append(row);
+  }, clear ? "danger" : "primary");
+  function selection() {
+    const items = sets[scope.value];
+    return clear ? items.filter(item => !item.live && !item.queue && item.status !== "SAVED"
+      && status(item)[1] !== "running") : items;
+  }
+  scope.onchange = () => {
+    const count = selection().length;
+    confirm.disabled = !count;
+    description.textContent = (clear ? "Remove " : "Download ") + count + (count === 1 ? " record" : " records")
+      + (clear ? " from Activity and future exports? Saved tasks, pending schedules and the audit ledger stay intact."
+        : " to this device. The file can contain private task descriptions.");
+  };
+  scope.onchange();
+  actions.append(button("Cancel", () => dialog.close()), confirm);
+  box.append(description, actions);
+  scope.focus();
+}
+$("#clear").onclick = () => historyDialog(true);
+$("#download").onclick = () => historyDialog(false);
+
+async function postActivity(path, data) {
+  const response = await fetch("/api/activity/" + path, {
+    method: "POST", body: JSON.stringify(data),
+    headers: {"Content-Type": "application/json", "X-TaskDive": "workflows"}
+  });
+  if (!response.ok) throw new Error("Could not process activity. Check the local connection and try again.");
+  return response;
+}
+
+async function download(items, format, scope) {
+  const records = items.map(item => ({
+    Description: item.name, Timestamp: item.created, Executed: item.run ? item.created : "",
+    Status: status(item)[0], Type: typeLabel(item), Frequency: item.repeat || "",
+    Scheduled: item.scheduled || "", Next: item.next || ""
+  }));
+  const rows = [Object.keys(records[0]), ...records.map(Object.values)];
+  let file;
+  if (format === "xlsx") file = await (await postActivity("xlsx", rows)).blob();
+  else if (format === "json") file = new Blob([JSON.stringify(records, null, 2)], {type: "application/json"});
+  else {
+    function quote(value) {
+      const text = /^\s*[=+@-]|^[\t\r\n]/.test(value) ? "'" + value : value;
+      return '"' + text.replaceAll('"', '""') + '"';
     }
-    empty();
-  } catch (error) { message("#error", error.message); }
-};
+    file = new Blob(["\uFEFF", rows.map(row => row.map(quote).join(",")).join("\r\n")], {type: "text/csv;charset=utf-8"});
+  }
+  const link = node("a");
+  link.download = "TaskDive-" + scope + "-" + localDay(Date.now()) + "." + format;
+  link.href = URL.createObjectURL(file);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}

@@ -329,26 +329,19 @@ def test_mobile_navigation_preserves_focus_until_activation(page, site):
     assert not drafts
 
 
-def test_manual_motion_setting_and_system_preference(page, site):
+def test_hero_follows_system_preference_without_controls(page, site):
     root, _, drafts, _ = site
     page.emulate_media(reduced_motion="no-preference")
+    page.add_init_script("localStorage.setItem('taskdive.motion', 'off')")
     page.goto(root)
-    motion = page.get_by_role("button", name="Motion effects")
+    expect(page.locator(".art-tools, #effects")).to_have_count(0)
     expect(page.locator(".tile .lines")).to_have_count(3)
     expect(page.locator("#particles")).to_be_visible()
-    motion.click()
-    expect(page.locator("#particles")).to_be_hidden()
-    expect(page.locator(".sculpture img")).to_be_visible()
-    page.reload()
-    expect(motion).to_have_attribute("aria-pressed", "false")
-    expect(page.locator("html")).to_have_css("scroll-behavior", "auto")
-    motion.click()
-    expect(page.locator("#particles")).to_be_visible()
     page.emulate_media(reduced_motion="reduce")
-    expect(motion).to_be_hidden()
     expect(page.locator("#particles")).to_be_hidden()
+    expect(page.locator("html")).to_have_css("scroll-behavior", "auto")
     page.emulate_media(reduced_motion="no-preference")
-    expect(motion).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#particles")).to_be_visible()
     assert not drafts
 
 
@@ -660,8 +653,8 @@ def test_recurring_task(page, site):
     assert store.schedules()[0][1].days == 3
     page.reload()
     page.locator("#scheduled").click()
-    expect(page.locator(".schedule-row")).to_contain_text("Open Calculator")
+    expect(page.locator(".row")).to_contain_text("Open Calculator")
     page.get_by_text("Stop repeating").click()
-    expect(page.locator(".schedule-row")).to_have_count(0)
+    expect(page.locator(".badge")).to_have_text("Cancelled")
     assert not store.schedules()
     assert page.request.post(root + "/api/schedules/list", data={}).status == 403

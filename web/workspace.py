@@ -7,13 +7,14 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from taskdive.memory.store import TaskDiveMemoryStore
 
 from taskdive.schedules import Schedule
 
+from .activity import activity, spreadsheet
 from .workflow_views import ledger_workflow
 
 PAGE = Path(__file__).parent / "templates" / "workspace.html"
@@ -32,25 +33,73 @@ def workspace_routes(store: TaskDiveMemoryStore, spotlight: Callable) -> APIRout
         return FileResponse(PAGE, headers={"Cache-Control": "no-store"})
 
     @router.get("/api/workflows")
-    def tasks():
+    def tasks(request: Request):
         state = spotlight()
         active = state.pop("active", None)
-        runs = [run.model_dump() for run in store.list_runs(limit=100)]
-        if active:
-            runs = [active, *(r for r in runs if r["run_id"] != active["run_id"])]
-        return {
-            "spotlight": state,
-            "tasks": [
-                {
-                    "id": run["run_id"],
-                    "name": run["command"],
-                    "status": run["status"],
-                    "created": run["created_at_utc"],
-                    "live": run is active,
-                }
-                for run in runs
-            ],
-        }
+        # Legacy consumers get only safe audit labels. Private queue text needs
+        # a local request with the custom header (cross-origin requests preflight).
+        if request.headers.get("x-taskdive") != "workflows":
+            runs = [run.model_dump() for run in store.list_runs(limit=100)]
+            if active:
+                runs = [
+                    active,
+                    *(run for run in runs if run["run_id"] != active["run_id"]),
+                ]
+            hidden = store.hidden_activity()
+            return {
+                "spotlight": state,
+                "tasks": [
+                    dict(
+                        id=run["run_id"],
+                        name=run["command"],
+                        status=run["status"],
+                        created=run["created_at_utc"],
+                        live=run is active,
+                    )
+                    for run in runs
+                    if run["run_id"] not in hidden
+                ],
+            }
+        if not request.client or request.client.host not in {"127.0.0.1", "::1"}:
+            raise HTTPException(403, "Open Workflows on this PC.")
+        return {"spotlight": state, "tasks": activity(store, active)}
+
+    @router.post("/api/activity/clear")
+    def clear(request: Request, ids: list[str]):
+        check_local(request)
+        # Only clear the confirmed snapshot. Never hide a later arrival.
+        requested = set(ids)
+        eligible = [
+            item["id"]
+            for item in activity(store, spotlight().get("active"))
+            if item["id"] in requested
+            and not item.get("queue")
+            and not item.get("live")
+            and item["status"].upper()
+            in {
+                "COMPLETED",
+                "FAILED",
+                "INTERRUPTED",
+                "CANCELLED",
+                "CANCELED",
+                "MISSED",
+                "DELIVERED",
+                "PRESENTED",
+                "EXPIRED",
+                "REPLACED",
+                "DISPATCHED",
+            }
+        ]
+        store.clear_activity(eligible)
+        return {"cleared": eligible}
+
+    @router.post("/api/activity/xlsx")
+    def xlsx(request: Request, rows: list[list[str]]):
+        check_local(request)
+        return Response(
+            spreadsheet(rows),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
 
     @router.get("/api/workflows/{run_id}")
     def details(run_id: str):

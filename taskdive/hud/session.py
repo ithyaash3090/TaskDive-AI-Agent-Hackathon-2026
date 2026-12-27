@@ -39,6 +39,7 @@ class HudSession(QObject):
         super().__init__()
         self.bus = bus
         self.run_id = ""
+        self.draft_event = None
         self.detail = ""
         self.state = AgentState.IDLE
         self.steps: list[str] = []
@@ -54,10 +55,11 @@ class HudSession(QObject):
     def active(self):
         return self.state not in FINISHED and self.state != AgentState.IDLE
 
-    def start(self, command: str):
+    def start(self, command: str, *, run_id=None, draft_event=None):
         if self.active or not command.strip():
             return
-        self.run_id = uuid4().hex
+        self.run_id = run_id or uuid4().hex
+        self.draft_event = draft_event
         self.detail = ""
         self._reviewed.clear()
         self.awaiting_revision = False

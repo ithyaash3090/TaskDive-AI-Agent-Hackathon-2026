@@ -19,7 +19,7 @@ The **sun**, **monitor** and **moon** buttons in the header select Light, System
 
 1. Choose **Open in TaskDive**. The command appears in the desktop bar. Read it and change it if necessary. A busy agent or an existing draft blocks a new draft.
 2. Press **Enter** in the bar to start. Keep the target visible. Use **Esc** to interrupt. Completed actions stay in effect. Handle approvals in TaskDive.
-3. Return to **Recent tasks** to see progress and outcomes. The list updates while the page is visible. Select a task to see its recorded steps and timing when available.
+3. Return to **Activity → Recent** to see progress and outcomes. The list updates while the page is visible. Select a task to see its recorded steps and timing when available.
 
 In **New task**, press **Up** to recall commands sent to TaskDive from this page. Press **Down** to move forward and restore your draft. You can edit a recalled command before pressing **Enter**. The page keeps up to 50 commands in memory and clears them on reload.
 
@@ -27,7 +27,13 @@ To reuse a command, expand **Save on this device** and choose **Save task**. The
 
 ## Find and inspect runs
 
-Search the current list by task text. Use the filter beside the search field to narrow the 100 most recent runs by status. Recent tasks come from the local SQLite ledger and the running TaskDive session. The desktop controller records fixed task labels. Vision tasks use the existing ledger and its available step details.
+**Recent** shows activity newest first. **Do Now** lists immediate Spotlight runs. **Scheduled** shows upcoming tasks, reminders and web drafts followed by their past outcomes. **Recurring** narrows that list to repeating items. **Saved** contains reusable commands for this browser. Counts cover the entire tab. Search by description, type or frequency, then filter by status and inclusive local dates. Upcoming items use their due date in Scheduled and Recurring.
+
+Spotlight records short descriptions for immediate commands to keep private input out of the audit ledger. Older tasks may have only a generic title. The schedule journal keeps the task text locally so you can identify occurrences after they leave the queue. Older occurrences that had already left the queue before this update cannot be reconstructed. Desktop tasks run automatically. A web draft marked **Presented** still needs review in Spotlight. **Delivered** means TaskDive displayed a reminder. **Dispatched** means a task was handed off without a recorded outcome yet.
+
+Use **Download** to save a CSV, Excel workbook or JSON file. Choose the whole tab, filtered matches across all pages, or all activity. Export Saved separately. Files include local schedule descriptions and timestamps with time zone offsets. Keep downloads private.
+
+**Clear History** asks for confirmation before removing finished records from Activity and future downloads across tabs. It preserves the audit ledger, saved tasks and active queues. Use **Stop repeating** in a web draft’s details or **Upcoming** in Spotlight to cancel a schedule.
 
 If the header says **TaskDive offline**, start the Windows controller from the same project folder using `.\.venv\Scripts\python.exe -m taskdive.hud --background`. After an update, restart older web servers and let the hidden, idle tray apply the passing build. The tray updater only replaces the desktop runtime. Update the checkout to install website changes. The offline demo does not accept drafts.
 

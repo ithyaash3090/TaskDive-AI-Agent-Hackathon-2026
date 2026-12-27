@@ -11,6 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from taskdive.memory import occurrences
 from taskdive.schedules import Schedule
 from taskdive.schemas import BlockerClass
 
@@ -74,8 +75,12 @@ class TaskDiveMemoryStore:
     def add_schedule(self, schedule: Schedule, due: datetime):
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT INTO schedules (spec, due) VALUES (?, ?)",
-                (schedule.model_dump_json(), due.isoformat()),
+                "INSERT INTO schedules (spec, due, created) VALUES (?, ?, ?)",
+                (
+                    schedule.model_dump_json(),
+                    due.isoformat(),
+                    datetime.now().timestamp(),
+                ),
             )
 
     def schedules(self):
@@ -92,17 +97,60 @@ class TaskDiveMemoryStore:
             for row in rows
         ]
 
-    def remove_schedule(self, key: int):
+    def schedule_activity(self):
+        """Read queue and occurrence rows at the same point in time."""
         with self._lock, self._conn:
-            self._conn.execute("DELETE FROM schedules WHERE id=?", (key,))
+            self._conn.execute("BEGIN")
+            queue = self._conn.execute(
+                "SELECT id,spec,due,created FROM schedules"
+            ).fetchall()
+            events = self._conn.execute("SELECT * FROM occurrences").fetchall()
+            return queue, events
 
-    def claim_draft(self, now: datetime):
+    def hidden_activity(self):
+        with self._lock:
+            return {r[0] for r in self._conn.execute("SELECT id FROM cleared_activity")}
+
+    def clear_activity(self, ids):
+        # This connection only writes visibility markers, never queue or audit rows.
+        with self._lock, self._conn:
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO cleared_activity VALUES (?)",
+                [(key,) for key in ids],
+            )
+
+    def link_draft(self, key, run_id):
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE occurrences SET run_id=? WHERE id=?", (run_id, key)
+            )
+
+    def remove_schedule(self, key: int, status="CANCELLED"):
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "DELETE FROM schedules WHERE id=? RETURNING spec,due", (key,)
+            ).fetchone()
+            if row:
+                spec = Schedule.model_validate_json(row[0])
+                occurrences.record(
+                    self._conn,
+                    (
+                        key,
+                        datetime.fromisoformat(row[1]).timestamp(),
+                        spec.command,
+                        1,
+                        row[0],
+                    ),
+                    status,
+                )
+
+    def claim_draft(self, now: datetime, *, with_id=False):
         # Compare the previous due time so two clients cannot claim the same draft.
         for key, spec, due in self.schedules():
             if due > now:
                 break
             if spec.end and now.date() > spec.end:
-                self.remove_schedule(key)
+                self.remove_schedule(key, "EXPIRED")
                 continue
             following = spec.next_at(now + timedelta(microseconds=1))
             with self._lock, self._conn:
@@ -117,14 +165,28 @@ class TaskDiveMemoryStore:
                         (key, due.isoformat()),
                     )
                 if result.rowcount:
-                    return spec.command
+                    event = occurrences.record(
+                        self._conn,
+                        (key, due.timestamp(), spec.command, 1, spec.model_dump_json()),
+                        "PRESENTED",
+                    )
+                    return (event, spec.command) if with_id else spec.command
 
     def _init_schema(self) -> None:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL;")
+            self._conn.execute("BEGIN IMMEDIATE")
+            occurrences.migrate(self._conn)
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS cleared_activity (id TEXT PRIMARY KEY)"
+            )
             self._conn.execute(
                 "CREATE TABLE IF NOT EXISTS schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, spec TEXT NOT NULL, due TEXT NOT NULL)"
             )
+            if "created" not in {
+                r[1] for r in self._conn.execute("PRAGMA table_info(schedules)")
+            }:
+                self._conn.execute("ALTER TABLE schedules ADD COLUMN created REAL")
             self._conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS runs (
@@ -232,12 +294,12 @@ class TaskDiveMemoryStore:
             )
             self._conn.commit()
 
-    def list_runs(self, limit: int = 50) -> list[AuditRunRecord]:
+    def list_runs(self, limit: int | None = 50) -> list[AuditRunRecord]:
         """Return recent audit runs ordered newest-first."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM runs ORDER BY created_at_utc DESC LIMIT ?",
-                (max(1, limit),),
+                (-1 if limit is None else max(1, limit),),
             ).fetchall()
         return [
             AuditRunRecord(
