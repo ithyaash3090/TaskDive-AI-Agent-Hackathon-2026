@@ -3,6 +3,7 @@
 import ctypes
 import math
 import sys
+from collections import deque
 from ctypes import wintypes
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, QVariantAnimation
@@ -28,6 +29,35 @@ class CommandEdit(QLineEdit):
 
     progress = 1.0
     color = QColor()
+
+    def __init__(self):
+        super().__init__()
+        self.history = deque(maxlen=50)
+        self.reset_cursor()
+        self.textChanged.connect(self.reset_cursor)
+
+    def reset_cursor(self):
+        self.depth = 0
+        self.draft = ""
+
+    def remember(self, value):
+        if value and (not self.history or self.history[-1] != value):
+            self.history.append(value)
+        self.reset_cursor()
+
+    def keyPressEvent(self, event):
+        if event.modifiers() != Qt.NoModifier or event.key() not in (Qt.Key_Up, Qt.Key_Down):
+            return super().keyPressEvent(event)
+        if not self.isEnabled():
+            return
+        depth = self.depth + (1 if event.key() == Qt.Key_Up else -1)
+        if not 0 <= depth <= len(self.history):
+            return
+        draft = self.draft if self.depth else self.text()
+        self.setText(self.history[-depth] if depth else draft)
+        self.depth = depth
+        self.draft = draft if depth else ""
+        self.end(False)
 
     def paintEvent(self, event):
         super().paintEvent(event)

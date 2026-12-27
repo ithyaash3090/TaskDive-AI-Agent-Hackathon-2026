@@ -3,7 +3,6 @@
 import ctypes
 import sys
 
-from collections import deque
 from contextlib import suppress
 from ctypes import wintypes
 
@@ -23,7 +22,6 @@ from PyQt5.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
-    QSizePolicy,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
@@ -142,10 +140,8 @@ class Spotlight(QWidget):
         self.command = CommandEdit()
         self.command_fields = [self.command]
         # Commands can contain private messages. History lives only in this window.
-        self._commands = deque(maxlen=50)
-        self._history_depth = 0
-        self._draft = ""
-        self.command.textChanged.connect(self._reset_history_cursor)
+        self.task_history = self.command.history.copy()
+        self.reminder_history = self.command.history.copy()
         self._panels = [(self, STYLE)]
         self.colors = None
         self.sync_appearance()
@@ -194,7 +190,7 @@ class Spotlight(QWidget):
         row.addWidget(self.command, 1)
         self.action = QPushButton(objectName="primary")
         self.action.setMinimumWidth(76)
-        self.action.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Expanding)
+        self.action.setFixedHeight(self.command.sizeHint().height())
         self.action.clicked.connect(self._action)
         row.addWidget(self.action)
         self.layout_card.addLayout(row)
@@ -272,16 +268,10 @@ class Spotlight(QWidget):
             self.motion.sync(self.mark.tone)
 
     def eventFilter(self, obj, event):
+        if obj is self.command and event.type() == QEvent.Resize:
+            self.action.setFixedHeight(event.size().height())
         if event.type() in INPUT_EVENTS and self.idle_timer.isActive():
             self.idle_timer.start(IDLE_TIMEOUT_MS)
-        if (
-            obj is self.command and event.type() == QEvent.KeyPress
-            and event.modifiers() == Qt.NoModifier
-            and event.key() in (Qt.Key_Up, Qt.Key_Down)
-            and not self.session.active and not self.session.pending
-        ):
-            self._recall(1 if event.key() == Qt.Key_Up else -1)
-            return True
         if obj is self.header and self._handle_drag(event):
             return True
         return super().eventFilter(obj, event)
@@ -368,7 +358,13 @@ class Spotlight(QWidget):
         screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         area = screen.availableGeometry()
         self.setFixedWidth(min(area.width(), BAR_WIDTH))
-        self.adjustSize()
+        if self.live and not self.isVisible() and self.session.state == AgentState.COMPLETED:
+            # Clear only the presentation. Keep the completed run in the ledger.
+            self.status.hide()
+            self.recovery_notice.hide()
+            self.trail.setText("Enter to run")
+            self.motion.sync("neutral")
+        self.fit_content()
         self._place_on(screen)
         self.show()
         self.raise_()
@@ -515,30 +511,16 @@ class Spotlight(QWidget):
         else:
             self.submit()
 
-    def _reset_history_cursor(self):
-        self._history_depth = 0
-        self._draft = ""
-
-    def _recall(self, direction):
-        depth = self._history_depth + direction
-        if not 0 <= depth <= len(self._commands):
-            return
-        draft = self._draft if self._history_depth else self.command.text()
-        # setText resets browsing just as editing or loading a workflow would.
-        self.command.setText(self._commands[-depth] if depth else draft)
-        self._history_depth = depth
-        self._draft = draft if depth else ""
-        self.command.end(False)
-
     def remember_command(self, command):
-        if not self._commands or self._commands[-1] != command:
-            self._commands.append(command)
-            self._reset_history_cursor()
+        self.command.remember(command)
 
     def submit(self):
         command = self.command.text().strip()
         if command and not self.session.active:
             self.remember_command(command)
+            for history in (self.task_history, self.reminder_history):
+                if not history or history[-1] != command:
+                    history.append(command)
             self.command.setText("")
             self.session.start(command)
 
@@ -668,9 +650,18 @@ class Spotlight(QWidget):
             return
         super().keyPressEvent(event)
 
+    def fit_content(self):
+        # Hidden panels and wrapped labels can leave a stale height-for-width hint.
+        for layout in (self.layout_card, self.layout()):
+            layout.invalidate()
+            layout.activate()
+        height = self.layout().totalHeightForWidth(self.width())
+        self.resize(self.width(), height if height > 0 else self.sizeHint().height())
+
     def showEvent(self, event):
         self.sync_appearance()
         super().showEvent(event)
+        self.fit_content()
         self.motion.sync(self.mark.tone, replay=True)
         self._sync_idle_timer()
 

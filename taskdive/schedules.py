@@ -1,29 +1,18 @@
-"""Recurring Spotlight drafts use the PC's local wall clock."""
+"""Recurring tasks and drafts use the PC's local wall clock."""
 
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, NaiveDatetime, model_validator
 
 
-class Schedule(BaseModel):
+class Recurrence(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    command: str = Field(min_length=1, max_length=800)
     repeat: Literal["hourly", "daily", "weekdays", "weekly", "monthly", "custom"]
-    start: datetime
+    start: NaiveDatetime
     end: date | None = None
     days: int = Field(default=1, ge=1, le=365)
-
-    @model_validator(mode="after")
-    def validate_fields(self):
-        if not self.command.strip() or not self.command.isprintable():
-            raise ValueError("Use a single line of text.")
-        if self.start.tzinfo or self.start.second or self.start.microsecond:
-            raise ValueError("Use local time to the minute.")
-        if self.end and self.end < self.start.date():
-            raise ValueError("End date precedes start.")
-        return self
 
     def next_at(self, earliest: datetime) -> datetime | None:
         """Find the first occurrence at or after earliest, skipping missed intervals."""
@@ -54,3 +43,19 @@ class Schedule(BaseModel):
             except OverflowError:
                 return None
         return None if self.end and due.date() > self.end else due
+
+
+class Schedule(Recurrence):
+    """Workflows drafts use minute precision and require a review."""
+
+    command: str = Field(min_length=1, max_length=800)
+
+    @model_validator(mode="after")
+    def validate_fields(self):
+        if not self.command.strip() or not self.command.isprintable():
+            raise ValueError("Use a single line of text.")
+        if self.start.tzinfo or self.start.second or self.start.microsecond:
+            raise ValueError("Use local time to the minute.")
+        if self.end and self.end < self.start.date():
+            raise ValueError("End date precedes start.")
+        return self
