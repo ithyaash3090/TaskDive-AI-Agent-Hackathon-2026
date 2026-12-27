@@ -9,6 +9,27 @@ const types = {
 };
 let tasks = [], saved = [], spotlight = {}, view = "recent", limit = 10;
 let kind, editing, selected, toastTimer, requestNumber = 0;
+// Commands can contain private messages. Keep recall local to this page.
+const commands = [];
+let historyDepth = 0, draft = "";
+
+function resetRecall() {
+  historyDepth = 0;
+  draft = "";
+}
+
+function recall(event) {
+  if (kind !== "task" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      prompt.selectionStart !== prompt.selectionEnd || prompt.value.includes("\n")) return;
+  const depth = historyDepth + (event.key === "ArrowUp" ? 1 : -1);
+  if (!commands.length || depth < 0) return;
+  event.preventDefault();
+  if (depth > commands.length) return;
+  if (!historyDepth) draft = prompt.value;
+  prompt.value = depth ? commands.at(-depth) : draft;
+  historyDepth = depth;
+  prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+}
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -234,6 +255,10 @@ async function present(value = "") {
     }
     dialog.close();
     if (value) {
+      if (commands.at(-1) !== value) {
+        commands.push(value);
+        if (commands.length > 50) commands.shift();
+      }
       switchView("recent");
       toast("Review the task in TaskDive and press Enter to start.");
     }
@@ -292,6 +317,7 @@ $("#spotlight").onclick = () => present();
 $("#dismiss").onclick = () => dialog.close();
 dialog.addEventListener("close", () => {
   prompt.value = "";
+  resetRecall();
   $("#details").replaceChildren();
   editing = selected = null;
 });
@@ -322,8 +348,12 @@ editor.onsubmit = (event) => {
   try { present(command()); }
   catch (error) { message("#error", error.message); }
 };
+prompt.oninput = resetRecall;
 prompt.onkeydown = (event) => {
-  if (event.key === "Enter" && !event.isComposing) {
+  if (event.isComposing) return;
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    recall(event);
+  } else if (event.key === "Enter") {
     event.preventDefault();
     editor.requestSubmit();
   }
