@@ -347,11 +347,19 @@ def walk_nodes(root, maxDepth, includeTop=False):
                 yield node, level + 1
 
 
+def chat_row(name):
+    label = Node("Group", "", Node("Text", name))
+    cell = Node("DataItem", "", label)
+    row = Node("DataItem", "", Node("Group", "", cell), role="row")
+    row.BoundingRectangle = SimpleNamespace(left=80, top=300, right=540, bottom=390)
+    return row
+
+
 @pytest.fixture
 def chat_list(monkeypatch):
     d = FakeDesktop(monkeypatch, False)
     d.name = d.title.Name = "Blue Team Lab"
-    d.editor.Name = "Type a message to Blue Team Lab"
+    d.editor.Name = "Type a message to group Blue Team Lab"
     d.auto.WalkControl = walk_nodes
     d.auto.GetForegroundWindow = lambda: d.hwnd
     d.auto.PatternId = SimpleNamespace(
@@ -373,23 +381,27 @@ def chat_list(monkeypatch):
         Node("Group", "", Node("Text", "today")),
     )
     d.focus = Node("DataItem", "", Node("Group", "", cell))
-    d.focus.IsKeyboardFocusable = True
-    d.focus.SetFocus = Mock()
     d.match = Node("DataItem", "", d.focus, role="row")
+    d.match.BoundingRectangle = SimpleNamespace(left=80, top=300, right=540, bottom=390)
     d.grid = Node(
         "DataGrid",
         "Search results",
         Node("DataItem", "", Node("Text", "Chats", role="heading"), role="row"),
         d.match,
         Node("DataItem", "", Node("Text", "Messages", role="heading"), role="row"),
-        Node("DataItem", "", d.focus, role="row"),
+        chat_row(d.name),
     )
-    d.site.children.extend(
-        [d.chats, d.chat_search, Node("Group", "", d.grid, aid="pane-side")]
-    )
-    d.auto.SendKeys = Mock(
-        side_effect=lambda *args, **kwargs: d.site.children.append(d.main)
-    )
+    side = Node("Group", "", d.grid, aid="pane-side")
+    side.parent = d.site
+    d.site.children.extend([d.chats, d.chat_search, side])
+    d.auto.ControlFromPoint = Mock(return_value=d.site)
+    d.auto.SendKeys = Mock()
+
+    def open_chat(*args, **kwargs):
+        assert d.chat_search.Value
+        d.site.children.append(d.main)
+
+    d.auto.Click = Mock(side_effect=open_chat)
     return d
 
 
@@ -404,10 +416,53 @@ def test_normal_send_prefers_existing_group_to_contact_picker(chat_list):
     assert request == wa.WhatsAppMessage("blue team lab", "hi")
     wa.WhatsAppSender(d).send(request)
     d.start.Invoke.assert_not_called()
-    d.auto.SendKeys.assert_called_once_with("{Enter}", waitTime=0.2)
+    d.auto.Click.assert_called_once_with(287, 330, waitTime=0.15)
+    d.auto.SendKeys.assert_not_called()
     d.type_text.assert_called_once_with("hi")
     d.send.Invoke.assert_called_once()
     assert d.chat_search.Value == ""
+
+
+@pytest.mark.parametrize("second", ["Samson Jones", "Sam Cooper"])
+def test_whole_first_name_must_be_unique(chat_list, second):
+    d = chat_list
+    d.title.Name = "Sam Taylor"
+    d.editor.Name = "Type a message to Sam Taylor"
+
+    row = chat_row(d.title.Name)
+    row.parent = d.grid
+    d.grid.children[1:2] = [chat_row(second), row]
+    d.auto.ControlFromPoint.return_value = row.children[0]
+    request = wa.parse_whatsapp("open whatsapp and send hi to sam")
+    if second == "Sam Cooper":
+        with pytest.raises(DesktopError, match="Multiple"):
+            wa.WhatsAppSender(d).send(request)
+        d.auto.Click.assert_not_called()
+        d.type_text.assert_not_called()
+        d.send.Invoke.assert_not_called()
+    else:
+        wa.WhatsAppSender(d).send(request)
+        d.type_text.assert_called_once_with("hi")
+        d.send.Invoke.assert_called_once()
+    d.start.Invoke.assert_not_called()
+
+
+def test_partial_contact_name_cannot_send_to_group(chat_list):
+    d = chat_list
+    with pytest.raises(DesktopError, match="recipient"):
+        wa.WhatsAppSender(d).send(wa.WhatsAppMessage("Blue", "hi"))
+    d.type_text.assert_not_called()
+    d.send.Invoke.assert_not_called()
+
+
+def test_explicit_group_cannot_send_to_contact(chat_list):
+    d = chat_list
+    d.chat_search.Name = "Search group chats"
+    d.editor.Name = f"Type a message to {d.name}"
+    with pytest.raises(DesktopError, match="recipient"):
+        wa.WhatsAppSender(d).send(wa.WhatsAppMessage(d.name, "hi", group=True))
+    d.type_text.assert_not_called()
+    d.send.Invoke.assert_not_called()
 
 
 def test_recover_from_new_chat_picker(chat_list):
@@ -470,7 +525,9 @@ def test_explicit_group_uses_overflow_filter(chat_list):
     "issue",
     [
         "duplicate",
-        "lost focus",
+        "covered",
+        "other row",
+        "no conversation",
         "row replaced",
         "changed search",
         "wrong header",
@@ -481,12 +538,18 @@ def test_group_lookup_stops_on_change(chat_list, issue):
     d = chat_list
     if issue == "duplicate":
         d.grid.children.insert(1, d.match)
-    elif issue == "lost focus":
-        d.focus.HasKeyboardFocus = False
+    elif issue == "covered":
+        d.auto.ControlFromPoint.return_value = Node("Button", "overlay")
+    elif issue == "other row":
+        d.auto.ControlFromPoint.return_value = d.grid.children[-1]
+    elif issue == "no conversation":
+        d.auto.Click.side_effect = None
     elif issue == "row replaced":
-        d.focus.SetFocus.side_effect = lambda: d.grid.children.pop(1)
+        d.auto.ControlFromPoint.side_effect = lambda *_: d.grid.children.pop(1)
     elif issue == "changed search":
-        d.focus.SetFocus.side_effect = lambda: d.chat_search.SetValue("other query")
+        d.auto.ControlFromPoint.side_effect = lambda *_: d.chat_search.SetValue(
+            "other query"
+        )
     elif issue == "wrong header":
         d.title.Name = "Other"
     else:

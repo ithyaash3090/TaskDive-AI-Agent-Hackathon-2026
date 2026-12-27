@@ -21,6 +21,8 @@ The **sun**, **monitor** and **moon** buttons in the header select Light, System
 2. Press **Enter** in the bar to start. Keep the target visible. Use **Esc** to interrupt. Completed actions stay in effect. Handle approvals in TaskDive.
 3. Return to **Recent tasks** to see progress and outcomes. The list updates while the page is visible. Select a task to see its recorded steps and timing when available.
 
+In **New task**, press **Up** to recall commands sent to TaskDive from this page. Press **Down** to move forward and restore your draft. You can edit a recalled command before pressing **Enter**. The page keeps up to 50 commands in memory and clears them on reload.
+
 To reuse a command, expand **Save on this device** and choose **Save task**. The browser stores the full command in local storage for that site. Avoid saving sensitive details. Select a saved task to edit, remove or reopen it. Removing a saved task leaves run history intact.
 
 ## Find and inspect runs

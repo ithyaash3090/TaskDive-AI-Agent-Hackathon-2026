@@ -112,6 +112,43 @@ def test_theme_follows_system_or_remembers_override(page, site):
     assert drafts == []
 
 
+def test_command_recall_keeps_typing_and_restores_drafts(page, site):
+    root, _, drafts, _ = site
+    page.goto(root)
+    field = page.locator("#command")
+    for command in ("Open Calculator", "Open Notepad", "Open Notepad"):
+        page.locator("#new").click()
+        field.fill(command)
+        field.press("Enter")
+        expect(page.locator("dialog")).not_to_be_visible()
+
+    page.locator("#new").click()
+    field.press_sequentially("my draft")
+    field.press("Shift+ArrowUp")
+    expect(field).to_have_value("my draft")
+    field.press("End")
+    for key, expected in [
+        ("ArrowUp", "Open Notepad"),
+        ("ArrowUp", "Open Calculator"),
+        ("ArrowUp", "Open Calculator"),
+        ("ArrowDown", "Open Notepad"),
+        ("ArrowDown", "my draft"),
+    ]:
+        field.press(key)
+        expect(field).to_have_value(expected)
+
+    field.press("ArrowUp")
+    field.press_sequentially(" again")
+    field.press("ArrowUp")
+    expect(field).to_have_value("Open Notepad")
+    field.press("ArrowDown")
+    expect(field).to_have_value("Open Notepad again")
+    assert drafts == ["Open Calculator", "Open Notepad", "Open Notepad"]
+    field.press("Enter")
+    expect(page.locator("dialog")).not_to_be_visible()
+    assert drafts[-1] == "Open Notepad again"
+
+
 def test_theme_sync_keeps_task_and_search_intact(page, site):
     root, _, _, _ = site
     page.emulate_media(color_scheme="light")

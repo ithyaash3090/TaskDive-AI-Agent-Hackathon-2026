@@ -93,7 +93,13 @@ chat name in the message box and a Send button.
 For an existing group, try `Open WhatsApp and send hi to Blue Team Lab`.
 TaskDive searches chat titles first and skips message previews. Use
 `Send hi in the Blue Team Lab group on WhatsApp` to search only Groups.
-Use the complete group title. Duplicate matches stop the send.
+Use the complete group title. TaskDive opens the matching row and checks both
+the conversation header and the message box before typing.
+
+For a person, try `Open WhatsApp and send hi to Sam`. A full title wins.
+Otherwise, a unique first name can match Sam Taylor even when Samson Jones
+also appears. Two people named Sam need a surname or initials. A partial
+name cannot authorize sending to a group.
 
 **Pressing Enter on an explicit send command authorizes one real send.**
 There is no second approval. Quote messages containing the word “to”.
