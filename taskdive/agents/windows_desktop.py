@@ -80,7 +80,7 @@ WINDOW_ACTIONS = {"minimize": 6, "maximize": 3, "restore": 9}
 try:
     import _ctypes
 
-    _COM_ERRORS = (OSError, _ctypes.COMError)
+    _COM_ERRORS = (OSError, getattr(_ctypes, "COMError", OSError))
 except ImportError:
     _COM_ERRORS = (OSError,)
 
