@@ -154,16 +154,26 @@ def contact_index(query: str, names: list[str]) -> int:
     return matches[0]
 
 
-def _walk(root, depth=12, limit=400):
-    """Bound UIA scans. Do not descend into existing chat or message lists."""
+def _walk(root, depth=12, limit=2500, *, error_on_limit=False):
+    """Bound UIA scans. Do not descend into existing chat, message, or foreign document trees."""
     queue = deque([(root, 0)])
     while queue:
         if limit <= 0:
-            raise DesktopError("Too many results. Use a more specific contact name.")
+            if error_on_limit:
+                raise DesktopError(
+                    "Too many results. Use a more specific contact name."
+                )
+            return
         limit -= 1
         node, level = queue.popleft()
         yield node
         if level and node.AutomationId in {"main", "pane-side"}:
+            continue
+        if (
+            level
+            and node.ControlTypeName == "DocumentControl"
+            and not _site(node)
+        ):
             continue
         if level < depth and node.ControlTypeName not in (
             "DataGridControl",
@@ -397,7 +407,11 @@ class WhatsAppSender:
             self._check()
             if value.Value != query:
                 raise DesktopError("WhatsApp search changed. Stopped.")
-            rows = [c for c in _walk(panel) if c.ControlTypeName == "DataItemControl"]
+            rows = [
+                c
+                for c in _walk(panel, limit=1200, error_on_limit=True)
+                if c.ControlTypeName == "DataItemControl"
+            ]
             names = [r.Name for r in rows]
             if names and names == previous:
                 return rows, names
