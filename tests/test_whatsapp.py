@@ -900,3 +900,5 @@ def test_whatsapp_shortforms_and_genz_slang():
     assert parse_whatsapp_action("cut the call with mithun rn") == WhatsAppAction(
         "end_call"
     )
+    assert wa.parse_whatsapp("send hi to mithun") == wa.WhatsAppMessage("mithun", "hi")
+    assert wa.parse_whatsapp("dm mithun hi") == wa.WhatsAppMessage("mithun", "hi")
