@@ -10,7 +10,6 @@ from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt, QTimer
 from PyQt5.QtGui import (
     QColor,
     QCursor,
-    QIcon,
     QPainterPath,
     QPalette,
     QRegion,
@@ -31,7 +30,7 @@ from taskdive import AgentState
 
 from .frames import FramePreview
 from .hotkey import VK_ESCAPE, SpotlightHotkey
-from .motion import BarMotion, CommandEdit, Mark
+from .motion import BarMotion, CommandEdit, Mark, taskdive_icon
 from .overlay import TargetOverlay
 from .pill import ApprovalPill
 from .session import HudSession
@@ -137,6 +136,7 @@ class Spotlight(QWidget):
         self._drag_origin = None
         self.last_external_hwnd: int | None = None
         self.setWindowTitle("TaskDive")
+        self.setWindowIcon(taskdive_icon())
         self.command = CommandEdit()
         self.command_fields = [self.command]
         # Commands can contain private messages. History lives only in this window.
@@ -404,7 +404,7 @@ class Spotlight(QWidget):
         """Keep the shortcut registered while the command bar is dismissed."""
         self.close_button.setAccessibleName("Hide TaskDive")
         self.close_button.setToolTip("Hide TaskDive · Ctrl+Space to reopen")
-        self.tray = QSystemTrayIcon(QIcon(self.mark.grab()), self)
+        self.tray = QSystemTrayIcon(self.windowIcon(), self)
         self.tray.setToolTip("TaskDive · Ctrl+Space")
         menu = QMenu(self)
         menu.aboutToShow.connect(self.sync_appearance)
