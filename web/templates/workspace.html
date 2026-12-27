@@ -6,14 +6,28 @@
   <meta name="color-scheme" content="light dark">
   <title>Workflows · TaskDive</title>
   <link rel="icon" href="/static/workspace/mark.svg">
+  <link rel="preload" as="image" href="/static/workspace/cobalt.webp">
   <link rel="preload" href="/static/workspace/geist.woff2" as="font" type="font/woff2" crossorigin>
   <script src="/static/workspace/theme.js"></script>
   <link rel="stylesheet" href="/static/workspace/app.css">
   <script type="module" src="/static/workspace/app.js"></script>
   <script type="module" src="/static/workspace/scatter.js"></script>
+  <script type="module" src="/static/workspace/motion.js"></script>
 </head>
-<body>
+<body id="overview">
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <!-- Map the original artwork and its sampled particles together. Separate
+         lime from the blue petals, then tint the luminance without changing alpha. -->
+    <filter id="silver-red" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+      <feColorMatrix values="0 1 -1 0 0
+                             .21 .39 .40 0 0
+                             0 0 0 0 0
+                             0 0 0 1 0"/>
+      <feColorMatrix values=".38 .96 0 0 0
+                             -.50 1 0 0 0
+                             -.50 1.05 0 0 0
+                             0 0 0 1 0"/>
+    </filter>
     <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
     <symbol id="moon" viewBox="0 0 24 24"><path d="M20.8 14A9.1 9.1 0 0 1 10 3.2 9.1 9.1 0 1 0 20.8 14Z"/></symbol>
     <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2.5"/><path d="M12 17.5v3m-4 0h8"/></symbol>
@@ -24,6 +38,9 @@
     <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7"/></symbol>
+    <symbol id="up" viewBox="0 0 24 24"><path d="M12 21V4m-7 7 7-7 7 7"/></symbol>
+    <symbol id="pointer" viewBox="0 0 24 24"><path d="m4 3 6 17 2.5-7.5L20 10Z"/></symbol>
     <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.3"/><path d="m16 16 5 5"/></symbol>
     <symbol id="filter" viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
@@ -36,7 +53,12 @@
   </svg>
   <header class="top">
     <div class="bar">
-      <div class="brand"><img src="/static/workspace/mark.svg" width="33" height="33" alt="">TaskDive</div>
+      <a class="brand" href="#overview"><img src="/static/workspace/mark.svg" width="33" height="33" alt="">TaskDive</a>
+      <nav aria-label="Main">
+        <a href="#overview" aria-current="location">Overview</a>
+        <a href="#workflows">Workflows</a>
+        <a href="#activity">Activity</a>
+      </nav>
       <button id="spotlight" title="Open TaskDive">
         <span class="light"></span><span id="connection">Open TaskDive</span>
         <span class="keys" hidden><kbd>Ctrl</kbd><kbd>Space</kbd></span>
@@ -57,29 +79,45 @@
       </div>
     </div>
   </header>
+  <div class="rail" aria-hidden="true" title="Drag to scroll" hidden><span></span></div>
   <main>
-    <div class="heading">
-      <h1>Workflows</h1>
-      <button class="primary" id="new"><svg><use href="#plus"/></svg>New task</button>
-    </div>
-    <section class="shortcuts" aria-label="Quick workflows">
-      <button class="tile note" data-kind="note">
-        <span class="art"><img src="/static/workspace/note.svg" alt=""></span>
-        <span class="launch"><svg><use href="#arrow"/></svg></span>
-        <strong>Quick note</strong><span>Write in Notepad</span>
-      </button>
-      <button class="tile calc" data-kind="calc">
-        <span class="art"><img src="/static/workspace/calc.svg" alt=""></span>
-        <span class="launch"><svg><use href="#arrow"/></svg></span>
-        <strong>Calculate</strong><span>Use Calculator</span>
-      </button>
-      <button class="tile windows" data-kind="windows">
-        <span class="art"><img src="/static/workspace/windows.svg" alt=""></span>
-        <span class="launch"><svg><use href="#arrow"/></svg></span>
-        <strong>Arrange windows</strong><span>Move or resize an app</span>
-      </button>
+    <section class="hero" aria-labelledby="intro">
+      <div class="stage">
+        <div class="copy">
+          <h1 id="intro"><em>Your</em> desktop <span>in motion.</span></h1>
+          <p class="lead">Tell TaskDive what to do in plain English. Your AI agent runs locally on Windows.</p>
+          <div class="cta">
+            <button class="primary" id="new">New task<svg aria-hidden="true"><use href="#arrow"/></svg></button>
+            <a class="secondary" href="#workflows"><svg aria-hidden="true"><use href="#down"/></svg>Show workflows</a>
+          </div>
+        </div>
+        <div class="sculpture" aria-hidden="true">
+          <canvas id="liquid"></canvas>
+          <img src="/static/workspace/emblem.webp" alt="" draggable="false">
+          <canvas id="particles" hidden></canvas>
+          <span class="hint"><svg><use href="#pointer"/></svg>Move to scatter · Click to split</span>
+        </div>
+      </div>
+      <canvas id="tunnel" aria-hidden="true"></canvas>
     </section>
-    <section class="tasks" aria-label="Tasks">
+    <section id="workflows" aria-labelledby="workflow-title" tabindex="-1">
+      <div class="heading">
+        <h2 id="workflow-title">Workflows</h2>
+        <button class="text-action" id="guide">How it works<svg aria-hidden="true"><use href="#arrow"/></svg></button>
+      </div>
+      <div class="shortcuts">
+        <button class="tile note" data-kind="note">
+          <strong>Quick note</strong><span>Write in Notepad</span><svg aria-hidden="true"><use href="#arrow"/></svg>
+        </button>
+        <button class="tile calc" data-kind="calc">
+          <strong>Calculate</strong><span>Use Calculator</span><svg aria-hidden="true"><use href="#arrow"/></svg>
+        </button>
+        <button class="tile windows" data-kind="windows">
+          <strong>Arrange windows</strong><span>Move or resize an app</span><svg aria-hidden="true"><use href="#arrow"/></svg>
+        </button>
+      </div>
+    </section>
+    <section id="activity" class="tasks" aria-label="Activity" tabindex="-1">
       <div class="tools">
         <div class="views" role="group" aria-label="Task list">
           <button id="recent" aria-pressed="true"><svg><use href="#clock"/></svg>Recent tasks</button>
@@ -109,6 +147,15 @@
       <noscript>Enable JavaScript to manage tasks and connect to TaskDive.</noscript>
     </section>
   </main>
+  <footer>
+    <div class="foot">
+      <div>
+        <a class="brand" href="#overview"><img src="/static/workspace/mark.svg" width="39" height="39" alt="">TaskDive</a>
+        <p>Desktop automation that runs on your PC.</p>
+      </div>
+      <a href="#overview" class="secondary">Back to top<svg aria-hidden="true"><use href="#up"/></svg></a>
+    </div>
+  </footer>
   <dialog aria-labelledby="dialog-title">
     <header>
       <span class="app-icon"><svg><use href="#task"/></svg></span>

@@ -313,6 +313,17 @@ async function inspect(task) {
 }
 
 $("#new").onclick = () => compose();
+$("#guide").onclick = () => {
+  show("How it works", "task");
+  const steps = node("ol");
+  for (const text of [
+    "Choose a workflow or use New task to describe what you want in plain English.",
+    "Select Open in TaskDive to send a draft to the desktop bar on this PC.",
+    "Review the command and press Enter to start. Keep the app visible and press Esc to interrupt.",
+    "Select a recent task to see its status and recorded steps."
+  ]) steps.append(node("li", text));
+  $("#details").append(steps);
+};
 $("#spotlight").onclick = () => present();
 $("#dismiss").onclick = () => dialog.close();
 dialog.addEventListener("close", () => {
@@ -331,6 +342,7 @@ $("#save").onclick = () => {
     if (!persist([item, ...saved.filter(task => task.id !== item.id)])) return;
     dialog.close();
     switchView("saved");
+    $("#activity").scrollIntoView({ block: "nearest" });
     toast("Task saved on this device.");
   } catch (error) {
     message("#error", error.message);
@@ -371,3 +383,48 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) refr
 readSaved();
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 2500);
+
+// The rail is a mouse shortcut. Keep native scrolling and real anchor links.
+const rail = $(".rail");
+const links = [...document.querySelectorAll("nav a")];
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+for (const button of document.querySelectorAll(".cta > *, .tile, .foot .secondary")) {
+  button.addEventListener("pointermove", event => {
+    if (reduced.matches || event.pointerType === "touch") return;
+    const box = button.getBoundingClientRect();
+    button.style.setProperty("--pitch", 9 * (.5 - (event.clientY - box.top) / box.height) + "deg");
+    button.style.setProperty("--yaw", 7 * ((event.clientX - box.left) / box.width - .5) + "deg");
+  });
+}
+function trackScroll() {
+  const range = document.documentElement.scrollHeight - innerHeight;
+  const threshold = $(".bar").offsetHeight + Math.min(155, innerHeight * .22);
+  const atEnd = range > 0 && scrollY >= range - 1;
+  let current = "#overview";
+  if ($("#workflows").getBoundingClientRect().top <= threshold || atEnd) current = "#workflows";
+  if ($("#activity").getBoundingClientRect().top <= threshold ||
+      (atEnd && location.hash === "#activity")) current = "#activity";
+  rail.hidden = range <= 0;
+  rail.style.setProperty("--progress", (range > 0 ? 100 * scrollY / range : 0) + "%");
+  for (const link of links) {
+    if (link.hash !== current) link.removeAttribute("aria-current");
+    else if (!link.hasAttribute("aria-current")) link.setAttribute("aria-current", "location");
+  }
+}
+function scrub(event) {
+  const rect = rail.getBoundingClientRect();
+  const progress = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+  scrollTo({ top: progress * (document.documentElement.scrollHeight - innerHeight), behavior: "instant" });
+}
+rail.onpointerdown = event => {
+  if (event.button || !event.isPrimary) return;
+  rail.setPointerCapture(event.pointerId);
+  scrub(event);
+};
+rail.onpointermove = event => {
+  if (rail.hasPointerCapture(event.pointerId)) scrub(event);
+};
+window.addEventListener("scroll", trackScroll);
+window.addEventListener("resize", trackScroll);
+window.addEventListener("hashchange", trackScroll);
+new ResizeObserver(trackScroll).observe(document.body);
