@@ -164,6 +164,10 @@ def test_save_refuses_changed_target(tmp_path, change):
     "failure",
     [
         "none",
+        "desktop",
+        "multiple_selected",
+        "ambiguous_send",
+        "preview_still_open",
         "recipient",
         "draft",
         "wrong_file",
@@ -195,6 +199,25 @@ def test_attachment_verification(monkeypatch, tmp_path, failure):
             d.title.Name = "Other"
         preview = Node("Text", "other.txt" if failure == "wrong_file" else path.name)
         d.site.children = [d.main, preview, d.send]
+        if failure in {
+            "desktop",
+            "multiple_selected",
+            "ambiguous_send",
+            "preview_still_open",
+        }:
+            d.send.Name = "Send 1 selected"
+            d.site.children.extend(
+                [
+                    Node("Button", "Add file"),
+                    Node("Text", "No preview available"),
+                    Node("Edit", "Add a caption"),
+                ]
+            )
+        if failure == "multiple_selected":
+            d.send.Name = "Send 2 selected"
+            d.site.children.append(Node("Button", "Send"))
+        if failure == "ambiguous_send":
+            d.site.children.append(Node("Button", "Send"))
         if failure == "caption":
             caption = Node("Edit", "Add a caption")
             caption.Value = "other text"
@@ -203,17 +226,25 @@ def test_attachment_verification(monkeypatch, tmp_path, failure):
             d.site.children.append(Node("Text", "2 files selected"))
 
     monkeypatch.setattr(whatsapp, "choose_file", upload)
-    if failure != "uncertain":
+    if failure == "desktop":
+        d.send.Invoke.side_effect = lambda: setattr(
+            d.site, "children", [d.main, Node("Text", path.name)]
+        )
+    elif failure == "preview_still_open":
+        d.send.Invoke.side_effect = lambda: d.site.children.remove(d.send)
+    elif failure != "uncertain":
         d.send.Invoke.side_effect = lambda: setattr(d.site, "children", [d.main])
     name = "Sam" if failure == "recipient" else d.name
     sender = whatsapp.WhatsAppSender(d)
-    if failure == "none":
+    if failure in {"none", "desktop"}:
         result = sender.send_note(name, False, path, "New note")
         assert result == f"Submitted Documents/TaskDive/{path.name} to WhatsApp"
     else:
         with pytest.raises(DesktopError):
             sender.send_note(name, False, path, "New note")
-    assert d.send.Invoke.call_count == int(failure in {"none", "uncertain"})
+    assert d.send.Invoke.call_count == int(
+        failure in {"none", "desktop", "uncertain", "preview_still_open"}
+    )
 
 
 @pytest.mark.parametrize("foreign", [False, True])
