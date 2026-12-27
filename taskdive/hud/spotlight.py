@@ -99,7 +99,7 @@ QLabel[tone="error"] { color: {{danger}}; background: {{danger-bg}}; }
 QLineEdit, QPlainTextEdit { selection-background-color: {{primary}}; selection-color: white; }
 QLineEdit { font-size: 15px; border: 1px solid {{control}};
             border-radius: 8px; background: {{surface}}; padding: 10px 12px; }
-QLineEdit:focus { border-color: {{muted}}; }
+QLineEdit:focus { border-color: {{signal}}; }
 QLineEdit:disabled { background: {{canvas}}; border-color: {{line}}; }
 QPushButton { border: 1px solid transparent; border-radius: 7px;
               padding: 6px 12px; background: {{inset}}; font-weight: 600; }
@@ -162,7 +162,7 @@ class Spotlight(QWidget):
         header = QHBoxLayout(self.header)
         header.setContentsMargins(0, 0, 0, 0)
         header.setSpacing(8)
-        self.mark = Mark(self.colors["accent"])
+        self.mark = Mark(self.colors["signal"])
         self.motion = BarMotion(self)
         header.addWidget(self.mark)
         self.title = QLabel("TaskDive", objectName="title")
