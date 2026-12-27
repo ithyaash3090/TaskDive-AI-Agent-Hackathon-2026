@@ -59,6 +59,10 @@ Press **Ctrl+Space**, type a command, then press **Enter**. Live desktop
 commands run without a second TaskDive approval. **Esc** interrupts remaining
 steps. Windows permissions, account sign-in and app restrictions still apply.
 
+Use **↑** and **↓** to browse the last 50 commands from this session.
+Press **↓** past the newest one to restore your unfinished text. Recalling a
+command leaves it in the editor until you press **Enter** or click **Run**.
+
 | Command | What to expect |
 | --- | --- |
 | `Open Paint and draw a circle` | Uses the Oval tool on a blank white part of the canvas and checks the outline. |
@@ -83,8 +87,10 @@ Named controls depend on what each Windows application exposes.
 ## WhatsApp messages
 
 In the Windows command bar, `Send hi to Alex M on WhatsApp` sends immediately
-when one contact matches. **Enter authorizes the send**. Add a surname if the
-name is ambiguous. See [WhatsApp setup and matching](docs/native-hud.md#sending-a-whatsapp-message)
+when one recipient matches. **Enter authorizes the send**. For a group, use
+`Open WhatsApp and send hi to Blue Team Lab` with its full chat title or
+`Send hi in the Blue Team Lab group on WhatsApp` to restrict search to groups.
+See [WhatsApp setup and matching](docs/native-hud.md#sending-a-whatsapp-message)
 for supported interfaces and WhatsApp Web.
 
 ## Approval demo

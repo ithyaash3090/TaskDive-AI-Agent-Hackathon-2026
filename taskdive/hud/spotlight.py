@@ -3,6 +3,7 @@
 import ctypes
 import sys
 
+from collections import deque
 from contextlib import suppress
 from ctypes import wintypes
 
@@ -139,6 +140,11 @@ class Spotlight(QWidget):
         self.last_external_hwnd: int | None = None
         self.setWindowTitle("TaskDive")
         self.command = CommandEdit()
+        # Commands can contain private messages. History lives only in this window.
+        self._commands = deque(maxlen=50)
+        self._history_depth = 0
+        self._draft = ""
+        self.command.textChanged.connect(self._reset_history_cursor)
         self._panels = [(self, STYLE)]
         self.colors = None
         self.sync_appearance()
@@ -266,6 +272,14 @@ class Spotlight(QWidget):
     def eventFilter(self, obj, event):
         if event.type() in INPUT_EVENTS and self.idle_timer.isActive():
             self.idle_timer.start(IDLE_TIMEOUT_MS)
+        if (
+            obj is self.command and event.type() == QEvent.KeyPress
+            and event.modifiers() == Qt.NoModifier
+            and event.key() in (Qt.Key_Up, Qt.Key_Down)
+            and not self.session.active and not self.session.pending
+        ):
+            self._recall(1 if event.key() == Qt.Key_Up else -1)
+            return True
         if obj is self.header and self._handle_drag(event):
             return True
         return super().eventFilter(obj, event)
@@ -499,9 +513,26 @@ class Spotlight(QWidget):
         else:
             self.submit()
 
+    def _reset_history_cursor(self):
+        self._history_depth = 0
+        self._draft = ""
+
+    def _recall(self, direction):
+        depth = self._history_depth + direction
+        if not 0 <= depth <= len(self._commands):
+            return
+        draft = self._draft if self._history_depth else self.command.text()
+        # setText resets browsing just as editing or loading a workflow would.
+        self.command.setText(self._commands[-depth] if depth else draft)
+        self._history_depth = depth
+        self._draft = draft if depth else ""
+        self.command.end(False)
+
     def submit(self):
         command = self.command.text().strip()
         if command and not self.session.active:
+            if not self._commands or self._commands[-1] != command:
+                self._commands.append(command)
             self.command.setText("")
             self.session.start(command)
 

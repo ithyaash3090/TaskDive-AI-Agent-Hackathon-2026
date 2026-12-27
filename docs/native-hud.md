@@ -74,18 +74,32 @@ English menu labels. Use up to 512 characters for a Notepad insertion or a
 WhatsApp message. Copy changes the system clipboard. The controller does not
 run shell commands, delete files, submit forms or accept arbitrary coordinates.
 
+### Command history
+
+Press **Up** in the command field to recall the previous command. Press **Up**
+again for older entries or **Down** for newer ones. Moving past the newest
+entry restores your draft. Editing a recalled command starts a new draft.
+Only **Enter** or **Run** submits it, including commands that send messages.
+The bar keeps up to 50 commands in memory, including message text. Consecutive
+duplicates share an entry. Closing the app or reloading an update clears history.
+
 ### Sending a WhatsApp message
 
 Sign in to WhatsApp Desktop on Windows and leave Chats visible. If you use
 the browser, say `Send "On my way to campus" to Alex M on WhatsApp Web`.
-The desktop controller needs English accessibility labels, including a New
-chat picker, the contact name in the message box and a Send button. It uses
-the signed-in account's contacts. No shared directory or API key is required.
+The desktop controller needs English accessibility labels, including the
+chat name in the message box and a Send button.
+
+For an existing group, try `Open WhatsApp and send hi to Blue Team Lab`.
+TaskDive searches chat titles first and skips message previews. Use
+`Send hi in the Blue Team Lab group on WhatsApp` to search only Groups.
+Use the complete group title. Duplicate matches stop the send.
 
 **Pressing Enter on an explicit send command authorizes one real send.**
 There is no second approval. Quote messages containing the word “to”.
 You can also say `Open WhatsApp and send Hi to Alex Morgan`.
-TaskDive matches the beginnings of name words in order, ignoring case.
+If there is no matching chat and you didn’t specify a group, TaskDive checks
+saved contacts by matching the beginnings of name words in order, ignoring case.
 If multiple contacts match, repeat the command with a surname or more
 initials. It never picks the first result or overwrites an existing draft.
 Keep the window in front until the command finishes. If submission is

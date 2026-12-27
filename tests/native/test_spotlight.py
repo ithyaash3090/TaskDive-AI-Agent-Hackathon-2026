@@ -61,6 +61,53 @@ def test_motion_follows_task_and_settles_when_hidden(hud, qt, monkeypatch):
     assert motion.state() == motion.Stopped
 
 
+def test_arrow_history_preserves_draft_and_never_submits(hud, qt):
+    requested = []
+    hud.session.commandRequested.connect(lambda *args: requested.append(args))
+    for text in ("one", "send hi to Blue Team Lab on WhatsApp", "three", "three"):
+        enter(hud, text)
+        emit(hud, EventTopic.AGENT_STATE_CHANGED, state="COMPLETED")
+        qt.processEvents()
+    hud.hide()
+    hud.present()
+    hud.command.setText("unsent draft")
+    for key, expected in [
+        (Qt.Key_Up, "three"),
+        (Qt.Key_Up, "send hi to Blue Team Lab on WhatsApp"),
+        (Qt.Key_Up, "one"),
+        (Qt.Key_Up, "one"),
+        (Qt.Key_Down, "send hi to Blue Team Lab on WhatsApp"),
+        (Qt.Key_Down, "three"),
+        (Qt.Key_Down, "unsent draft"),
+        (Qt.Key_Down, "unsent draft"),
+    ]:
+        QTest.keyClick(hud.command, key)
+        assert hud.command.text() == expected
+        assert hud.command.cursorPosition() == len(expected)
+    assert len(requested) == 4
+    assert "Blue Team Lab" not in repr(hud.session.bus.history())
+
+
+def test_history_edits_escape_and_limit(hud, qt):
+    for i in range(52):
+        enter(hud, f"command {i}")
+        hud.session.interrupt()
+        qt.processEvents()
+    for _ in range(54):
+        QTest.keyClick(hud.command, Qt.Key_Up)
+    assert hud.command.text() == "command 2"
+    QTest.keyClicks(hud.command, " edited")
+    QTest.keyClick(hud.command, Qt.Key_Up)
+    assert hud.command.text() == "command 51"
+    QTest.keyClick(hud.command, Qt.Key_Down)
+    assert hud.command.text() == "command 2 edited"
+    QTest.keyClick(hud.command, Qt.Key_Escape)
+    QTest.keyClick(hud.command, Qt.Key_Up)
+    assert hud.command.text() == "command 51"
+    QTest.keyClick(hud.command, Qt.Key_Down)
+    assert not hud.command.text()
+
+
 def test_command_is_transient_and_scoped(hud, qt):
     requested = []
     hud.session.commandRequested.connect(lambda *args: requested.append(args))
