@@ -23,6 +23,7 @@ from taskdive.agents.desktop_language import (
     QUESTION,
     DesktopError,
     RejectedCommand,
+    correct_command_typos,
     normalize_request,
 )
 from taskdive.config import VLMConfig
@@ -519,7 +520,7 @@ def parse_direct_desktop_action(
     text = command.strip(" ,.?!").replace("’", "'")
     if not text or len(text) > 200 or not text.isprintable():
         return None
-    clean = ENDING.sub("", POLITE.sub("", text)).strip()
+    clean = correct_command_typos(ENDING.sub("", POLITE.sub("", text)).strip())
     lower = clean.lower()
     if (
         not clean

@@ -18,6 +18,7 @@ from taskdive.agents.desktop_language import (
     QUESTION,
     RejectedCommand,
     UNSAFE,
+    correct_command_typos,
 )
 from taskdive.agents.desktop_plan import (
     APPS,
@@ -68,14 +69,20 @@ class SendNote:
     web: bool = False
 
 
-_NOTEPAD_NAME = r"(?:(?:a |the )?(?:(?P<new_doc>new|fresh|blank) )?(?:note ?pad|np|notepd|text editor))"
+@dataclass(frozen=True, repr=False)
+class ClearNotepadRequest:
+    use_foreground: bool = False
+
+
+_NOTEPAD_NAME = r"(?:(?:a |the |this |my )?(?:(?:new|fresh|blank) )?(?:note ?pad|np|notepd|text editor))"
+_NOTEPAD_NAME_CAP = r"(?:(?:a |the |this |my )?(?:(?P<is_new>new|fresh|blank) )?(?:note ?pad|np|notepd|text editor))"
 _NOTEPAD_GEN_LEAD = re.compile(
-    rf"^(?:(?:open|launch|start|use|switch to|go to) )?{_NOTEPAD_NAME}"
+    rf"^(?:(?:open|launch|start|use|switch to|go to) )?{_NOTEPAD_NAME_CAP}"
     rf"(?:,? (?:and then|and|then) |, )(?P<task>.+)$",
     re.I,
 )
 _NOTEPAD_GEN_TRAIL = re.compile(
-    rf"^(?P<task>.+?)\s+(?:in|into|inside|on)\s+{_NOTEPAD_NAME}$",
+    rf"^(?P<task>.+?)\s+(?:in|into|inside|on)\s+{_NOTEPAD_NAME_CAP}$",
     re.I,
 )
 _NOTEPAD_GEN_START = re.compile(
@@ -84,13 +91,66 @@ _NOTEPAD_GEN_START = re.compile(
     r"(?:what is|who is|why is|how to|how does)\b)",
     re.I,
 )
+_NOTEPAD_CLEAR_RE = re.compile(
+    rf"^(?:"
+    rf"(?:(?:open|launch|start|switch to|go to|in|on|inside)\s+)?{_NOTEPAD_NAME}[, ]+(?:and\s+)?"
+    rf"(?:clear|erase|empty|wipe|clean|clear all|delete all|remove all)"
+    rf"(?:\s+(?:the|all|existing|current|this))?"
+    rf"(?:\s+(?:content|contents|text|words|lines|page|document|tab|everything|it|screen))*"
+    rf"|"
+    rf"(?:clear|erase|empty|wipe|clean|clear all|delete all|remove all)"
+    rf"(?:\s+(?:the|all|existing|current|this))?"
+    rf"(?:\s+(?:content|contents|text|words|lines|page|document|tab|everything|it|screen))*"
+    rf"\s+(?:in|inside|on|from|of)\s+{_NOTEPAD_NAME}"
+    rf"|"
+    rf"(?:clear|erase|empty|wipe|clean)\s+{_NOTEPAD_NAME}"
+    rf")$",
+    re.I,
+)
+_NOTEPAD_DETERMINISTIC_RE = re.compile(
+    r"^(?:select all|copy|undo|redo|new tab|next tab|previous tab|"
+    r"maximize|minimize|restore|snap left|snap right|scroll up|scroll down|"
+    r"(?:click|press|open|close|switch)\b.*)$",
+    re.I,
+)
+
+
+def parse_notepad_clear(
+    command: str, *, foreground: int | None = None
+) -> list[ClearNotepadRequest] | None:
+    """Clear text inside a running or focused Notepad window without file operations."""
+    if not command or len(command) > 800 or not command.isprintable():
+        return None
+    text = correct_command_typos(
+        POLITE.sub("", command.strip()).strip(" .!?").replace("’", "'")
+    )
+    if not text or re.search(
+        r"\b(?:no|not|never|don'?t|can'?t|won'?t|unless|without|file|folder)\b",
+        text,
+        re.I,
+    ):
+        return None
+    if _NOTEPAD_CLEAR_RE.fullmatch(text):
+        return [ClearNotepadRequest(use_foreground=False)]
+    if foreground and re.fullmatch(
+        r"(?:(?:in|on)\s+(?:this|the current)\s+(?:app|window)[, ]+)?"
+        r"(?:clear|erase|empty|wipe|clean)"
+        r"(?:\s+(?:the|all|existing|current|this))?"
+        r"\s+(?:content|contents|text|words|lines|page|document|everything|screen)",
+        text,
+        re.I,
+    ):
+        return [ClearNotepadRequest(use_foreground=True)]
+    return None
 
 
 def parse_notepad_generate(command: str) -> list[Action | NotepadWriteRequest] | None:
     """Route open-ended/creative writing aimed at Notepad to local Qwen + direct typing."""
     if not command or len(command) > 800 or not command.isprintable():
         return None
-    text = POLITE.sub("", command.strip()).strip(" .!?").replace("’", "'")
+    text = correct_command_typos(
+        POLITE.sub("", command.strip()).strip(" .!?").replace("’", "'")
+    )
     if (
         not text
         or re.search(
@@ -104,27 +164,27 @@ def parse_notepad_generate(command: str) -> list[Action | NotepadWriteRequest] |
         or re.match(r"^(?:how do i|what happens if)\b", text, re.I)
     ):
         return None
-    match = _NOTEPAD_GEN_LEAD.fullmatch(text) or _NOTEPAD_GEN_TRAIL.fullmatch(text)
+    lead_match = _NOTEPAD_GEN_LEAD.fullmatch(text)
+    trail_match = _NOTEPAD_GEN_TRAIL.fullmatch(text)
+    match = lead_match or trail_match
     if not match:
         return None
     task = match.group("task").strip()
-    new_doc = bool(match.group("new_doc"))
+    new_doc = bool(match.group("is_new"))
     # Explicit quotes stay strictly literal.
     if re.search(
-        r"""^(?:type|write|insert|enter|jot down|note down)\b\s*:?\s*["“']""",
+        r"""^(?:(?:type|write|insert|enter|jot down|note down)\b\s*:?\s*)?["“']""",
         task,
         re.I,
     ):
         return None
-    # Repetition requests expand deterministically without LLM calls.
+    # Repetition and clear/edit commands stay deterministic.
     stripped_body = re.sub(
         r"^(?:type(?: out)?|write(?: down)?|insert|enter|jot down|note down)\s*:?\s+",
         "",
         task,
         flags=re.I,
     ).strip()
-    if _REPEAT_TEXT_RE.fullmatch(stripped_body):
-        return None
     # A topic after "about" asks for prose, even without a genre or word count.
     topic = re.fullmatch(
         r"(?:say|tell(?: me)?|write|type)(?: something| a few words)? about (.+)",
@@ -133,8 +193,11 @@ def parse_notepad_generate(command: str) -> list[Action | NotepadWriteRequest] |
     )
     if topic:
         task = "write a short paragraph about " + topic[1]
-    if not _NOTEPAD_GEN_START.search(task):
+    if _REPEAT_TEXT_RE.fullmatch(stripped_body) or _NOTEPAD_DETERMINISTIC_RE.fullmatch(
+        task
+    ):
         return None
+    has_start_verb = bool(_NOTEPAD_GEN_START.search(task))
     is_generative = (
         bool(_CREATIVE_WRITE_RE.search(task))
         or bool(
@@ -146,8 +209,15 @@ def parse_notepad_generate(command: str) -> list[Action | NotepadWriteRequest] |
             )
         )
         or bool(re.match(r"^(?:write|make|create)\s+(?:a|an|some|\d+)\b", task, re.I))
+        or (
+            bool(trail_match)
+            and not re.match(
+                r"^(?:type|write|insert|enter|jot down|note down)\b", task, re.I
+            )
+            and len(task.split()) >= 2
+        )
     )
-    if not is_generative:
+    if (lead_match and not has_start_verb) or not is_generative:
         return None
     prompt = re.sub(r"^(?:type(?: out)?|insert|enter)\s+", "", task, flags=re.I).strip()
     if re.fullmatch(r"(?:about\s+(?:your ?self|ur ?self)(?:\s+.*)?)", prompt, re.I):
@@ -236,7 +306,8 @@ class ViewCommand:
 _VIEW = {
     "zoom in": "ctrl+=", "zoom out": "ctrl+-", "reset zoom": "ctrl+0",
     "page up": "pageup", "page down": "pagedown", "next tab": "ctrl+tab",
-    "previous tab": "ctrl+shift+tab",
+    "previous tab": "ctrl+shift+tab", "close tab": "ctrl+w",
+    "close this tab": "ctrl+w", "close current tab": "ctrl+w",
 }
 
 
@@ -356,6 +427,9 @@ def desktop_steps(command, enclave, *, foreground=None):
     workflow = _note_workflow(command, enclave)
     if workflow:
         return workflow
+    clear_steps = parse_notepad_clear(command, foreground=foreground)
+    if clear_steps:
+        return clear_steps
     gen_steps = parse_notepad_generate(command)
     if gen_steps:
         return gen_steps
