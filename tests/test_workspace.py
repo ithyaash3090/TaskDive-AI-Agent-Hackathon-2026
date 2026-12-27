@@ -302,6 +302,130 @@ def test_workflow_navigation_and_cursor_scroll(page, site):
     assert not drafts
 
 
+def test_mobile_navigation_preserves_focus_until_activation(page, site):
+    root, _, drafts, _ = site
+    page.set_viewport_size({"width": 320, "height": 740})
+    page.goto(root)
+    toggle = page.get_by_role("button", name="Navigation")
+    menu = page.get_by_role("navigation", name="Main")
+    toggle.click()
+    page.keyboard.press("Tab")
+    expect(menu.get_by_role("link", name="Overview")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(toggle).to_be_focused()
+    expect(menu).to_be_hidden()
+    toggle.click()
+    menu.get_by_role("link", name="Activity").click()
+    expect(menu).to_be_hidden()
+    expect(page.locator("#activity")).to_be_focused()
+    expect(page.locator("#query")).to_be_in_viewport()
+    toggle.click()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    expect(menu).to_be_hidden()
+    expect(page.locator("#workflows")).to_be_focused()
+    expect(page.locator(".tile.note")).to_be_in_viewport()
+    assert not drafts
+
+
+def test_manual_motion_setting_and_system_preference(page, site):
+    root, _, drafts, _ = site
+    page.emulate_media(reduced_motion="no-preference")
+    page.goto(root)
+    motion = page.get_by_role("button", name="Motion effects")
+    expect(page.locator(".tile .lines")).to_have_count(3)
+    expect(page.locator("#particles")).to_be_visible()
+    motion.click()
+    expect(page.locator("#particles")).to_be_hidden()
+    expect(page.locator(".sculpture img")).to_be_visible()
+    page.reload()
+    expect(motion).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("html")).to_have_css("scroll-behavior", "auto")
+    motion.click()
+    expect(page.locator("#particles")).to_be_visible()
+    page.emulate_media(reduced_motion="reduce")
+    expect(motion).to_be_hidden()
+    expect(page.locator("#particles")).to_be_hidden()
+    page.emulate_media(reduced_motion="no-preference")
+    expect(motion).to_have_attribute("aria-pressed", "true")
+    assert not drafts
+
+
+def test_workflow_previews_match_only_valid_drafts(page, site):
+    root, _, drafts, _ = site
+    page.goto(root)
+    preview = page.locator("#preview")
+    page.locator(".tile.windows").click()
+    page.locator("#application").select_option(label="Paint")
+    page.locator("#position").select_option("maximize")
+    expect(preview).to_have_text("Maximize Paint")
+    page.keyboard.press("Escape")
+    page.locator(".tile.note").click()
+    expect(preview).to_be_hidden()
+    page.locator("#command").fill("Buy milk")
+    expect(preview).to_have_text('Open Notepad and type "Buy milk"')
+    page.keyboard.press("Escape")
+    page.locator(".tile.calc").click()
+    page.locator("#command").fill("7 × 6")
+    expect(preview).to_have_text("Open Calculator and calculate 7*6")
+    page.locator("#command").fill("7 / 0")
+    expect(preview).to_be_hidden()
+    assert not drafts
+    page.locator("#command").fill("7 ÷ 2")
+    expected = preview.inner_text()
+    page.keyboard.press("Enter")
+    expect(page.locator("dialog")).to_be_hidden()
+    assert drafts == [expected] == ["Open Calculator and calculate 7/2"]
+
+
+def test_keyboard_shortcuts_examples_and_filter_reset(page, site):
+    root, store, drafts, _ = site
+    for index, name in enumerate(["Notepad", "Calculator"]):
+        store.record_run(
+            AuditRunRecord(run_id=str(index), command=name, status="COMPLETED")
+        )
+    page.goto(root)
+    page.keyboard.press("Control+k")
+    page.get_by_role("button", name="Open File Explorer").click()
+    expect(page.locator("#command")).to_have_value("Open File Explorer")
+    expect(page.locator("#command")).to_be_focused()
+    expect(page.locator("#length")).to_have_text("18 / 800")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Control+/")
+    expect(page.locator("#query")).to_be_focused()
+    page.locator("#query").fill("note")
+    page.locator("#status").select_option("completed")
+    expect(page.locator("#filter-name")).to_have_text("Completed")
+    expect(page.locator("#result-count")).to_have_text("1 match")
+    page.get_by_role("button", name="Reset filters").click()
+    expect(page.locator(".row")).to_have_count(2)
+    expect(page.locator("#query")).to_be_focused()
+    expect(page.locator("#filter-name")).to_have_text("All statuses")
+    page.get_by_role("button", name="Keyboard shortcuts").click()
+    expect(page.get_by_role("dialog")).to_contain_text("Search tasks")
+    assert not drafts
+
+
+def test_activity_keeps_keyboard_position_when_new_tasks_arrive(page, site):
+    root, store, drafts, state = site
+    for index in range(12):
+        store.record_run(
+            AuditRunRecord(run_id=str(index), command=f"Task {index}", status="COMPLETED")
+        )
+    page.goto(root)
+    rows = page.locator(".row")
+    expect(rows).to_have_count(10)
+    page.get_by_role("button", name="Show more").click()
+    expect(rows.nth(10)).to_be_focused()
+    original = rows.nth(10).get_attribute("data-task-id")
+    state["active"] = AuditRunRecord(run_id="live", command="New task").model_dump()
+    expect(rows).to_have_count(13, timeout=6000)
+    expect(rows.nth(11)).to_have_attribute("data-task-id", original)
+    expect(rows.nth(11)).to_be_focused()
+    assert not drafts
+
+
 def test_artwork_impulse_ripple_and_scroll_settle(page, site):
     root, _, drafts, _ = site
     page.set_viewport_size({"width": 1280, "height": 760})
@@ -432,3 +556,82 @@ def test_live_status_ledger_retry_filter_and_details(page, site):
     expect(page.locator("#notice")).to_be_visible(timeout=6000)
     expect(page.locator(".row")).to_be_visible()
     expect(page.locator("#notice")).to_be_hidden(timeout=6000)
+
+
+@pytest.mark.parametrize("width,height", [(1366, 768), (1440, 900)])
+def test_workflow_names_above_fold_on_laptops(page, site, width, height):
+    root, _, drafts, _ = site
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(root)
+    page.evaluate("document.fonts.ready")
+    names = page.locator(".tile strong")
+    expect(names).to_have_count(3)
+    for name in names.all():
+        expect(name).to_be_in_viewport(ratio=1)
+    assert not drafts
+
+
+def test_inspector_selection_tracks_filter_and_keyboard(page, site):
+    root, store, drafts, _ = site
+    page.set_viewport_size({"width": 1100, "height": 780})
+    for i, status in enumerate(["COMPLETED", "FAILED"]):
+        store.record_run(
+            AuditRunRecord(
+                run_id=f"entry-{i}",
+                command="Desktop task",
+                created_at_utc=f"2026-02-12T12:12:0{i}Z",
+                status=status,
+            )
+        )
+    store.record_step(
+        AuditStepRecord(
+            run_id="entry-0", step_id="read", intent="Read total",
+            action_type="read", latency_ms=18,
+        )
+    )
+    page.goto(root)
+    inspector = page.get_by_role("complementary", name="Run details")
+    rows = page.locator(".row")
+    expect(inspector).to_contain_text("No steps recorded")
+    expect(page.locator(".day")).to_have_count(1)
+    times = rows.locator("time").all_text_contents()
+    assert len(set(times)) == 2
+    row = rows.first.bounding_box()
+    assert inspector.bounding_box()["x"] >= row["x"] + row["width"]
+    expect(inspector).to_have_css("position", "sticky")
+    rows.first.press("ArrowDown")
+    expect(rows.last).to_be_focused()
+    expect(inspector).to_contain_text("Read total")
+    page.get_by_role("button", name="Newer run").click()
+    expect(rows.first).to_have_attribute("aria-pressed", "true")
+    expect(inspector).to_contain_text("No steps recorded")
+    page.locator("#status").select_option("completed")
+    expect(inspector).to_contain_text("18 ms")
+    page.locator("#query").fill("missing")
+    expect(inspector).to_be_hidden()
+    page.get_by_text("Clear filters").click()
+    expect(inspector).to_be_visible()
+    page.locator("#saved").click()
+    expect(inspector).to_be_hidden()
+    assert not drafts
+
+
+def test_mobile_run_details_and_resize_never_replace_a_draft(page, site):
+    root, store, drafts, _ = site
+    store.record_run(AuditRunRecord(run_id="run", command="Desktop task", status="FAILED"))
+    page.set_viewport_size({"width": 320, "height": 740})
+    page.goto(root)
+    expect(page.locator("#inspector")).to_be_hidden()
+    expect(page.locator(".row > svg")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator(".row").click()
+    expect(page.get_by_role("dialog")).to_contain_text("No steps recorded")
+    page.set_viewport_size({"width": 1280, "height": 720})
+    expect(page.get_by_role("dialog")).to_be_hidden()
+    expect(page.locator("#inspector")).to_be_visible()
+    page.locator("#add-task").click()
+    page.locator("#command").fill("Open Calculator")
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.set_viewport_size({"width": 1024, "height": 800})
+    expect(page.locator("#command")).to_have_value("Open Calculator")
+    assert not drafts

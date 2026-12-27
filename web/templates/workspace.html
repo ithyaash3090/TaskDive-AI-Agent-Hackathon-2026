@@ -9,10 +9,10 @@
   <link rel="preload" as="image" href="/static/workspace/cobalt.webp">
   <link rel="preload" href="/static/workspace/geist.woff2" as="font" type="font/woff2" crossorigin>
   <script src="/static/workspace/theme.js"></script>
-  <link rel="stylesheet" href="/static/workspace/app.css">
-  <script type="module" src="/static/workspace/app.js"></script>
-  <script type="module" src="/static/workspace/scatter.js"></script>
-  <script type="module" src="/static/workspace/motion.js"></script>
+  <link rel="stylesheet" href="/static/workspace/app.css?v=4">
+  <script type="module" src="/static/workspace/app.js?v=4"></script>
+  <script type="module" src="/static/workspace/scatter.js?v=2"></script>
+  <script type="module" src="/static/workspace/motion.js?v=2"></script>
 </head>
 <body id="overview">
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -50,32 +50,44 @@
     <symbol id="task" viewBox="0 0 24 24"><path d="m13 2-10 12h8l-1 8 11-13h-9z"/></symbol>
     <symbol id="bookmark" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4.5L5 21z"/></symbol>
     <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="menu" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.83c-.8.27-1 1-1 1.67M12 17h.01"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="motion" viewBox="0 0 24 24"><path d="m2 8 4-4m-4 9L11 4m11 12-4 4m4-9-9 9"/><circle cx="12" cy="12" r="4"/></symbol>
+    <symbol id="trace" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
   </svg>
+  <a class="skip" href="#workflows">Skip to workflows</a>
   <header class="top">
     <div class="bar">
       <a class="brand" href="#overview"><img src="/static/workspace/mark.svg" width="33" height="33" alt="">TaskDive</a>
-      <nav aria-label="Main">
-        <a href="#overview" aria-current="location">Overview</a>
-        <a href="#workflows">Workflows</a>
-        <a href="#activity">Activity</a>
-      </nav>
-      <button id="spotlight" title="Open TaskDive">
+      <button id="spotlight" title="Open TaskDive" aria-keyshortcuts="Control+Space">
         <span class="light"></span><span id="connection">Open TaskDive</span>
         <span class="keys" hidden><kbd>Ctrl</kbd><kbd>Space</kbd></span>
       </button>
-      <div class="themes" role="radiogroup" aria-label="Appearance">
-        <label title="Light theme">
-          <input type="radio" name="theme" value="light" aria-label="Light theme">
-          <svg aria-hidden="true"><use href="#sun"/></svg>
-        </label>
-        <label title="System theme">
-          <input type="radio" name="theme" value="system" aria-label="System theme" checked>
-          <svg aria-hidden="true"><use href="#monitor"/></svg>
-        </label>
-        <label title="Dark theme">
-          <input type="radio" name="theme" value="dark" aria-label="Dark theme">
-          <svg aria-hidden="true"><use href="#moon"/></svg>
-        </label>
+      <button id="menu-toggle" aria-label="Navigation" aria-expanded="false" aria-controls="navigation">
+        <svg aria-hidden="true"><use href="#menu"/></svg>
+      </button>
+      <div id="navigation">
+        <nav aria-label="Main">
+          <a href="#overview" aria-current="location">Overview</a>
+          <a href="#workflows">Workflows</a>
+          <a href="#activity">Activity</a>
+        </nav>
+        <div class="themes" role="radiogroup" aria-label="Appearance">
+          <label title="Light theme">
+            <input type="radio" name="theme" value="light" aria-label="Light theme">
+            <svg aria-hidden="true"><use href="#sun"/></svg>
+          </label>
+          <label title="System theme">
+            <input type="radio" name="theme" value="system" aria-label="System theme">
+            <svg aria-hidden="true"><use href="#monitor"/></svg>
+          </label>
+          <label title="Dark theme">
+            <input type="radio" name="theme" value="dark" aria-label="Dark theme">
+            <svg aria-hidden="true"><use href="#moon"/></svg>
+          </label>
+        </div>
       </div>
     </div>
   </header>
@@ -84,18 +96,24 @@
     <section class="hero" aria-labelledby="intro">
       <div class="stage">
         <div class="copy">
-          <h1 id="intro"><em>Your</em> desktop <span>in motion.</span></h1>
-          <p class="lead">Tell TaskDive what to do in plain English. Your AI agent runs locally on Windows.</p>
+          <p class="eyebrow">Local AI agent</p>
+          <h1 id="intro">Your desktop<br> <em>in motion.</em></h1>
+          <p class="lead">Describe a task in plain English. <span>TaskDive runs it locally on your Windows PC.</span></p>
           <div class="cta">
-            <button class="primary" id="new">New task<svg aria-hidden="true"><use href="#arrow"/></svg></button>
-            <a class="secondary" href="#workflows"><svg aria-hidden="true"><use href="#down"/></svg>Show workflows</a>
+            <button class="primary" id="new" title="New task (Ctrl+K)" aria-keyshortcuts="Control+k"><svg aria-hidden="true"><use href="#plus"/></svg>New task</button>
+            <a class="secondary" href="#workflows">Show workflows<svg aria-hidden="true"><use href="#down"/></svg></a>
           </div>
         </div>
         <div class="sculpture" aria-hidden="true">
           <canvas id="liquid"></canvas>
           <img src="/static/workspace/emblem.webp" alt="" draggable="false">
           <canvas id="particles" hidden></canvas>
-          <span class="hint"><svg><use href="#pointer"/></svg>Move to scatter · Click to split</span>
+        </div>
+        <div class="art-tools">
+          <span class="hint" aria-hidden="true"><svg><use href="#pointer"/></svg>Move to scatter<span>·</span>Click to split</span>
+          <button id="effects" type="button" aria-label="Motion effects" aria-pressed="true">
+            <svg aria-hidden="true"><use href="#motion"/></svg>Motion<span></span>
+          </button>
         </div>
       </div>
       <canvas id="tunnel" aria-hidden="true"></canvas>
@@ -103,31 +121,40 @@
     <section id="workflows" aria-labelledby="workflow-title" tabindex="-1">
       <div class="heading">
         <h2 id="workflow-title">Workflows</h2>
-        <button class="text-action" id="guide">How it works<svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <button class="text-action" id="guide"><svg aria-hidden="true"><use href="#help"/></svg>How it works</button>
       </div>
       <div class="shortcuts">
         <button class="tile note" data-kind="note">
-          <strong>Quick note</strong><span>Write in Notepad</span><svg aria-hidden="true"><use href="#arrow"/></svg>
+          <span class="index" aria-hidden="true">01</span>
+          <strong>Quick note</strong><span>Write in Notepad</span><svg class="launch" aria-hidden="true"><use href="#arrow"/></svg>
         </button>
         <button class="tile calc" data-kind="calc">
-          <strong>Calculate</strong><span>Use Calculator</span><svg aria-hidden="true"><use href="#arrow"/></svg>
+          <span class="index" aria-hidden="true">02</span>
+          <strong>Calculate</strong><span>Use Calculator</span><svg class="launch" aria-hidden="true"><use href="#arrow"/></svg>
         </button>
         <button class="tile windows" data-kind="windows">
-          <strong>Arrange windows</strong><span>Move or resize an app</span><svg aria-hidden="true"><use href="#arrow"/></svg>
+          <span class="index" aria-hidden="true">03</span>
+          <strong>Arrange windows</strong><span>Move or resize an app</span><svg class="launch" aria-hidden="true"><use href="#arrow"/></svg>
         </button>
       </div>
     </section>
-    <section id="activity" class="tasks" aria-label="Activity" tabindex="-1">
+    <section id="activity" class="tasks" aria-labelledby="activity-title" tabindex="-1">
+      <div class="heading">
+        <h2 id="activity-title">Activity</h2>
+        <button id="add-task" class="text-action"><svg aria-hidden="true"><use href="#plus"/></svg>Create task</button>
+      </div>
       <div class="tools">
         <div class="views" role="group" aria-label="Task list">
           <button id="recent" aria-pressed="true"><svg><use href="#clock"/></svg>Recent tasks</button>
           <button id="saved" aria-pressed="false"><svg><use href="#bookmark"/></svg>Saved<span id="count" hidden></span></button>
         </div>
         <div class="controls">
-          <label class="search"><svg><use href="#search"/></svg>
-            <input type="search" id="query" placeholder="Search tasks" aria-label="Search tasks" autocomplete="off" maxlength="100">
+          <label class="search"><svg aria-hidden="true"><use href="#search"/></svg>
+            <input type="search" id="query" placeholder="Search tasks" aria-label="Search tasks" aria-keyshortcuts="Control+/" title="Search tasks (Ctrl+/)" autocomplete="off" maxlength="100">
           </label>
-          <label class="filter" title="Filter by status"><svg><use href="#filter"/></svg>
+          <label class="filter" title="Filter by status"><svg aria-hidden="true"><use href="#filter"/></svg>
+            <span id="filter-name" aria-hidden="true">All statuses</span>
+            <svg aria-hidden="true"><use href="#chevron"/></svg>
             <select id="status" aria-label="Filter by status">
               <option value="">All statuses</option>
               <option value="running">In progress</option>
@@ -138,12 +165,27 @@
           </label>
         </div>
       </div>
+      <div class="results" hidden>
+        <span id="result-count" role="status"></span><button class="text-action" id="reset">Reset filters</button>
+      </div>
       <p id="notice" role="alert" hidden></p>
-      <div class="rows" id="list"></div>
+      <div class="history">
+        <div class="ledger">
+          <div class="rows" id="list"></div>
+          <button id="more" class="secondary" hidden>Show more</button>
+        </div>
+        <aside id="inspector" aria-labelledby="inspector-title" hidden>
+          <div class="inspection-bar">
+            <h3 id="inspector-title"><svg aria-hidden="true"><use href="#trace"/></svg>Run details</h3>
+            <button id="newer" aria-label="Newer run" title="Newer run"><svg aria-hidden="true"><use href="#up"/></svg></button>
+            <button id="older" aria-label="Older run" title="Older run"><svg aria-hidden="true"><use href="#down"/></svg></button>
+          </div>
+          <div id="details" aria-live="polite"></div>
+        </aside>
+      </div>
       <div class="empty" hidden>
         <svg><use href="#task"/></svg><h2></h2><p></p><button class="secondary"></button>
       </div>
-      <button id="more" class="secondary" hidden>Show more</button>
       <noscript>Enable JavaScript to manage tasks and connect to TaskDive.</noscript>
     </section>
   </main>
@@ -151,7 +193,12 @@
     <div class="foot">
       <div>
         <a class="brand" href="#overview"><img src="/static/workspace/mark.svg" width="39" height="39" alt="">TaskDive</a>
-        <p>Desktop automation that runs on your PC.</p>
+        <p><svg aria-hidden="true"><use href="#lock"/></svg>Runs on this PC</p>
+      </div>
+      <div class="foot-links">
+        <a href="#workflows">Workflows</a>
+        <a href="#activity">Activity</a>
+        <button id="shortcuts">Keyboard shortcuts</button>
       </div>
       <a href="#overview" class="secondary">Back to top<svg aria-hidden="true"><use href="#up"/></svg></a>
     </div>
@@ -165,6 +212,13 @@
     <form id="editor">
       <label id="prompt" for="command">Task</label>
       <textarea id="command" rows="3" required autocomplete="off" spellcheck="false" aria-describedby="hint"></textarea>
+      <div class="draft-tools" hidden>
+        <div id="examples"></div>
+        <div id="draft-info" hidden>
+          <span id="recall-hint"><kbd>↑</kbd> <kbd>↓</kbd> Previous drafts</span>
+          <span id="length"></span>
+        </div>
+      </div>
       <div id="arrange" hidden>
         <label>Open app<select id="application">
           <option>Notepad</option><option>Calculator</option><option>File Explorer</option>
@@ -175,6 +229,11 @@
           <option value="left">Left half</option><option value="right">Right half</option>
           <option value="maximize">Maximize</option><option value="restore">Restore</option>
         </select></label>
+      </div>
+      <div class="preview" hidden>
+        <span>Command preview</span>
+        <output id="preview" aria-live="off"></output>
+        <div id="placeholder"></div>
       </div>
       <p class="caption" id="hint"></p>
       <details id="save-info">
@@ -187,7 +246,7 @@
         <button type="submit" class="primary">Open in TaskDive<svg><use href="#arrow"/></svg></button>
       </div>
     </form>
-    <div id="details" hidden></div>
+    <div id="panel" hidden></div>
     <p role="alert" id="error" hidden></p>
   </dialog>
   <div class="toast" role="status" hidden></div>

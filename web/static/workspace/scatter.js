@@ -2,7 +2,7 @@
 const canvas = document.querySelector("#particles");
 const image = document.querySelector(".sculpture img");
 const ctx = canvas.getContext("2d");
-const reduced = matchMedia("(prefers-reduced-motion: reduce), (forced-colors: active)");
+import { still as reduced } from "./effects.js";
 const width = 1260, height = 1000, side = 660;
 const left = (width - side) / 2, top = (height - side) / 2;
 canvas.width = width;

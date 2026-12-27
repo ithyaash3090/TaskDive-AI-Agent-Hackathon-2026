@@ -1,14 +1,19 @@
+import { still } from "./effects.js";
+
 const $ = (selector) => document.querySelector(selector);
 const dialog = $("dialog"), prompt = $("#command"), editor = $("#editor");
+const split = matchMedia("(min-width: 900px)");
+const inspector = $("#inspector"), panel = $("#panel");
 const storageKey = "taskdive.saved.v1";
 const types = {
-  task: ["New task", "What should TaskDive do?", "Open File Explorer"],
+  task: ["New task", "What should TaskDive do?", "Describe a task or choose an example"],
   note: ["Quick note", "Note text", "Pick up the parcel after work"],
   calc: ["Calculate", "Expression", "24 × 34"],
   windows: ["Arrange windows"]
 };
 let tasks = [], saved = [], spotlight = {}, view = "recent", limit = 10;
-let kind, editing, selected, toastTimer, requestNumber = 0;
+let kind, editing, toastTimer, requestNumber = 0;
+let visibleRuns = [], selected, detailRequest;
 // Commands can contain private messages. Keep recall local to this page.
 const commands = [];
 let historyDepth = 0, draft = "";
@@ -91,32 +96,38 @@ function status(task) {
   if (state === "AWAITING_APPROVAL") return ["Needs approval", "running"];
   return [state.charAt(0) + state.slice(1).toLowerCase().replaceAll("_", " "), "running"];
 }
-function badge(task) {
+function badge(task, className = "badge") {
   const [label, tone] = status(task);
-  const el = node("span", label, "badge " + tone);
+  const el = node("span", label, className + " " + tone);
   el.prepend(icon(task.status === "AWAITING_APPROVAL" ? "clock" : tone));
   return el;
 }
-function stamp(created) {
-  const date = new Date(created), today = new Date(), yesterday = new Date();
+function dayLabel(date) {
+  const today = new Date(), yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  let day = date.toLocaleDateString(undefined, {
+  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return date.toLocaleDateString(undefined, {
     month: "short", day: "numeric", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric"
   });
-  if (date.toDateString() === today.toDateString()) day = "Today";
-  if (date.toDateString() === yesterday.toDateString()) day = "Yesterday";
-  const time = node("time", day + " · " + date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+}
+function stamp(created, compact = false) {
+  const date = new Date(created);
+  const clock = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  const time = node("time", compact ? clock : dayLabel(date) + " · " + clock);
   time.dateTime = created;
+  time.title = date.toLocaleString();
   return time;
 }
 function row(task) {
   const isSaved = view === "saved";
   const el = button("", () => isSaved ? compose("task", task) : inspect(task), "row");
+  el.dataset.taskId = task.id;
   const type = taskType(task.name);
   const app = node("span", "", "app-icon " + type);
   app.append(icon(type));
   const title = node("span", "", "title");
-  title.append(node("span", task.name), stamp(task.created));
+  title.append(node("span", task.name), stamp(task.created, !isSaved));
   el.append(app, title);
   if (!isSaved) el.append(badge(task));
   el.append(icon("next"));
@@ -129,20 +140,46 @@ function render() {
   $(".filter").hidden = isSaved;
   $(".filter").classList.toggle("active", !!filter);
   $(".filter").title = filter ? $("#status").selectedOptions[0].text : "Filter by status";
+  $("#filter-name").textContent = $("#status").selectedOptions[0].text;
   const matches = (isSaved ? saved : tasks).filter(task =>
     task.name.toLowerCase().includes(query) && (!filter || status(task)[1] === filter));
-  const focusIndex = [...$("#list").children].indexOf(document.activeElement);
-  $("#list").replaceChildren(...matches.slice(0, limit).map(row));
-  if (focusIndex >= 0) $("#list").children[focusIndex]?.focus({ preventScroll: true });
+  const filtered = query || filter;
+  $(".results").hidden = !filtered || !matches.length;
+  $("#result-count").textContent = matches.length + (matches.length === 1 ? " match" : " matches");
+  // Incoming tasks can reorder the list during keyboard navigation.
+  const focused = document.activeElement?.dataset.taskId;
+  const items = matches.slice(0, limit);
+  visibleRuns = isSaved ? [] : items;
+  const list = document.createDocumentFragment();
+  let day;
+  const rows = items.map(task => {
+    const label = dayLabel(new Date(task.created));
+    if (!isSaved && day !== label) {
+      day = label;
+      list.append(node("h3", day, "day"));
+    }
+    const entry = row(task);
+    list.append(entry);
+    return entry;
+  });
+  $("#list").replaceChildren(list);
+  syncInspection();
+  if (focused) {
+    const restore = rows.find(el => el.dataset.taskId === focused);
+    (restore || $("#query")).focus({ preventScroll: true });
+  }
   $("#more").hidden = matches.length <= limit;
   $(".empty").hidden = matches.length > 0;
   if (matches.length) return;
-  const filtered = query || filter;
   $(".empty h2").textContent = filtered ? "No matching tasks" : isSaved ? "No saved tasks" : "No tasks yet";
   $(".empty p").textContent = filtered ? "Try another search or clear the filters." : isSaved
     ? "Save a task on this device to use it again." : "Choose a workflow or start with your own task.";
   $(".empty button").textContent = filtered ? "Clear filters" : "New task";
-  $(".empty button").onclick = () => filtered ? switchView(view) : compose();
+  $(".empty button").onclick = filtered ? resetFilters : () => compose();
+}
+function resetFilters() {
+  switchView(view);
+  $("#query").focus({ preventScroll: true });
 }
 function switchView(next) {
   view = next;
@@ -164,10 +201,6 @@ async function refresh() {
     spotlight = data.spotlight;
     message("#notice");
     if (changed || !$("#list").children.length && $(".empty").hidden) render();
-    if (changed && selected && dialog.open) {
-      const currentTask = tasks.find(item => item.id === selected.id);
-      if (currentTask && currentTask.status !== selected.status) inspect(currentTask);
-    }
   } catch {
     if (current !== requestNumber) return;
     spotlight = {};
@@ -185,8 +218,8 @@ function show(title, type, form = false) {
   $("dialog .app-icon").className = "app-icon " + type;
   $("dialog .app-icon").replaceChildren(icon(type));
   editor.hidden = !form;
-  $("#details").hidden = form;
-  $("#details").replaceChildren();
+  panel.hidden = form;
+  panel.replaceChildren();
   if (!dialog.open) dialog.showModal();
 }
 function compose(type = "task", task = null) {
@@ -206,6 +239,7 @@ function compose(type = "task", task = null) {
   $("#hint").textContent = windows ? "Choose an app that’s already open. Review the command in TaskDive."
     : "Review the command in TaskDive and press Enter to start.";
   show(task ? "Saved task" : title, type, true);
+  updatePreview();
   (windows ? $("#application") : prompt).focus();
 }
 function normalizeCalculation(text) {
@@ -279,6 +313,32 @@ function evaluateCalculation(expression) {
   if (pos !== tokens.length || binaryOps < 1 || binaryOps > 24)
     throw new Error("Enter an arithmetic expression such as 24 × 34 or 24 × (65 - 55) + 43.");
 }
+function updatePreview() {
+  const freeform = kind === "task";
+  $(".draft-tools").hidden = !freeform;
+  $(".preview").hidden = freeform;
+  if (freeform) {
+    const showExamples = !editing && !prompt.value;
+    $("#examples").hidden = !showExamples;
+    $("#draft-info").hidden = showExamples;
+    $("#recall-hint").hidden = !commands.length;
+    const length = prompt.value.trim().length, limit = spotlight.limit || 800;
+    $("#length").textContent = length + " / " + limit;
+    $("#length").classList.toggle("over", length > limit);
+    return;
+  }
+  // Use the same validator and formatter as the actual handoff.
+  let value = "";
+  try {
+    value = command();
+  } catch (error) {
+    $("#placeholder").textContent = prompt.value.trim() || kind === "windows" ? error.message :
+      kind === "note" ? "Enter a note to preview the command." : "Enter a calculation to preview the command.";
+  }
+  $("#placeholder").hidden = !!value;
+  $("#preview").hidden = !value;
+  $("#preview").textContent = value;
+}
 function command() {
   const text = prompt.value.trim();
   let value = text;
@@ -312,7 +372,7 @@ async function present(value = "") {
     if (response.status === 503) {
       if (!value) {
         show("Connect TaskDive", "task");
-        $("#details").append(node("p", "Open TaskDive from the Windows tray. On a new PC, run the Windows setup script in the project folder first."),
+        panel.append(node("p", "Open TaskDive from the Windows tray. On a new PC, run the Windows setup script in the project folder first."),
           button("Reconnect", () => present()));
         return;
       }
@@ -343,45 +403,131 @@ async function present(value = "") {
 function duration(ms) {
   return node("span", ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(2) + " s", "caption");
 }
-async function inspect(task) {
+function clearInspection() {
+  detailRequest?.abort();
+  selected = null;
+  $("#details").replaceChildren();
+}
+
+function syncInspection() {
+  inspector.hidden = !split.matches || !visibleRuns.length;
+  if (split.matches && visibleRuns.length) {
+    const current = visibleRuns.find(task => task.id === selected?.id);
+    inspect(current || visibleRuns[0]);
+  } else if (!split.matches && dialog.open && selected) {
+    const current = tasks.find(task => task.id === selected.id);
+    if (current) inspect(current);
+  } else {
+    clearInspection();
+  }
+}
+
+function inspect(task) {
+  if (split.matches) {
+    const index = visibleRuns.indexOf(task);
+    $("#newer").disabled = index <= 0;
+    $("#older").disabled = index === visibleRuns.length - 1;
+    for (const entry of $("#list").querySelectorAll(".row")) {
+      entry.setAttribute("aria-pressed", String(entry.dataset.taskId === task.id));
+      entry.setAttribute("aria-controls", "inspector");
+    }
+  }
+  // Polling and filter changes should not reload an unchanged run.
+  if (selected && selected.id === task.id && selected.status === task.status &&
+      selected.live === task.live && selected.name === task.name) return;
   selected = task;
-  show("Task details", taskType(task.name));
-  const panel = $("#details");
+  if (!split.matches) show("Task details", taskType(task.name));
+  const target = split.matches ? $("#details") : panel;
   const meta = node("div", "", "metadata");
-  meta.append(stamp(task.created), badge(task));
-  const name = node("p", task.name);
-  panel.append(meta, name);
+  meta.append(stamp(task.created), badge(task, "run-state"));
+  target.replaceChildren(node("h3", task.name, "run-name"), meta);
+  target.scrollTop = 0;
+  detailRequest?.abort();
   if (task.live) {
-    panel.append(button("Open TaskDive", () => present()));
+    target.append(button("Open TaskDive", () => present()));
     return;
   }
-  const info = node("div");
-  panel.append(info);
+  const info = node("div", "", "run-info");
+  target.append(info);
+  loadSteps(task, info);
+}
+
+async function loadSteps(task, info) {
+  const request = new AbortController();
+  detailRequest = request;
+  info.replaceChildren(node("p", "Loading steps…", "caption"));
   try {
-    const response = await fetch("/api/workflows/" + encodeURIComponent(task.id));
+    const response = await fetch("/api/workflows/" + encodeURIComponent(task.id), {
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(5000)])
+    });
     if (!response.ok) throw new Error();
     const detail = await response.json();
-    if (detail.steps.length) {
-      const steps = node("ol");
-      for (const step of detail.steps) {
-        const item = node("li");
-        item.append(node("span", step.name));
-        if (step.ms) item.append(duration(step.ms));
-        steps.append(item);
-      }
-      info.append(steps);
-    }
+    if (request.signal.aborted) return;
+    info.replaceChildren();
     if (detail.elapsed_ms) {
       const total = node("div", "Duration", "duration");
       total.append(duration(detail.elapsed_ms));
       info.append(total);
     }
+    if (!detail.steps.length) {
+      info.append(node("p", "No steps recorded for this run.", "caption"));
+      return;
+    }
+    const steps = node("ol", "", "timeline");
+    steps.setAttribute("aria-label", "Recorded steps");
+    for (const step of detail.steps) {
+      const item = node("li");
+      item.append(node("span", step.name));
+      if (step.ms) item.append(duration(step.ms));
+      steps.append(item);
+    }
+    info.append(node("h4", "Recorded steps"), steps);
   } catch {
-    info.append(node("p", "Couldn’t load task details."), button("Retry", () => inspect(task)));
+    if (request.signal.aborted) return;
+    info.replaceChildren(node("p", "Couldn’t load task details.", "caption"),
+      button("Retry", () => loadSteps(task, info)));
   }
 }
 
+function selectAt(index, focus = false) {
+  const task = visibleRuns[index];
+  if (!task) return;
+  inspect(task);
+  const entry = $("#list [aria-pressed=true]");
+  if (focus) entry.focus({ preventScroll: true });
+  entry.scrollIntoView({ block: "nearest", behavior: "instant" });
+}
+function selectedIndex() {
+  return visibleRuns.findIndex(task => task.id === selected?.id);
+}
+$("#newer").onclick = () => selectAt(selectedIndex() - 1);
+$("#older").onclick = () => selectAt(selectedIndex() + 1);
+$("#list").addEventListener("keydown", event => {
+  if (inspector.hidden || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+  event.preventDefault();
+  const rows = [...$("#list").querySelectorAll(".row")];
+  const index = rows.indexOf(event.target);
+  selectAt(index + (event.key === "ArrowUp" ? -1 : 1), true);
+});
+split.addEventListener("change", () => {
+  if (split.matches && selected && dialog.open) dialog.close();
+  clearInspection();
+  render();
+});
+
 $("#new").onclick = () => compose();
+$("#add-task").onclick = () => compose();
+$("#reset").onclick = resetFilters;
+for (const example of ["Open File Explorer", "Maximize Notepad", "Open Calculator"]) {
+  const suggestion = button(example, () => {
+    prompt.value = example;
+    resetRecall();
+    updatePreview();
+    prompt.focus();
+  }, "example");
+  suggestion.type = "button";
+  $("#examples").append(suggestion);
+}
 $("#guide").onclick = () => {
   show("How it works", "task");
   const steps = node("ol");
@@ -391,20 +537,45 @@ $("#guide").onclick = () => {
     "Review the command and press Enter to start. Keep the app visible and press Esc to interrupt.",
     "Select a recent task to see its status and recorded steps."
   ]) steps.append(node("li", text));
-  $("#details").append(steps);
+  panel.append(steps);
+};
+$("#shortcuts").onclick = () => {
+  show("Keyboard shortcuts", "task");
+  const list = node("dl", "", "key-guide");
+  for (const [action, ...keys] of [
+    ["New task", "Ctrl", "K"],
+    ["Search tasks", "Ctrl", "/"],
+    ["Open TaskDive", "Ctrl", "Space"],
+    ["Recall drafts in New task", "↑", "↓"],
+    ["Send draft to TaskDive", "Enter"],
+    ["Close dialog or menu", "Esc"]
+  ]) {
+    const group = node("div"), shortcuts = node("dd");
+    shortcuts.append(...keys.map(key => node("kbd", key)));
+    group.append(node("dt", action), shortcuts);
+    list.append(group);
+  }
+  panel.append(list);
 };
 $("#spotlight").onclick = () => present();
 $("#dismiss").onclick = () => dialog.close();
 dialog.addEventListener("close", () => {
   prompt.value = "";
+  $("#preview").textContent = "";
   resetRecall();
-  $("#details").replaceChildren();
-  editing = selected = null;
+  panel.replaceChildren();
+  editing = null;
+  if (!split.matches) clearInspection();
 });
 for (const el of document.querySelectorAll(".tile")) el.onclick = () => compose(el.dataset.kind);
 for (const el of document.querySelectorAll(".views button")) el.onclick = () => switchView(el.id);
 for (const id of ["#query", "#status"]) $(id).oninput = () => { limit = 10; render(); };
-$("#more").onclick = () => { limit += 10; render(); };
+$("#more").onclick = () => {
+  const firstNew = limit;
+  limit += 10;
+  render();
+  $("#list").querySelectorAll(".row")[firstNew]?.focus({ preventScroll: true });
+};
 $("#save").onclick = () => {
   try {
     const item = { name: command(), id: editing?.id || crypto.randomUUID(), created: new Date().toISOString() };
@@ -429,20 +600,32 @@ editor.onsubmit = (event) => {
   try { present(command()); }
   catch (error) { message("#error", error.message); }
 };
-prompt.oninput = resetRecall;
+editor.oninput = () => {
+  message("#error");
+  resetRecall();
+  updatePreview();
+};
 prompt.onkeydown = (event) => {
   if (event.isComposing) return;
   if (event.key === "ArrowUp" || event.key === "ArrowDown") {
     recall(event);
+    updatePreview();
   } else if (event.key === "Enter") {
     event.preventDefault();
     editor.requestSubmit();
   }
 };
 document.addEventListener("keydown", (event) => {
-  if (event.ctrlKey && event.code === "Space" && !dialog.open && !event.repeat) {
-    event.preventDefault();
-    present();
+  if (dialog.open || event.repeat || event.isComposing || !event.ctrlKey ||
+      event.altKey || event.shiftKey || event.metaKey) return;
+  if (!["Space", "KeyK", "Slash"].includes(event.code)) return;
+  event.preventDefault();
+  if (event.code === "Space") present();
+  else if (event.code === "KeyK") compose();
+  else {
+    $("#activity").scrollIntoView({ block: "start" });
+    $("#query").focus({ preventScroll: true });
+    $("#query").select();
   }
 });
 window.addEventListener("storage", event => {
@@ -456,10 +639,30 @@ setInterval(() => { if (!document.hidden) refresh(); }, 2500);
 // The rail is a mouse shortcut. Keep native scrolling and real anchor links.
 const rail = $(".rail");
 const links = [...document.querySelectorAll("nav a")];
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const menu = $("#menu-toggle");
+function toggleMenu(open) {
+  menu.setAttribute("aria-expanded", String(open));
+  menu.querySelector("use").setAttribute("href", open ? "#close" : "#menu");
+}
+menu.onclick = () => toggleMenu(menu.getAttribute("aria-expanded") !== "true");
+function dismissMenu(event) {
+  if (menu.getAttribute("aria-expanded") !== "true") return;
+  const outside = !event.target.closest("#navigation, #menu-toggle");
+  // Focus moves to the link before click. Keep it visible until activation.
+  if (outside || (event.type === "click" && event.target.closest("nav a"))) toggleMenu(false);
+}
+document.addEventListener("click", dismissMenu);
+document.addEventListener("focusin", dismissMenu);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+    toggleMenu(false);
+    menu.focus();
+  }
+});
+matchMedia("(max-width: 820px)").addEventListener("change", () => toggleMenu(false));
 for (const button of document.querySelectorAll(".cta > *, .tile, .foot .secondary")) {
   button.addEventListener("pointermove", event => {
-    if (reduced.matches || event.pointerType === "touch") return;
+    if (still.matches || event.pointerType === "touch") return;
     const box = button.getBoundingClientRect();
     button.style.setProperty("--pitch", 9 * (.5 - (event.clientY - box.top) / box.height) + "deg");
     button.style.setProperty("--yaw", 7 * ((event.clientX - box.left) / box.width - .5) + "deg");
