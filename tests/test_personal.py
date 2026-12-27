@@ -13,6 +13,7 @@ from taskdive.agents.personal import (
     file_query,
     find_files,
     parse_schedule,
+    schedule_time,
 )
 from taskdive.agents.task_undo import NoteUndo, WindowUndo
 
@@ -29,6 +30,8 @@ NOW = datetime(2026, 12, 27, 14, 0)
         ("set a reminder for submit my assignment at 9:00", 1140, False),
         ("schedule open Notepad in 5 mins", 5, True),
         ("schedule at 14:05 open Notepad", 5, True),
+        ("schedule open Notepad on 2026-12-28 at 08:30", 1110, True),
+        ("remind me to submit my assignment at 8:30 AM on 2026-12-28", 1110, False),
     ],
 )
 def test_times(command, minutes, launch):
@@ -47,11 +50,21 @@ def test_times(command, minutes, launch):
         "remind me to eat today at 10 am",
         "remind me to eat in 0 minutes",
         "remind me at 9 am",
+        "remind me to leave on 2027-02-29 at 12:00",
+        "schedule open Calculator on 2026-12-26 at 9 am",
     ],
 )
 def test_invalid_schedule(command):
     with pytest.raises(RejectedCommand):
         parse_schedule(command, NOW)
+
+
+def test_when_field():
+    assert schedule_time("6 PM", NOW) == NOW.replace(hour=18)
+    assert schedule_time("15 minutes", NOW) == NOW + timedelta(minutes=15)
+    assert schedule_time("2027-01-02 09:05:12", NOW) == datetime(2027, 1, 2, 9, 5, 12)
+    with pytest.raises(RejectedCommand):
+        schedule_time("2026-15-01 at 9 AM", NOW)
 
 
 def test_persist_and_cancel(tmp_path):

@@ -96,13 +96,25 @@ as in `Open Notepad and type "100 words"`.
 
 ### Scheduled tasks, shortcuts, file search and undo
 
-Use these commands in the live desktop bar in Local NLP or Hybrid mode.
+Open the live desktop bar with **Ctrl + Space**. **Do Now** (**Alt + N**)
+keeps the normal command field, history and Run button. Expand **Schedule
+for Later** (**Alt + S**) to plan something without leaving the bar.
+
+1. Choose **Task** for an app launch or saved shortcut, or **Reminder** for a notification.
+2. Enter the task or message, then press **Enter** to move to **When**.
+3. Type a duration like `15 minutes`, a time like `6 PM`, or a date and time
+   like `2027-05-21 at 9 AM`. Choose **Schedule** or press **Enter**.
+
+**Upcoming** shows the local date and time with a live countdown below it.
+Select an item and choose **Edit** or **Cancel**. Pressing **Enter** on a
+row opens it for editing. **Esc** discards an edit or collapses the section.
+You can also type the full commands in the normal command field.
 
 | Goal | Try this |
 | --- | --- |
 | Set a one-time reminder | `Remind me to submit my assignment at 6 PM` |
 | Schedule an app | `Schedule open Calculator in 10 minutes` |
-| Manage upcoming tasks | `List scheduled tasks`, then select a row and choose **Cancel task** or type `Cancel task #2` using the displayed number |
+| Manage upcoming tasks | `List scheduled tasks`, then select a row and choose **Cancel** or type `Cancel task #2` using the displayed number |
 | Save a shortcut | `When I say study mode, open Chrome, VS Code, Calculator and Notepad` |
 | Use it now or later | `Study mode` or `Schedule study mode tomorrow at 9 AM` |
 | Manage shortcuts | `List shortcuts` or `Delete shortcut study mode` |
@@ -110,10 +122,10 @@ Use these commands in the live desktop bar in Local NLP or Hybrid mode.
 | Reverse the last supported change | `Undo previous task` or `Undo that` |
 
 Keep TaskDive running in the tray for on-time notifications. Times use the
-local clock. A time that has already passed rolls over to tomorrow unless
-you explicitly specify today. After a restart, overdue reminders appear
+local clock. A time without a date rolls over to tomorrow if it has passed.
+An explicit date must be in the future. After a restart, overdue reminders appear
 and app launches at least five minutes late become notifications. Launches
-wait while a task, draft or results panel is active.
+wait during an active task, while you type, or while viewing search or shortcut results.
 
 Shortcuts open up to eight known apps in order. Scheduling a shortcut saves
 its current app list, so deleting the shortcut leaves the schedule intact.

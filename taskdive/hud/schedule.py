@@ -1,0 +1,356 @@
+"""Inline scheduling controls for the live Spotlight dropdown."""
+
+import time
+from datetime import datetime
+from math import ceil
+
+from PyQt5.QtCore import QEvent, QPointF, Qt, QTimer
+from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt5.QtWidgets import (
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from taskdive.agents.desktop_language import RejectedCommand
+from taskdive.agents.personal import Created, parse_schedule, schedule_when
+
+
+def remaining_time(seconds):
+    seconds = ceil(seconds)
+    if seconds <= 0:
+        return "Due now"
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d {hours}h left"
+    if hours:
+        return f"{hours}h {minutes:02}m left"
+    if minutes:
+        return f"{minutes}m {seconds:02}s left"
+    return f"{seconds}s left"
+
+
+class Heading(QPushButton):
+    """Use the bar's current palette for the play, clock and disclosure icons."""
+
+    def __init__(self, window, label, shortcut, *, toggle=False):
+        super().__init__(label, window, objectName="section")
+        self.bar = window
+        self.setFixedHeight(28)
+        self.setShortcut(shortcut)
+        self.setToolTip(f"{label} ({shortcut})")
+        self.setCheckable(toggle)
+        self.installEventFilter(window)
+        self.setCursor(Qt.PointingHandCursor)
+        window.style_panel(
+            self,
+            """
+            QPushButton#section { background: transparent; padding: 0 0 0 26px;
+                font-size: 14px; font-weight: 600; text-align: left; }
+            QPushButton#section:hover { background: {{surface}}; }
+            QPushButton#section:focus { border-color: {{signal}}; }
+        """,
+        )
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        color = QColor(self.bar.colors["accent"])
+        if not self.isCheckable():
+            p.setPen(Qt.NoPen)
+            p.setBrush(color)
+            p.drawPolygon(QPolygonF([QPointF(7, 7), QPointF(18, 14), QPointF(7, 21)]))
+            return
+        p.setPen(QPen(color, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawEllipse(QPointF(11, 14), 7, 7)
+        p.drawPolyline(QPolygonF([QPointF(11, 10), QPointF(11, 14), QPointF(14, 16)]))
+        p.translate(self.width() - 14, 14)
+        if self.isChecked():
+            p.rotate(180)
+        p.drawPolyline(QPolygonF([QPointF(-5, -2), QPointF(0, 3), QPointF(5, -2)]))
+
+
+class ScheduleSection(QWidget):
+    def __init__(self, tools):
+        bar = tools.window
+        super().__init__(bar)
+        self.tools = tools
+        self.bar = bar
+        self.editing = None
+        self.draft = None
+        self.countdown = QTimer(self)
+        self.countdown.setInterval(1000)
+        self.countdown.timeout.connect(self.update_remaining)
+        self.now = Heading(bar, "Do Now", "Alt+N")
+        self.now.clicked.connect(self.focus_now)
+        bar.layout_card.insertWidget(1, self.now)
+        divider = QFrame()
+        divider.setFixedHeight(1)
+        bar.style_panel(divider, "QFrame { background: {{line}}; }")
+        bar.layout_card.addWidget(divider)
+        self.toggle = Heading(bar, "Schedule for Later", "Alt+S", toggle=True)
+        self.toggle.toggled.connect(self.expand)
+        bar.layout_card.addWidget(self.toggle)
+        bar.layout_card.addWidget(self)
+        self.divider = divider
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        choices = QHBoxLayout()
+        self.group = QButtonGroup(self)
+        self.task = QPushButton("Task")
+        self.reminder = QPushButton("Reminder")
+        for button in (self.task, self.reminder):
+            button.setCheckable(True)
+            self.group.addButton(button)
+            choices.addWidget(button)
+            bar.style_panel(
+                button,
+                """
+                QPushButton { padding: 4px 12px; font-size: 13px; }
+                QPushButton:checked { color: {{accent}}; background: {{tint}}; }
+                QPushButton:focus { border-color: {{signal}}; }
+            """,
+            )
+        choices.addStretch()
+        self.discard = QPushButton("Discard edit")
+        self.discard.clicked.connect(self.reset)
+        choices.addWidget(self.discard)
+        layout.addLayout(choices)
+        self.text = QLineEdit()
+        self.text.setClearButtonEnabled(True)
+        self.text.setMaxLength(800)
+        self.text.setAccessibleName("Task or reminder")
+        self.text.returnPressed.connect(self.enter)
+        layout.addWidget(self.text)
+        time_row = QHBoxLayout()
+        time_row.addWidget(QLabel("When"))
+        self.when = QLineEdit()
+        self.when.setAccessibleName("When, local time")
+        self.when.setMaxLength(60)
+        self.when.setPlaceholderText("In 15 minutes, 6 PM or YYYY-MM-DD at 9 AM")
+        self.when.setToolTip(
+            "Use local time, for example tomorrow at 9 AM or in 30 minutes"
+        )
+        self.when.returnPressed.connect(self.save)
+        for field in (self.text, self.when):
+            field.setPalette(bar.command.palette())
+            field.setInputMethodHints(Qt.ImhNoPredictiveText)
+            bar.command_fields.append(field)
+        time_row.addWidget(self.when, 1)
+        self.submit = QPushButton("Schedule", objectName="primary")
+        self.submit.clicked.connect(self.save)
+        time_row.addWidget(self.submit)
+        layout.addLayout(time_row)
+        self.feedback = QLabel(objectName="hint")
+        self.feedback.setTextFormat(Qt.PlainText)
+        self.feedback.setWordWrap(True)
+        layout.addWidget(self.feedback)
+        self.reminder.toggled.connect(self.update_fields)
+        self.text.textChanged.connect(self.update_fields)
+        self.when.textChanged.connect(self.update_fields)
+        self.reset()
+        self.hide()
+        bar.installEventFilter(self)
+        bar.session.changed.connect(self.sync)
+        QWidget.setTabOrder(bar.action, self.toggle)
+        QWidget.setTabOrder(self.toggle, self.task)
+
+    def sync(self):
+        active = self.bar.session.active
+        for widget in (self.now, self.divider, self.toggle):
+            widget.setVisible(not active)
+        self.setEnabled(not active)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Hide:
+            self.toggle.setChecked(False)
+        if (
+            event.type() == QEvent.KeyPress
+            and event.key() == Qt.Key_Escape
+            and self.toggle.isChecked()
+            and not self.bar.session.active
+        ):
+            self.focus_now()
+            return True
+        return False
+
+    def focus_now(self):
+        self.toggle.setChecked(False)
+        self.bar.command.setFocus()
+
+    def expand(self, checked):
+        self.setVisible(checked)
+        if checked:
+            self.refresh()
+            self.text.setFocus()
+        else:
+            self.countdown.stop()
+            self.tools.panel.dismiss()
+            self.bar.command.setFocus()
+        self.bar.adjustSize()
+        if checked and self.bar.isVisible():
+            self.bar._place_on(self.bar.screen())
+
+    def update_remaining(self):
+        # Update only the time column. Keep selection, scroll and edits intact.
+        rows = self.tools.panel.rows
+        now = time.time()
+        for index in range(rows.topLevelItemCount()):
+            item = rows.topLevelItem(index)
+            due = item.data(1, Qt.UserRole)
+            if due is not None:
+                stamp = datetime.fromtimestamp(due).strftime("%d %b %Y · %H:%M:%S")
+                item.setText(1, f"{stamp}\n{remaining_time(due - now)}")
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            if self.editing is not None:
+                self.reset()
+            else:
+                self.focus_now()
+            return
+        super().keyPressEvent(event)
+
+    def update_fields(self):
+        reminder = self.reminder.isChecked()
+        self.text.setPlaceholderText(
+            "What should I remind you about?"
+            if reminder
+            else "Open an app or run a saved shortcut"
+        )
+        self.submit.setEnabled(
+            bool(self.text.text().strip() and self.when.text().strip())
+        )
+        if not self.feedback.isHidden():
+            self.feedback.hide()
+            self.bar.adjustSize()
+
+    def reset(self):
+        self.editing = None
+        self.discard.hide()
+        self.submit.setText("Schedule")
+        self.task.setChecked(True)
+        self.text.clear()
+        self.when.clear()
+        if self.draft is not None:
+            reminder, text, when = self.draft
+            self.draft = None
+            (self.reminder if reminder else self.task).setChecked(True)
+            self.text.setText(text)
+            self.when.setText(when)
+        self.update_fields()
+        if self.isVisible():
+            self.bar.adjustSize()
+
+    def enter(self):
+        if self.when.text().strip():
+            self.save()
+        else:
+            self.when.setFocus()
+
+    def message(self, text):
+        self.feedback.setText(text)
+        self.feedback.show()
+        self.bar.adjustSize()
+
+    def save(self):
+        if self.bar.session.active or not self.submit.isEnabled():
+            return
+        try:
+            when = schedule_when(self.when.text())
+            prefix = (
+                f"Remind me {when} to"
+                if self.reminder.isChecked()
+                else f"Schedule {when},"
+            )
+            command = f"{prefix} {self.text.text().strip()}"
+            if (
+                len(command.encode("utf-16-le")) // 2 > self.bar.command.maxLength()
+                or not command.isprintable()
+            ):
+                raise RejectedCommand("Use a shorter, single-line task.")
+            store = self.tools.store
+            due, task, launch = parse_schedule(command, datetime.now(), store.lookup)
+            self.tools.runner.undo = store.schedule(
+                due, task, launch, replace_id=self.editing
+            )
+        except RejectedCommand as exc:
+            self.message(str(exc))
+            return
+        self.bar.remember_command(command)
+        self.reset()
+        self.message(due.strftime("Scheduled for %d %b %Y at %H:%M:%S · local time"))
+        self.refresh()
+        self.text.setFocus()
+
+    def refresh(self):
+        self.countdown.stop()
+        try:
+            jobs = self.tools.store.pending()
+        except RejectedCommand as exc:
+            self.tools.panel.dismiss()
+            self.message(str(exc))
+            return
+        rows = [
+            (f"#{key}  {'Task' if launch else 'Reminder'} · {task}", "", key)
+            for key, _, task, launch in jobs
+        ]
+
+        def edit(key):
+            _, due, task, launch = next(job for job in jobs if job[0] == key)
+            if self.editing is None:
+                self.draft = (
+                    self.reminder.isChecked(),
+                    self.text.text(),
+                    self.when.text(),
+                )
+            self.editing = key
+            (self.task if launch else self.reminder).setChecked(True)
+            self.text.setText(task)
+            self.when.setText(
+                datetime.fromtimestamp(due).strftime("%Y-%m-%d at %H:%M:%S")
+            )
+            self.discard.show()
+            self.submit.setText("Save changes")
+            self.feedback.hide()
+            self.bar.adjustSize()
+            self.when.setFocus()
+            self.when.selectAll()
+
+        def cancel(key):
+            self.tools.store.remove(Created("schedule", key))
+            self.tools.runner.undo = None
+            if self.editing == key:
+                self.reset()
+            self.message(f"Cancelled #{key}")
+            self.refresh()
+
+        self.tools.panel.display(
+            f"Upcoming ({len(rows)})" if rows else "No upcoming tasks or reminders",
+            rows,
+            "Cancel",
+            cancel,
+            edit=edit,
+        )
+        if jobs:
+            tree = self.tools.panel.rows
+            font = tree.font()
+            font.setPixelSize(12)
+            for index, (_, due, _, _) in enumerate(jobs):
+                item = tree.topLevelItem(index)
+                item.setData(1, Qt.UserRole, due)
+                item.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+                item.setFont(1, font)
+            self.update_remaining()
+            tree.setFixedHeight(14 + min(3, len(jobs)) * tree.sizeHintForRow(0))
+            self.bar.adjustSize()
+            self.countdown.start()

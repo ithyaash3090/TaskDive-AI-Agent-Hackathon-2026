@@ -3,6 +3,7 @@
 import sys
 import threading
 import time
+from datetime import datetime, timedelta
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -14,6 +15,7 @@ from PyQt5.QtTest import QTest
 from taskdive import AgentState, InMemoryEventBus
 from taskdive.hud import __main__ as hud_main
 from taskdive.hud import desktop
+from taskdive.hud.schedule import remaining_time
 from taskdive.hud.session import HudSession
 from taskdive.hud.spotlight import Spotlight
 
@@ -112,6 +114,115 @@ def test_scheduled_shortcut_and_missed_launch(tools_window):
     tools.tick()
     assert tools.panel.title.text() == "Missed app launch"
     assert tools.store.pending() == []
+    controller.perform.assert_not_called()
+
+
+def test_schedule_dropdown_keyboard_and_history(tools_window):
+    tools, controller, run = tools_window
+    bar = tools.window
+    section = tools.section
+    bar.command.setText("unfinished immediate task")
+    assert not section.isVisible()
+    QTest.keyClick(bar.command, Qt.Key_S, Qt.AltModifier)
+    wait_for(section.isVisible)
+    assert section.text.hasFocus()
+    section.text.setText("Open Calculator")
+    QTest.keyClick(section.text, Qt.Key_Return)
+    assert section.when.hasFocus()
+    section.when.setText("15 minutes")
+    QTest.keyClick(section.when, Qt.Key_Return)
+    key, due, task, launch = tools.store.pending()[0]
+    assert task == "Open Calculator" and launch
+    assert 895 < due - time.time() <= 900
+    assert tools.panel.rows.topLevelItem(0).data(0, Qt.UserRole) == key
+    assert section.countdown.isActive()
+    QTest.keyClick(section.text, Qt.Key_Escape)
+    assert not section.isVisible() and not section.countdown.isActive()
+    assert bar.command.hasFocus()
+    QTest.keyClick(bar.command, Qt.Key_Up)
+    assert bar.command.text() == "Schedule in 15 minutes, Open Calculator"
+    QTest.keyClick(bar.command, Qt.Key_Down)
+    assert bar.command.text() == "unfinished immediate task"
+    controller.perform.assert_not_called()
+    run("Open Calculator")
+    controller.perform.assert_called_once()
+
+
+def test_schedule_inline_edit_cancel_and_draft(tools_window):
+    tools, controller, _ = tools_window
+    section = tools.section
+    section.toggle.click()
+    section.reminder.click()
+    section.text.setText("Review notes")
+    section.when.setText("tomorrow at 10 AM")
+    section.submit.click()
+    key, original, task, launch = tools.store.pending()[0]
+    assert task == "Review notes" and not launch
+    assert "Review notes" not in repr(tools.window.session.bus.history())
+    section.text.setText("Open Chrome")
+    tools.panel.edit.click()
+    assert section.editing == key and section.reminder.isChecked()
+    section.when.setText("2025-02-30 at 8 AM")
+    section.submit.click()
+    assert section.feedback.isVisible() and tools.store.pending()[0][1] == original
+    future = (datetime.now() + timedelta(days=4)).replace(microsecond=0)
+    section.when.setText(future.strftime("%Y-%m-%d at %H:%M:%S"))
+    section.submit.click()
+    assert tools.store.pending() == [(key, future.timestamp(), task, 0)]
+    assert section.text.text() == "Open Chrome"
+    tools.panel.action.click()
+    assert not tools.store.pending()
+    assert not section.countdown.isActive()
+    assert section.text.text() == "Open Chrome"
+    controller.perform.assert_not_called()
+
+
+def test_schedule_countdown_preserves_selection_and_edit(tools_window, monkeypatch):
+    tools, controller, run = tools_window
+    run("Remind me to leave in 2 minutes")
+    run("Schedule open Calculator in 10 minutes")
+    tools.section.toggle.click()
+    tree = tools.panel.rows
+    row = tree.topLevelItem(1)
+    tree.setCurrentItem(row)
+    QTest.keyClick(tree, Qt.Key_Return)
+    due = row.data(1, Qt.UserRole)
+    tools.section.when.setText("9 pm")
+    monkeypatch.setattr("taskdive.hud.schedule.time.time", lambda: due - 9.5)
+    tools.section.update_remaining()
+    assert row.text(1).endswith("10s left")
+    assert tree.topLevelItem(0).text(1).endswith("Due now")
+    assert tree.currentItem() is row and tools.section.when.text() == "9 pm"
+    assert tools.section.editing == row.data(0, Qt.UserRole)
+    controller.perform.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "seconds,expected",
+    [
+        (-5, "Due now"),
+        (1, "1s left"),
+        (62, "1m 02s left"),
+        (3700, "1h 01m left"),
+        (90000, "1d 1h left"),
+    ],
+)
+def test_schedule_remaining_time(seconds, expected):
+    assert remaining_time(seconds) == expected
+
+
+def test_invalid_scheduled_action_never_runs_now(tools_window):
+    tools, controller, _ = tools_window
+    section = tools.section
+    section.toggle.click()
+    section.text.setText("send hi to Sam")
+    section.when.setText("5 minutes")
+    section.submit.click()
+    assert section.feedback.isVisible()
+    assert not tools.store.pending()
+    section.now.click()
+    section.toggle.click()
+    assert section.text.text() == "send hi to Sam"
     controller.perform.assert_not_called()
 
 

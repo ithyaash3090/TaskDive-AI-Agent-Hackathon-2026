@@ -27,6 +27,7 @@ from taskdive.agents.personal import (
     file_query,
     parse_schedule,
 )
+from .schedule import ScheduleSection
 from .workflows import state_dir
 
 
@@ -50,15 +51,18 @@ class Results(QWidget):
         self.rows.setTextElideMode(Qt.ElideMiddle)
         self.action = QPushButton()
         self.action.clicked.connect(self.choose)
-        self.rows.itemActivated.connect(lambda *_: self.choose())
-        close = QPushButton("Done")
-        close.clicked.connect(self.dismiss)
+        self.edit = QPushButton("Edit")
+        self.edit.clicked.connect(lambda: self.choose(edit=True))
+        self.rows.itemActivated.connect(lambda *_: self.choose(edit=True))
+        self.close_button = QPushButton("Done")
+        self.close_button.clicked.connect(self.dismiss)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 0)
         bar = QHBoxLayout()
         bar.addWidget(self.title, 1)
+        bar.addWidget(self.edit)
         bar.addWidget(self.action)
-        bar.addWidget(close)
+        bar.addWidget(self.close_button)
         layout.addLayout(bar)
         layout.addWidget(self.rows)
         window.layout_card.addWidget(self)
@@ -79,9 +83,13 @@ class Results(QWidget):
             self.dismiss()
         return False
 
-    def display(self, title, rows, action, callback):
+    def display(self, title, rows, action, callback, *, edit=None):
         self.rows.clear()
         self.callback = callback
+        self.on_edit = edit
+        self.edit.setVisible(bool(rows) and edit is not None)
+        self.close_button.setVisible(edit is None)
+        self.action.setVisible(bool(rows) or edit is None)
         self.title.setText(title)
         self.action.setText(action)
         self.action.setEnabled(bool(rows))
@@ -91,21 +99,25 @@ class Results(QWidget):
             item.setData(0, Qt.UserRole, value)
             self.rows.addTopLevelItem(item)
         self.rows.setVisible(bool(rows))
+        self.rows.setFixedHeight(min(148, 18 + 34 * len(rows)) if edit else 148)
         self.rows.setCurrentItem(self.rows.topLevelItem(0))
         self.show()
         self.window.adjustSize()
 
-    def choose(self):
+    def choose(self, *, edit=False):
         item = self.rows.currentItem()
         if item and not self.window.session.active:
             try:
-                self.callback(item.data(0, Qt.UserRole))
+                callback = self.on_edit if edit and self.on_edit else self.callback
+                callback(item.data(0, Qt.UserRole))
             except (OSError, RejectedCommand):
                 self.title.setText("Item unavailable. Refresh the list.")
 
     def dismiss(self):
         self.hide()
         self.rows.clear()
+        self.on_edit = None
+        self.callback = None
         self.window.adjustSize()
 
 
@@ -114,7 +126,11 @@ class PersonalTools:
         self.runner = runner
         self.window = runner.window
         self.store = PersonalStore(state_dir() / "personal.sqlite3")
+        self.section = ScheduleSection(self)
         self.panel = Results(self.window)
+        for panel in (self.section, self.panel):
+            for widget in (panel, *panel.findChildren(QWidget)):
+                widget.installEventFilter(self.window)
         self.timer = QTimer(runner)
         self.timer.timeout.connect(self.tick)
         self.timer.start(2000)
@@ -125,10 +141,16 @@ class PersonalTools:
             return
         try:
             now = time.time()
+            expanded = self.section.toggle.isChecked()
+            if expanded:
+                busy = bool(self.section.text.text() or self.section.when.text())
+            else:
+                busy = self.panel.isVisible()
+            busy = busy or bool(self.window.command.text())
             for key, due, task, launch in self.store.pending():
                 if due > now:
                     return
-                if launch and (self.window.command.text() or self.panel.isVisible()):
+                if launch and busy:
                     continue
                 break
             else:
@@ -137,15 +159,15 @@ class PersonalTools:
                 self.window.tray is not None and self.window.tray.supportsMessages()
             )
             run = launch and now - due < 300
-            if (
-                not run
-                and not notify
-                and (self.window.command.text() or self.panel.isVisible())
-            ):
+            if not run and not notify and busy:
                 return
             self.store.remove(Created("schedule", key))
             if self.runner.undo == Created("schedule", key):
                 self.runner.undo = None
+            if expanded:
+                if self.section.editing == key:
+                    self.section.reset()
+                self.section.refresh()
             if run:
                 self.scheduled = app_steps(task)
                 try:
@@ -159,6 +181,7 @@ class PersonalTools:
                     title, task, self.window.tray.Information, 15000
                 )
             else:
+                self.section.toggle.setChecked(False)
                 self.panel.display(
                     title, [(task, "", None)], "Dismiss", lambda _: self.panel.dismiss()
                 )
@@ -166,28 +189,6 @@ class PersonalTools:
         except RejectedCommand:
             # A timer callback must not crash the Qt event loop on a locked database.
             return
-
-    def show_schedule(self):
-        rows = [
-            (
-                f"#{key}  {'Launch' if launch else 'Remind'} · {task}",
-                datetime.fromtimestamp(due).strftime("%d %b %Y · %H:%M:%S"),
-                key,
-            )
-            for key, due, task, launch in self.store.pending()
-        ]
-
-        def cancel(key):
-            self.store.remove(Created("schedule", key))
-            self.runner.undo = None
-            self.show_schedule()
-
-        self.panel.display(
-            "Scheduled tasks" if rows else "No pending tasks",
-            rows,
-            "Cancel task",
-            cancel,
-        )
 
     def show_shortcuts(self):
         rows = [
@@ -231,6 +232,7 @@ class PersonalTools:
 
     def prepare(self, command):
         """Return a status, a prevalidated plan, a file query, or None for normal routing."""
+        self.section.toggle.setChecked(False)
         if not self.panel.isHidden():
             self.panel.dismiss()
         if self.scheduled is not None:
@@ -245,7 +247,7 @@ class PersonalTools:
         if re.fullmatch(
             r"(?:show|list|view) (?:my )?(?:reminders|scheduled tasks|schedule)", lower
         ):
-            self.show_schedule()
+            self.section.toggle.setChecked(True)
             return "Schedule · local time"
         if re.fullmatch(r"(?:show|list|view) (?:my )?(?:custom )?shortcuts", lower):
             self.show_shortcuts()

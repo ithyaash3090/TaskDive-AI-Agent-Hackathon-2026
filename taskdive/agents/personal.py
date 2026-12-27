@@ -22,38 +22,52 @@ from taskdive.agents.desktop_language import RejectedCommand
 from taskdive.agents.desktop_plan import APPS, Action
 
 
-_WHEN = (
-    r"(?:in \d{1,5} (?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)"
-    r"|(?:(?:today|tomorrow) )?at \d{1,2}(?::\d{2})?(?: ?[ap]m)?(?: today| tomorrow)?)"
-)
+_DAY = r"(?:today|tomorrow|(?:on )?\d{4}-\d{2}-\d{2})"
+_CLOCK = r"\d{1,2}(?::\d{2}(?::\d{2})?)?(?: ?[ap]m)?"
+_DURATION = r"\d{1,5} (?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)"
+_WHEN = rf"(?:in {_DURATION}|{_DAY} (?:at )?{_CLOCK}|at {_CLOCK}(?: {_DAY})?)"
 _TIME_HELP = "Try ‘Remind me to submit my assignment at 6 PM’ or ‘Schedule open Calculator in 10 minutes’."
 
 
+def schedule_when(value: str) -> str:
+    """Normalize a standalone When field to the same grammar as a spoken command."""
+    text = " ".join(value.lower().split())
+    if re.fullmatch(_DURATION, text):
+        text = "in " + text
+    if re.fullmatch(_CLOCK, text):
+        text = "at " + text
+    if not re.fullmatch(_WHEN, text):
+        raise RejectedCommand("Enter a time, a duration or YYYY-MM-DD at HH:MM.")
+    return text
+
+
 def schedule_time(value: str, now: datetime) -> datetime:
-    text = value.lower()
+    text = schedule_when(value)
     if text.startswith("in "):
         _, amount, unit = text.split()
         if int(amount) < 1:
             raise RejectedCommand("Choose a time in the future.")
         seconds = {"s": 1, "m": 60, "h": 3600, "d": 86400}[unit[0]]
         return datetime.fromtimestamp(now.timestamp() + int(amount) * seconds)
-    if text.count("tomorrow") + text.count("today") > 1:
-        raise RejectedCommand(_TIME_HELP)
-    clock = re.sub(r"today|tomorrow|at|\s", "", text)
+    day = re.search(_DAY, text)
+    clock = re.sub(rf"{_DAY}|at|\s", "", text)
     meridiem = clock.endswith(("am", "pm"))
     fmt = (
         ("%I" if meridiem else "%H")
-        + (":%M" if ":" in clock else "")
+        + ("", ":%M", ":%M:%S")[clock.count(":")]
         + ("%p" if meridiem else "")
     )
     try:
-        parsed = datetime.strptime(clock, fmt)
-    except ValueError as exc:
-        raise RejectedCommand(_TIME_HELP) from exc
-    due = datetime.combine(now.date(), parsed.time())
-    if "tomorrow" in text or (due <= now and "today" not in text):
-        due += timedelta(days=1)
-    if due <= now or datetime.fromtimestamp(due.timestamp()) != due:
+        date = now.date()
+        if day and day[0] not in {"today", "tomorrow"}:
+            date = datetime.strptime(day[0].removeprefix("on "), "%Y-%m-%d").date()
+        due = datetime.combine(date, datetime.strptime(clock, fmt).time())
+        if "tomorrow" in text or (due <= now and not day):
+            due += timedelta(days=1)
+        valid = due > now and datetime.fromtimestamp(due.timestamp()) == due
+    except (ValueError, OSError, OverflowError) as exc:
+        raise RejectedCommand("Choose a valid date and time.") from exc
+    if not valid:
         raise RejectedCommand("Choose a valid future time.")
     return due
 
@@ -168,9 +182,16 @@ class PersonalStore:
             self.query("INSERT INTO shortcuts(name,task) VALUES (?,?)", (name, task)),
         )
 
-    def schedule(self, due, task, launch):
+    def schedule(self, due, task, launch, *, replace_id=None):
         if launch:
             app_steps(task)
+        if replace_id is not None:
+            if not self.query(
+                "UPDATE schedule SET due=?,task=?,launch=? WHERE id=?",
+                (due.timestamp(), task, launch, replace_id),
+            ):
+                raise RejectedCommand("This item is no longer pending.")
+            return None
         return Created(
             "schedule",
             self.query(
