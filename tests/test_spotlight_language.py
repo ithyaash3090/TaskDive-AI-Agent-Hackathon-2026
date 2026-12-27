@@ -34,6 +34,8 @@ from taskdive.enclave import PIIEnclave
         ("please divide 19 by 4", "calculate 19/4"),
         ("redo my last change", "redo"),
         ("please click the Edit menu", "click edit"),
+        ("opn notpad and after that maxmize", "open notepad and maximize"),
+        ("could u plz opn calculatr buddy", "open calculator"),
     ],
 )
 def test_conversational_intent(request_text, expected):
