@@ -14,6 +14,8 @@ from taskdive.agents.desktop_language import (
 from taskdive.agents.whatsapp import (
     WhatsAppSender,
     _APP,
+    _control,
+    _visible,
     _SUFFIX,
     _one,
     _walk,
@@ -302,18 +304,6 @@ def parse_whatsapp_action(command: str) -> WhatsAppAction | None:
     return None
 
 
-def _visible(node):
-    return node.IsEnabled and not node.IsOffscreen
-
-
-def _control(root, names, kind="ButtonControl"):
-    return _one(
-        c
-        for c in _walk(root, 18)
-        if c.ControlTypeName == kind and c.Name in names and _visible(c)
-    )
-
-
 def _sender_text(row, auto):
     """A sender marker must own the text bubble. Quoted text and ticks alone aren't proof."""
     controls = list(auto.WalkControl(row, includeTop=False, maxDepth=10))
@@ -345,68 +335,6 @@ def _sender_text(row, auto):
 
 
 class WhatsAppController(WhatsAppSender):
-    def _click(self, node, *, right=False, inside=None):
-        """WebView2 descendants can have their own window handle. Verify the hit by ancestry."""
-
-        def point():
-            self._check()
-            if not _visible(node):
-                return None
-            box = node.BoundingRectangle
-            x, y = (box.left + box.right) // 2, (box.top + box.bottom) // 2
-            hit = self.auto.ControlFromPoint(x, y)
-            for _ in range(12):
-                if not hit:
-                    break
-                if self.auto.ControlsAreSame(
-                    hit, inside if inside is not None else node
-                ):
-                    return x, y
-                hit = hit.GetParentControl()
-            return None
-
-        position = self.desktop.wait(point, "WhatsApp control is hidden or covered.", 2)
-        self.desktop.check()
-        click = self.auto.RightClick if right else self.auto.Click
-        click(*position, waitTime=0.3)
-
-    def _invoke(self, node):
-        self._check()
-        if not node or not _visible(node):
-            raise DesktopError("WhatsApp doesn’t offer this action here.")
-        pattern = node.GetPattern(self.auto.PatternId.InvokePattern)
-        if pattern:
-            self._check()
-            pattern.Invoke()
-        else:
-            self._click(node)
-
-    def _tab(self, label):
-        labels = {label}
-        if label == "Favourites":
-            labels.add("Favorites")
-        if label == "Unread":
-            labels.add("Unread chats")
-
-        def find():
-            self._check()
-            return _control(self.document, labels)
-
-        button = self.desktop.wait(
-            find, "Open Chats in WhatsApp and check the requested tab.", 6
-        )
-        toggle = button.GetPattern(self.auto.PatternId.TogglePattern)
-        if toggle:
-            if toggle.ToggleState != 1:
-                self._check()
-                toggle.Toggle()
-                self.desktop.wait(
-                    lambda: toggle.ToggleState == 1, "WhatsApp didn’t switch tabs."
-                )
-        else:
-            self._invoke(button)
-        return f"WhatsApp · {label}"
-
     def _status(self, query):
         self._tab("Status")
 
@@ -507,51 +435,6 @@ class WhatsAppController(WhatsAppSender):
         if not item:
             raise DesktopError("That option is unavailable here. No change made.")
         return item
-
-    def _chat_row(self, name):
-        self._check()
-        side = next(
-            (c for c in _walk(self.document, 18) if c.AutomationId == "pane-side"), None
-        )
-        if not side:
-            return None
-        grid = _one(c for c in _walk(side) if c.ControlTypeName == "DataGridControl")
-        if not grid:
-            return None
-        matches = []
-        chats = grid.Name == "Chat list"
-        for row in grid.GetChildren():
-            if row.LocalizedControlType != "row":
-                continue
-            heading = next(
-                (c for c in row.GetChildren() if c.LocalizedControlType == "heading"),
-                None,
-            )
-            if heading:
-                chats = heading.Name == "Chats"
-                continue
-            if not chats or row.IsOffscreen:
-                continue
-            # Search highlights split the name into multiple text nodes.
-            # Exclude the timestamp, preview and all rows in the Messages section.
-            cell = next(
-                (
-                    c
-                    for c, i in self.auto.WalkControl(row, maxDepth=5)
-                    if i > 1 and c.ControlTypeName == "DataItemControl"
-                ),
-                None,
-            )
-            if not cell or not cell.GetChildren():
-                continue
-            title = "".join(
-                c.Name
-                for c in _walk(cell.GetChildren()[0])
-                if c.ControlTypeName == "TextControl"
-            )
-            if title == name:
-                matches.append(row)
-        return _one(matches)
 
     def _manage(self, name, action):
         def search():

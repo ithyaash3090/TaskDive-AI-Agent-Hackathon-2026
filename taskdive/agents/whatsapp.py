@@ -5,18 +5,20 @@ from __future__ import annotations
 import ctypes
 import re
 import sys
+import time
 import unicodedata
 from collections import deque
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from taskdive.agents.app_controls import _refreshable
 from taskdive.agents.app_launcher import (
     AppLaunchError,
     DesktopAppResolver,
     execute_launch_resolution,
 )
 from taskdive.agents.desktop_language import DesktopError, RejectedCommand
-from taskdive.agents.executor import _win32_send_unicode_text
+from taskdive.agents.executor import _focus_win32_window, _win32_send_unicode_text
 
 _APP = r"(?:whats\s?app?(?: web)?|wapp|wp|wa)"
 _PREFIX = re.compile(
@@ -36,6 +38,7 @@ class WhatsAppMessage:
     recipient: str
     text: str
     web: bool = False
+    group: bool = False
 
 
 def _words(name: str) -> list[str]:
@@ -57,6 +60,12 @@ def parse_whatsapp(command: str) -> WhatsAppMessage | None:
     body = match["body"]
     suffix = _SUFFIX.search(body)
     app = match["app"] or (suffix and suffix[1])
+    inline = re.fullmatch(
+        rf"(.+?) +(?:to|in) +(?:the )?({_APP}) +group +(.+)", body, re.I
+    )
+    if not app and inline:
+        app = inline[2]
+        body = f"{inline[1]} to group {inline[3]}"
     if not app:
         return None
     if len(command) > 800 or not command.isprintable():
@@ -64,13 +73,18 @@ def parse_whatsapp(command: str) -> WhatsAppMessage | None:
     if suffix:
         body = body[: suffix.start()]
     verb = match["verb"].lower()
-    quoted = re.fullmatch(r'(?:"([^"]+)"|“([^”]+)”|\'([^\']+)\') +to +(.+)', body, re.I)
+    quoted = re.fullmatch(
+        r'(?:"([^"]+)"|“([^”]+)”|\'([^\']+)\') +(to|in) +(.+)', body, re.I
+    )
     if quoted:
         message = quoted[1] or quoted[2] or quoted[3]
-        name = quoted[4]
+        separator, name = quoted[4], quoted[5]
     else:
-        parts = re.split(r" +to +", body, flags=re.I)
-        if len(parts) == 2 and not body.startswith(('"', "“", "'")):
+        has_to = bool(re.search(r" +to +", body, re.I))
+        has_in = bool(re.search(r" +in +", body, re.I))
+        separator = "to" if has_to else "in"
+        parts = re.split(rf" +{separator} +", body, flags=re.I)
+        if (has_to or has_in) and len(parts) == 2 and not body.startswith(('"', "“", "'")):
             message, name = parts
             if re.search(r"\b(?:and then|then send|and send)\b", message, re.I):
                 raise RejectedCommand(_USAGE)
@@ -78,6 +92,7 @@ def parse_whatsapp(command: str) -> WhatsAppMessage | None:
             verb in {"dm", "msg", "message", "txt", "text", "ping"}
             and not body.startswith(('"', "“", "'"))
         ):
+            separator = "to"
             if ":" in body:
                 name, message = (p.strip() for p in body.split(":", 1))
             else:
@@ -88,6 +103,16 @@ def parse_whatsapp(command: str) -> WhatsAppMessage | None:
         else:
             raise RejectedCommand(_USAGE)
     name = name.strip().rstrip(".!?")
+    if re.fullmatch(r"(?:the +)?group(?: +chat)?(?: +called)?", name, re.I):
+        raise RejectedCommand("Name one WhatsApp group.")
+    group_name = re.fullmatch(
+        r"(?:the +)?(?:group(?: +chat)?(?: +called)? +(.+)|(.+?) +group(?: +chat)?)",
+        name,
+        re.I,
+    )
+    group = separator.casefold() == "in" or bool(group_name)
+    if group_name:
+        name = (group_name[1] or group_name[2]).strip()
     if (
         not message.strip()
         or len(message) > 512
@@ -97,7 +122,7 @@ def parse_whatsapp(command: str) -> WhatsAppMessage | None:
         or re.search(r"\b(?:and|or|then|everyone|them|him|her|somebody)\b", name, re.I)
     ):
         raise RejectedCommand(_USAGE)
-    return WhatsAppMessage(name, message, app.lower().endswith(" web"))
+    return WhatsAppMessage(name, message, app.lower().endswith(" web"), group)
 
 
 def contact_index(query: str, names: list[str]) -> int:
@@ -148,6 +173,18 @@ def _one(nodes):
     return candidates[0] if len(candidates) == 1 else None
 
 
+def _visible(node):
+    return node.IsEnabled and not node.IsOffscreen
+
+
+def _control(root, names, kind="ButtonControl"):
+    return _one(
+        c
+        for c in _walk(root, 18)
+        if c.ControlTypeName == kind and c.Name in names and _visible(c)
+    )
+
+
 class WhatsAppSender:
     """Bind every operation to one foreground WhatsApp document and contact."""
 
@@ -192,7 +229,8 @@ class WhatsAppSender:
             user32 = ctypes.windll.user32
             if user32.IsIconic(hwnd):
                 user32.ShowWindow(hwnd, 9)
-            user32.SetForegroundWindow(hwnd)
+            if not user32.SetForegroundWindow(hwnd):
+                _focus_win32_window(hwnd)
             return
         focus = getattr(window, "SetFocus", None)
         if callable(focus):
@@ -249,9 +287,33 @@ class WhatsAppSender:
             return None
 
         self.document = desktop.wait(opened, "Open WhatsApp, sign in and retry.", 15)
+        self._host_hwnd = desktop.hwnd if plan.kind != "browser_url" else None
         self._check()
 
     def _check(self):
+        # WhatsApp Desktop can hand focus to a separate WebView2 HWND. Never
+        # accept another window based on its class name or URL alone.
+        host = getattr(self, "_host_hwnd", None)
+        if host and hasattr(self.auto, "GetForegroundWindow"):
+            hwnd = self.auto.GetForegroundWindow()
+            if hwnd and hwnd != self.desktop.hwnd:
+                window = self.auto.GetForegroundControl()
+                if (
+                    window
+                    and window.NativeWindowHandle == hwnd
+                    and (
+                        hwnd == host
+                        or window.ClassName
+                        in {"Chrome_RenderWidgetHostHWND", "Chrome_WidgetWin_1"}
+                    )
+                    and any(
+                        c.ControlTypeName == "DocumentControl"
+                        and not c.IsOffscreen
+                        and self.auto.ControlsAreSame(c, self.document)
+                        for c in _walk(window, 18)
+                    )
+                ):
+                    self.desktop.hwnd = hwnd
         self.desktop.check()
         if self.document.IsOffscreen or not _site(self.document):
             raise DesktopError("WhatsApp changed. Stopped.")
@@ -345,9 +407,12 @@ class WhatsAppSender:
             if not open_chat:
                 # Chat management must not open an unread conversation.
                 back = _one(
-                    c for c in _walk(panel, depth=4)
-                    if c.ControlTypeName == "ButtonControl" and c.Name == "Back"
-                    and c.IsEnabled and not c.IsOffscreen
+                    c
+                    for c in _walk(panel, depth=4)
+                    if c.ControlTypeName == "ButtonControl"
+                    and c.Name == "Back"
+                    and c.IsEnabled
+                    and not c.IsOffscreen
                 )
                 if not back:
                     raise DesktopError("Couldn’t close the contact picker.")
@@ -413,9 +478,292 @@ class WhatsAppSender:
             return edit, footer
         return None
 
+    def _click(self, node, *, right=False, inside=None):
+        """WebView2 descendants can have their own window handle. Verify the hit by ancestry."""
+
+        def point():
+            self._check()
+            if not _visible(node):
+                return None
+            box = node.BoundingRectangle
+            x, y = (box.left + box.right) // 2, (box.top + box.bottom) // 2
+            hit = self.auto.ControlFromPoint(x, y)
+            for _ in range(12):
+                if not hit:
+                    break
+                if self.auto.ControlsAreSame(
+                    hit, inside if inside is not None else node
+                ):
+                    return x, y
+                hit = hit.GetParentControl()
+            return None
+
+        position = self.desktop.wait(point, "WhatsApp control is hidden or covered.", 2)
+        self.desktop.check()
+        click = self.auto.RightClick if right else self.auto.Click
+        click(*position, waitTime=0.3)
+
+    def _invoke(self, node):
+        self._check()
+        if not node or not _visible(node):
+            raise DesktopError("WhatsApp doesn’t offer this action here.")
+        pattern = node.GetPattern(self.auto.PatternId.InvokePattern)
+        if pattern:
+            self._check()
+            pattern.Invoke()
+        else:
+            self._click(node)
+
+    def _tab(self, label):
+        labels = {label}
+        if label == "Favourites":
+            labels.add("Favorites")
+        if label == "Unread":
+            labels.add("Unread chats")
+
+        def find():
+            self._check()
+            return _control(self.document, labels)
+
+        button = self.desktop.wait(
+            find, "Open Chats in WhatsApp and check the requested tab.", 6
+        )
+        toggle = button.GetPattern(self.auto.PatternId.TogglePattern)
+        if toggle:
+            if toggle.ToggleState != 1:
+                self._check()
+                toggle.Toggle()
+                self.desktop.wait(
+                    lambda: toggle.ToggleState == 1, "WhatsApp didn’t switch tabs."
+                )
+        else:
+            self._invoke(button)
+        return f"WhatsApp · {label}"
+
+    def _chat_rows(self):
+        """Only chat titles, excluding results from message bodies and contacts."""
+        self._check()
+        side = next(
+            (c for c in _walk(self.document, 18) if c.AutomationId == "pane-side"), None
+        )
+        if not side:
+            return []
+        grid = _one(c for c in _walk(side) if c.ControlTypeName == "DataGridControl")
+        if not grid:
+            return []
+        matches = []
+        chats = grid.Name == "Chat list"
+        for row in grid.GetChildren():
+            if row.LocalizedControlType != "row":
+                continue
+            heading = next(
+                (c for c in row.GetChildren() if c.LocalizedControlType == "heading"),
+                None,
+            )
+            if heading:
+                chats = heading.Name in {"Chats", "Groups", "Group chats"}
+                continue
+            if not chats:
+                continue
+            # Search highlights split the name into multiple text nodes.
+            # Exclude the timestamp, preview and all rows in the Messages section.
+            cell = next(
+                (
+                    c
+                    for c, i in self.auto.WalkControl(row, maxDepth=5)
+                    if i > 1 and c.ControlTypeName == "DataItemControl"
+                ),
+                None,
+            )
+            if not cell:
+                continue
+            # Group rows can have an accessibility label before the title.
+            label = next(
+                (c for c in cell.GetChildren() if c.ControlTypeName == "GroupControl"),
+                None,
+            )
+            if not label:
+                continue
+            title = "".join(
+                c.Name for c in _walk(label) if c.ControlTypeName == "TextControl"
+            )
+            if title.strip():
+                matches.append((title, row))
+        return matches
+
+    def _chat_row(self, name):
+        return _one(
+            row for title, row in self._chat_rows() if title == name and _visible(row)
+        )
+
+    def _show_search(self, groups):
+        self._check()
+        prefix = "Search group" if groups else "Search or start"
+
+        def find_box(nodes):
+            return _one(
+                c
+                for c in nodes
+                if c.ControlTypeName == "EditControl"
+                and _visible(c)
+                and c.Name.startswith(prefix)
+            )
+
+        nodes = list(_walk(self.document, 18))
+        if any(
+            c.ControlTypeName == "TextControl"
+            and c.Name == "New chat"
+            and not c.IsOffscreen
+            for c in nodes
+        ):
+            self._invoke(_control(self.document, {"Back"}))
+            self.desktop.wait(
+                lambda: _control(self.document, {"All"}), "Open Chats in WhatsApp."
+            )
+        else:
+            box = find_box(nodes)
+            if box:
+                return box
+            if (
+                not groups
+                and not _control(self.document, {"Chats"})
+                and _control(self.document, {"New chat"})
+            ):
+                return None
+        self._tab("Chats")
+
+        def search():
+            self._check()
+            return find_box(_walk(self.document, 18))
+
+        box = search()
+        if box:
+            return box
+        if groups:
+            button = _control(self.document, {"Groups"})
+            if not button:
+                more = _control(self.document, {"More lists"})
+                expand = more and more.GetPattern(
+                    self.auto.PatternId.ExpandCollapsePattern
+                )
+                if expand and expand.ExpandCollapseState == 0:
+                    self._check()
+                    expand.Expand()
+                button = self.desktop.wait(
+                    lambda: _control(self.document, {"Groups"}, "CheckBoxControl"),
+                    "Open Groups in WhatsApp.",
+                )
+            self._check()
+            toggle = button.GetPattern(self.auto.PatternId.TogglePattern)
+            if not toggle:
+                self._invoke(button)
+            elif toggle.ToggleState == 0:
+                toggle.Toggle()
+        else:
+            self._tab("All")
+        return self.desktop.wait(search, "Open Chats and clear WhatsApp search.")
+
+    def _activate_row(self, row, verify):
+        # WebView2 sometimes hit-tests only the surrounding pane. Prefer the
+        # keyboard-focusable cell and never send Enter to an unverified control.
+        cell = _one(
+            c
+            for c in row.GetChildren()
+            if c.ControlTypeName == "DataItemControl" and c.IsKeyboardFocusable
+        )
+        verify()
+        if not cell:
+            self._click(row)
+            return
+        cell.SetFocus()
+        self.desktop.wait(
+            lambda: cell.HasKeyboardFocus, "Couldn’t focus the WhatsApp chat."
+        )
+        verify()
+        if not cell.HasKeyboardFocus:
+            raise DesktopError("WhatsApp focus changed. Stopped.")
+        self._check()
+        self.auto.SendKeys("{Enter}", waitTime=0.2)
+
+    def _message_target(self, request):
+        box = self._show_search(request.group)
+        if not box:
+            if request.group:
+                raise DesktopError("Open Groups in WhatsApp.")
+            return self._select(request.recipient)
+        value = box.GetValuePattern()
+        if not value or value.Value:
+            raise DesktopError("Clear WhatsApp search before sending.")
+        query = request.recipient
+        previous = None
+
+        @_refreshable
+        def settled():
+            nonlocal previous
+            self._check()
+            if value.Value != query:
+                raise DesktopError("WhatsApp search changed. Stopped.")
+            rows = [
+                (title, row)
+                for title, row in self._chat_rows()
+                if _words(title) == _words(query)
+            ]
+            if len(rows) > 1:
+                raise DesktopError("Multiple WhatsApp chats match. Use a unique name.")
+            if not rows:
+                previous = None
+                return None
+            title, row = rows[0]
+            if not _visible(row):
+                raise DesktopError("The matching WhatsApp chat is unavailable.")
+            if (
+                previous
+                and title == previous[0]
+                and self.auto.ControlsAreSame(row, previous[1])
+            ):
+                return title, row
+            previous = title, row
+            return None
+
+        self._check()
+        value.SetValue(query)
+        try:
+            self.desktop.cancel.wait(0.35)
+            deadline = time.monotonic() + (4 if request.group else 1.6)
+            while time.monotonic() < deadline:
+                match = settled()
+                if match:
+                    break
+                self.desktop.cancel.wait(0.12)
+            else:
+                match = None
+            if match:
+                title, row = match
+
+                def verify():
+                    if not settled():
+                        raise DesktopError("WhatsApp chat changed. Stopped.")
+                    self._check()
+
+                self._activate_row(row, verify)
+                return title
+        finally:
+            self._clear_query(value, query)
+        if request.group:
+            raise DesktopError("No matching WhatsApp group. Check the full title.")
+        # Preserve contact prefix matching when no existing chat has that title.
+        return self._select(query)
+
+    @_refreshable
+    def _clear_query(self, value, query):
+        # Navigating into the chat can replace the search field.
+        self._check()
+        if value.Value == query:
+            value.SetValue("")
+
     def send(self, request: WhatsAppMessage) -> str:
         self._open(request.web)
-        name = self._select(request.recipient)
+        name = self._message_target(request)
         edit, _ = self.desktop.wait(
             lambda: self._chat(name), "Couldn’t verify the selected WhatsApp chat."
         )
