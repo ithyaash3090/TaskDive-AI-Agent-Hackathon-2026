@@ -101,7 +101,7 @@ Use `python -m taskdive.hud --demo` for the simulated event sequence and target 
 
 Choose **Workflows** in TaskDive or **Open Workflows** in its tray menu. To open the same site from the project folder, run `.\.venv\Scripts\python.exe -m web --open`.
 
-The [Workflows page](http://127.0.0.1:8765/workflows) shows your local tasks. Choose **Quick note**, **Calculate**, **Arrange windows** or **New task**. Select **Open in TaskDive**, review the command on your PC and press **Enter** to run it. Use **Esc** to interrupt. See the [workflow guide](docs/studio.md) for saved tasks and troubleshooting.
+The [Workflows page](http://127.0.0.1:8765/workflows) shows your local tasks. Choose **Quick note**, **Calculate**, **Open Apps**, **WhatsApp**, **Send Email**, **Play Media** or **New task**. Select **Open in TaskDive**, review the command on your PC and press **Enter** to run it. Use **Esc** to interrupt. See the [workflow guide](docs/studio.md) for saved tasks and troubleshooting.
 
 Choose **New task → Repeat** to schedule an hourly, daily, weekday, weekly, monthly or custom draft (every 1–365 days). Set the local time, start date and optional inclusive end date. Weekly uses the starting weekday. Monthly uses the starting day or the last day of shorter months. Open **Activity → Scheduled** to see the next draft or stop repeating.
 

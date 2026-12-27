@@ -111,7 +111,7 @@ def test_activity_controls(page, tmp_path):
         ]
         page.locator("#new").click()
         page.locator("#command").fill("Saved item")
-        page.locator("summary").click()
+        page.locator("#save-info summary").click()
         page.locator("#save").click()
         expect(page.locator("#saved span")).to_have_text("1")
         page.locator("#scheduled").click()

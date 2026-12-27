@@ -9,10 +9,10 @@
   <link rel="preload" as="image" href="/static/workspace/cobalt.webp">
   <link rel="preload" href="/static/workspace/geist.woff2" as="font" type="font/woff2" crossorigin>
   <script src="/static/workspace/theme.js"></script>
-  <link rel="stylesheet" href="/static/workspace/app.css?v=5">
-  <script type="module" src="/static/workspace/app.js?v=6"></script>
+  <link rel="stylesheet" href="/static/workspace/app.css?v=6">
+  <script type="module" src="/static/workspace/app.js?v=7"></script>
   <script type="module" src="/static/workspace/scatter.js?v=2"></script>
-  <script type="module" src="/static/workspace/motion.js?v=2"></script>
+  <script type="module" src="/static/workspace/motion.js?v=3"></script>
 </head>
 <body id="overview">
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -52,13 +52,21 @@
     <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="menu" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></symbol>
     <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.83c-.8.27-1 1-1 1.67M12 17h.01"/></symbol>
-    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M2 5h7l3 3h10v12H2zM2 11h20"/></symbol>
+    <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></symbol>
+    <symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+    <symbol id="brush" viewBox="0 0 24 24"><path d="M8 13 20 2l2 2-11 12c0 4-4 6-9 5 4-2 1-8 6-8Z"/></symbol>
+    <symbol id="crop" viewBox="0 0 24 24"><path d="M6 3v15h15M3 6h15v15"/></symbol>
     <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="motion" viewBox="0 0 24 24"><path d="m2 8 4-4m-4 9L11 4m11 12-4 4m4-9-9 9"/><circle cx="12" cy="12" r="4"/></symbol>
     <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
     <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
     <symbol id="cycle" viewBox="0 0 24 24"><path d="M3 11V9a4 4 0 0 1 4-4h13m-4-4 4 4-4 4m5 4v2a4 4 0 0 1-4 4H4m4 4-4-4 4-4"/></symbol>
     <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h3"/></symbol>
+    <symbol id="apps" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+    <symbol id="whatsapp" viewBox="0 0 24 24"><path d="M4 17a9.5 9.5 0 1 1 4 3l-5 1zM8 8c0 5 3 8 8 8l1-2-3-2-1 1a6 6 0 0 1-2-2l1-1-2-3z"/></symbol>
+    <symbol id="email" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></symbol>
+    <symbol id="media" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z"/></symbol>
     <symbol id="trace" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
   </svg>
   <a class="skip" href="#workflows">Skip to workflows</a>
@@ -130,9 +138,21 @@
           <span class="index" aria-hidden="true">02</span>
           <strong>Calculate</strong><span>Use Calculator</span><svg class="launch" aria-hidden="true"><use href="#arrow"/></svg>
         </button>
-        <button class="tile windows" data-kind="windows">
+        <button class="tile apps" data-kind="apps">
           <span class="index" aria-hidden="true">03</span>
-          <strong>Arrange windows</strong><span>Move or resize an app</span><svg class="launch" aria-hidden="true"><use href="#arrow"/></svg>
+          <strong>Open Apps</strong><span>Launch one or more apps</span><svg class="launch" aria-hidden="true"><use href="#arrow"/></svg>
+        </button>
+        <button class="tile whatsapp" data-kind="whatsapp">
+          <span class="index" aria-hidden="true">04</span>
+          <strong>WhatsApp</strong><span>Message a contact or group</span><svg class="launch" aria-hidden="true"><use href="#arrow"/></svg>
+        </button>
+        <button class="tile email" data-kind="email">
+          <span class="index" aria-hidden="true">05</span>
+          <strong>Send Email</strong><span>Send a message via Gmail</span><svg class="launch" aria-hidden="true"><use href="#arrow"/></svg>
+        </button>
+        <button class="tile media" data-kind="media">
+          <span class="index" aria-hidden="true">06</span>
+          <strong>Play Media</strong><span>Play a song or video on YouTube</span><svg class="launch" aria-hidden="true"><use href="#arrow"/></svg>
         </button>
       </div>
     </section>
@@ -208,7 +228,6 @@
     <div class="foot">
       <div>
         <a class="brand" href="#overview"><img src="/static/workspace/mark.svg" width="39" height="39" alt="">TaskDive</a>
-        <p><svg aria-hidden="true"><use href="#lock"/></svg>Runs on this PC</p>
       </div>
       <div class="foot-links">
         <a href="#workflows">Workflows</a>
@@ -225,6 +244,28 @@
       <button id="dismiss" aria-label="Close"><svg><use href="#close"/></svg></button>
     </header>
     <form id="editor">
+      <fieldset id="apps-fields" class="widget-fields" hidden disabled>
+        <label>Search installed apps<input id="app-search" type="search" placeholder="Find an app on this PC" autocomplete="off"></label>
+        <div id="app-selection"></div>
+        <div id="app-options" role="group" aria-label="Installed apps"></div>
+        <p class="caption" id="app-info" role="status"></p>
+        <details id="shortcut-tools">
+          <summary>Save combination as a Spotlight shortcut</summary>
+          <label>Shortcut name<input id="shortcut-name" placeholder="Study mode" maxlength="48" autocomplete="off"></label>
+          <button type="button" class="secondary" id="make-shortcut">Review shortcut in TaskDive</button>
+        </details>
+      </fieldset>
+      <fieldset id="whatsapp-fields" class="widget-fields" hidden disabled>
+        <div class="widget-pair">
+          <label>Chat type<select id="chat-type"><option>Contact</option><option>Group</option></select></label>
+          <label>Send via<select id="chat-app"><option>WhatsApp</option><option>WhatsApp Web</option></select></label>
+        </div>
+        <label><span id="recipient-label">Contact name</span><input id="recipient" required maxlength="80" placeholder="Exact saved name" autocomplete="off"></label>
+      </fieldset>
+      <fieldset id="email-fields" class="widget-fields" hidden disabled>
+        <label>Recipient email<input id="address" type="email" required maxlength="254" placeholder="name@example.com" autocomplete="off"></label>
+        <label>Subject (optional)<input id="subject" maxlength="140" placeholder="Subject" autocomplete="off"></label>
+      </fieldset>
       <label id="prompt" for="command">Task</label>
       <textarea id="command" rows="3" required autocomplete="off" spellcheck="false" aria-describedby="hint"></textarea>
       <div class="draft-tools" hidden>
@@ -234,28 +275,20 @@
           <span id="length"></span>
         </div>
       </div>
-      <div id="arrange" hidden>
-        <label>Open app<select id="application">
-          <option>Notepad</option><option>Calculator</option><option>File Explorer</option>
-          <option>Edge</option><option>Chrome</option><option>Firefox</option><option>Paint</option>
-          <option>Word</option><option>Excel</option><option>Visual Studio Code</option>
-        </select></label>
-        <label>Position<select id="position">
-          <option value="left">Left half</option><option value="right">Right half</option>
-          <option value="maximize">Maximize</option><option value="restore">Restore</option>
-        </select></label>
-      </div>
       <div class="preview" hidden>
         <span>Command preview</span>
         <output id="preview" aria-live="off"></output>
         <div id="placeholder"></div>
       </div>
-      <label>Repeat<select id="repeat">
-        <option value="">Never</option><option value="hourly">Every hour</option>
-        <option value="daily">Daily</option><option value="weekdays">Every weekday</option>
-        <option value="weekly">Weekly</option><option value="monthly">Monthly</option>
-        <option value="custom">Custom</option>
-      </select></label>
+      <div class="widget-pair">
+        <label>When<select id="when"><option value="now">Do Now</option><option value="later">Schedule for Later</option></select></label>
+        <label>Repeat<select id="repeat">
+          <option value="">Never</option><option value="hourly">Every hour</option>
+          <option value="daily">Daily</option><option value="weekdays">Every weekday</option>
+          <option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+          <option value="custom">Custom</option>
+        </select></label>
+      </div>
       <fieldset id="timing" hidden disabled>
         <label id="interval" hidden>Every (days)<input id="days" type="number" min="1" max="365" value="2" required></label>
         <label>Local time<input type="time" id="at" required></label>

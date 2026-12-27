@@ -9,7 +9,10 @@ const types = {
   task: ["New task", "What should TaskDive do?", "Describe a task or choose an example"],
   note: ["Quick note", "Note text", "Pick up the parcel after work"],
   calc: ["Calculate", "Expression", "24 × 34"],
-  windows: ["Arrange windows"]
+  apps: ["Open Apps"],
+  whatsapp: ["WhatsApp", "Message", "Write your message"],
+  email: ["Send Email", "Email body", "Write your email"],
+  media: ["Play Media", "Song or video", "Search YouTube by title or artist"]
 };
 let tasks = [], saved = [], spotlight = {}, view = "recent", limit = 10;
 let kind, editing, toastTimer, requestNumber = 0;
@@ -83,6 +86,9 @@ function persist(items) {
   return true;
 }
 function taskType(name) {
+  if (/whatsapp/i.test(name)) return "whatsapp";
+  if (/gmail/i.test(name)) return "email";
+  if (/youtube/i.test(name)) return "media";
   if (/\b(snap|move|restore|left|right|maximize|minimize|arrange)\b/i.test(name)) return "windows";
   if (/note ?pad|text editor/i.test(name)) return "note";
   if (/calc|(?:\d|\))\s*(?:[*/+×÷-]|x\s*[\d(])/i.test(name)) return "calc";
@@ -271,6 +277,7 @@ function show(title, type, form = false) {
   panel.hidden = form;
   panel.replaceChildren();
   if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
 }
 function compose(type = "task", task = null) {
   kind = type;
@@ -285,17 +292,23 @@ function compose(type = "task", task = null) {
   $("#save-info").open = false;
   $("#remove").hidden = !editing;
   $("#save").textContent = editing ? "Save changes" : "Save task";
-  const windows = type === "windows";
-  $("#arrange").hidden = !windows;
-  $("#prompt").hidden = prompt.hidden = prompt.disabled = windows;
+  for (const group of editor.querySelectorAll(".widget-fields")) {
+    group.hidden = group.disabled = group.id !== type + "-fields";
+  }
+  $("#recipient-label").textContent = "Contact name";
+  $("#shortcut-tools").open = false;
+  $("#prompt").hidden = prompt.hidden = prompt.disabled = type === "apps";
+  prompt.rows = type === "media" ? 1 : 3;
+  if (type === "apps") loadApps();
   $("#prompt").textContent = label || "";
   prompt.placeholder = example || "";
   prompt.value = task?.name || "";
-  $("#hint").textContent = windows ? "Choose an app that’s already open. Review the command in TaskDive."
+  $("#hint").textContent = type === "whatsapp" || type === "email"
+    ? "Check the recipient in TaskDive. Pressing Enter there sends the message."
     : "Review the command in TaskDive and press Enter to start.";
   show(task ? "Saved task" : title, type, true);
   updatePreview();
-  (windows ? $("#application") : prompt).focus();
+  ($("#editor .widget-fields:not([hidden]) input") || prompt).focus();
 }
 function normalizeCalculation(text) {
   let expr = text.replace(/−/g, "-").replace(/×/g, "*").replace(/÷/g, "/")
@@ -387,7 +400,7 @@ function updatePreview() {
   try {
     value = command();
   } catch (error) {
-    $("#placeholder").textContent = prompt.value.trim() || kind === "windows" ? error.message :
+    $("#placeholder").textContent = prompt.value.trim() || !["note", "calc"].includes(kind) ? error.message :
       kind === "note" ? "Enter a note to preview the command." : "Enter a calculation to preview the command.";
   }
   $("#placeholder").hidden = !!value;
@@ -397,7 +410,14 @@ function updatePreview() {
 function command() {
   const text = prompt.value.trim();
   let value = text;
-  if (kind !== "windows" && !text) throw new Error("Enter a task first.");
+  if (kind !== "apps" && !text) throw new Error({
+    whatsapp: "Enter a recipient and message.", email: "Enter an email address and body.",
+    media: "Enter a title or artist to play on YouTube."
+  }[kind] || "Enter a task first.");
+  if (["whatsapp", "email", "media"].includes(kind) && text.includes('"'))
+    throw new Error("Remove double quotes from the text.");
+  if (["whatsapp", "email"].includes(kind) && text.length > 512)
+    throw new Error("Use up to 512 characters for the message.");
   if (/[\r\n\t]/.test(text)) throw new Error("Use a single line of text for TaskDive.");
   if (kind === "note") {
     if (text.length > 512 || text.includes('"')) throw new Error("Use up to 512 characters without double quotes.");
@@ -406,23 +426,39 @@ function command() {
     const expression = normalizeCalculation(text);
     evaluateCalculation(expression);
     value = "Open Calculator and calculate " + expression;
-  } else if (kind === "windows") {
-    const app = $("#application").value, mode = $("#position").value;
-    value = ["left", "right"].includes(mode) ? "Move " + app + " to the " + mode
-      : (mode === "restore" ? "Restore " : "Maximize ") + app;
+  } else if (kind === "apps") {
+    if (!selectedApps.size) throw new Error("Choose one to eight installed apps.");
+    value = "Open " + [...selectedApps].join(" and ");
+  } else if (kind === "whatsapp") {
+    const name = $("#recipient").value.trim(), group = $("#chat-type").value === "Group";
+    if (!/^[\p{L}\p{N}_ .’'-]{2,80}$/u.test(name) || /\b(and|or|then|everyone|them|him|her|somebody)\b/i.test(name))
+      throw new Error("Use one saved contact or group name.");
+    value = 'Send "' + text + '" ' + (group ? "in " : "to ") + name + " on " + $("#chat-app").value;
+  } else if (kind === "email") {
+    const address = $("#address").value.trim(), subject = $("#subject").value.trim();
+    if (!$("#address").validity.valid || !address.split("@")[1]?.includes("."))
+      throw new Error("Enter a valid recipient email address.");
+    if (subject.includes('"')) throw new Error("Remove double quotes from the subject.");
+    value = 'Open Gmail and send "' + text + '" to ' + address + (subject ? ' with subject "' + subject + '"' : "");
+  } else if (kind === "media") {
+    if (text.length > 240) throw new Error("Use up to 240 characters for the title.");
+    value = 'Open YouTube and play "' + text + '"';
   }
   if (value.length > (spotlight.limit || 800)) throw new Error("Shorten the task to fit in TaskDive.");
   return value;
 }
 
-async function present(value = "") {
+function widgetKind() {
+  return ["apps", "whatsapp", "email", "media"].includes(kind) ? kind : undefined;
+}
+async function present(value = "", widget = value ? widgetKind() : undefined) {
   const trigger = value ? $("#editor .primary") : $("#spotlight");
   if (trigger.disabled) return;
   trigger.disabled = true;
   try {
     const response = await fetch("/api/spotlight", {
       method: "POST", headers: { "Content-Type": "application/json", "X-TaskDive": "workflows" },
-      body: JSON.stringify({ command: value }), signal: AbortSignal.timeout(4800)
+      body: JSON.stringify({ command: value, widget }), signal: AbortSignal.timeout(4800)
     });
     if (response.status === 503) {
       if (!value) {
@@ -437,6 +473,7 @@ async function present(value = "") {
       const { detail } = await response.json();
       throw new Error(typeof detail === "string" ? detail : "Check the task and try again.");
     }
+    if (widget === "apps") rememberApps();
     dialog.close();
     if (value) {
       if (commands.at(-1) !== value) {
@@ -514,7 +551,7 @@ function inspect(task) {
       node("p", "Scheduled for " + new Date(task.scheduled).toLocaleString()), node("p", timing(task)));
     if (task.queue && task.source === "web") {
       details.append(node("p", "Review this draft in TaskDive and press Enter to run it."),
-        button("Stop repeating", async () => {
+        button(task.repeat ? "Stop repeating" : "Cancel schedule", async () => {
           try {
             await schedules("/" + task.queue + "/remove");
             if (!split.matches) dialog.close();
@@ -647,6 +684,7 @@ $("#dismiss").onclick = () => dialog.close();
 dialog.addEventListener("close", () => {
   // A queued close may belong to a previous use of this shared dialog.
   if (dialog.open) return;
+  editor.reset();
   prompt.value = "";
   $("#preview").textContent = "";
   resetRecall();
@@ -686,7 +724,7 @@ editor.onsubmit = (event) => {
   message("#error");
   try {
     const value = command();
-    if ($("#repeat").value) saveSchedule(value);
+    if ($("#when").value === "later") saveSchedule(value);
     else present(value);
   }
   catch (error) { message("#error", error.message); }
@@ -793,14 +831,26 @@ window.addEventListener("hashchange", trackScroll);
 new ResizeObserver(trackScroll).observe(document.body);
 
 function updateTiming() {
-  const repeat = $("#repeat").value;
-  $("#timing").disabled = $("#timing").hidden = $("#schedule-info").hidden = !repeat;
+  const repeat = $("#repeat").value, later = $("#when").value === "later";
+  $("#timing").disabled = $("#timing").hidden = $("#schedule-info").hidden = !later;
   $("#interval").hidden = $("#days").disabled = repeat !== "custom";
-  $("#hint").hidden = $("#save-info").hidden = !!repeat;
-  $("#editor .primary span").textContent = repeat ? "Schedule task" : "Open in TaskDive";
+  $("#end").parentElement.hidden = $("#end").disabled = !repeat;
+  $("#hint").hidden = $("#save-info").hidden = later;
+  $("#editor .primary span").textContent = later ? "Schedule task" : "Open in TaskDive";
   $("#end").min = $("#start").value;
 }
-$("#repeat").onchange = $("#start").onchange = updateTiming;
+$("#repeat").onchange = () => {
+  if ($("#repeat").value) $("#when").value = "later";
+  updateTiming();
+};
+$("#when").onchange = () => {
+  if ($("#when").value === "now") $("#repeat").value = "";
+  updateTiming();
+};
+$("#start").onchange = updateTiming;
+$("#chat-type").onchange = () => {
+  $("#recipient-label").textContent = $("#chat-type").value + " name";
+};
 
 async function schedules(path, body = {}) {
   const response = await fetch("/api/schedules" + path, {
@@ -818,9 +868,10 @@ async function saveSchedule(command) {
   submit.disabled = true;
   try {
     const {due} = await schedules("", {
-      command, repeat: $("#repeat").value, days: $("#days").disabled ? 1 : Number($("#days").value),
-      start: $("#start").value + "T" + $("#at").value, end: $("#end").value || null
+      command, widget: widgetKind(), repeat: $("#repeat").value || "once", days: $("#days").disabled ? 1 : Number($("#days").value),
+      start: $("#start").value + "T" + $("#at").value, end: $("#end").disabled ? null : $("#end").value || null
     });
+    if (kind === "apps") rememberApps();
     dialog.close();
     await refresh();
     toast("Scheduled for " + new Date(due).toLocaleString());
@@ -921,3 +972,108 @@ async function download(items, format, scope) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
+
+const selectedApps = new Set();
+const usageKey = "taskdive.apps.v1";
+let installed = [], loadingApps = 0;
+
+function appUsage() {
+  try { return JSON.parse(localStorage.getItem(usageKey)) || {}; }
+  catch { return {}; }
+}
+function rememberApps() {
+  const usage = appUsage();
+  for (const name of selectedApps) usage[name] = (usage[name] || 0) + 1;
+  try { localStorage.setItem(usageKey, JSON.stringify(usage)); } catch {}
+}
+function drawApps() {
+  const query = $("#app-search").value.trim().toLowerCase();
+  const options = $("#app-options"), selection = $("#app-selection");
+  const usage = appUsage();
+  options.replaceChildren();
+  selection.replaceChildren();
+  for (const name of selectedApps) {
+    const chip = button(name + " ×", () => {
+      selectedApps.delete(name);
+      drawApps();
+      updatePreview();
+      $("#app-search").focus();
+    }, "app-chip");
+    chip.type = "button";
+    chip.setAttribute("aria-label", "Remove " + name);
+    selection.append(chip);
+  }
+  const matches = installed.filter(name => name.toLowerCase().includes(query));
+  matches.sort((a, b) => (usage[b] || 0) - (usage[a] || 0));
+  const symbols = {Notepad:"note", Calculator:"calc", WhatsApp:"whatsapp", Outlook:"email",
+    Spotify:"media", "File Explorer":"folder", Chrome:"globe", Edge:"globe", Firefox:"globe",
+    Paint:"brush", "Visual Studio Code":"code", "Snipping Tool":"crop"};
+  for (const name of matches) {
+    const item = button("", () => {
+      if (selectedApps.has(name)) selectedApps.delete(name);
+      else if (selectedApps.size < 8) selectedApps.add(name);
+      else { message("#error", "Choose up to eight apps."); return; }
+      message("#error");
+      drawApps();
+      updatePreview();
+      options.children[matches.indexOf(name)]?.focus({preventScroll:true});
+    }, "app-choice");
+    item.type = "button";
+    item.setAttribute("aria-pressed", String(selectedApps.has(name)));
+    item.append(symbols[name] ? icon(symbols[name]) : node("b", name[0]), node("span", name));
+    options.append(item);
+  }
+  $("#app-info").textContent = !installed.length ? "No supported desktop apps found on this PC."
+    : !matches.length ? "No matches. Try a different app name."
+    : selectedApps.size + " of 8 selected" + (usage[matches[0]] ? " · Frequently used first" : "");
+}
+
+async function loadApps() {
+  const ticket = ++loadingApps;
+  selectedApps.clear();
+  installed = [];
+  $("#app-options").replaceChildren();
+  $("#app-selection").replaceChildren();
+  $("#app-info").textContent = "Finding installed apps…";
+  $("#app-options").setAttribute("aria-busy", "true");
+  try {
+    const response = await fetch("/api/apps", {
+      method:"POST", headers:{"X-TaskDive":"workflows","Content-Type":"application/json"},
+      body:"{}", signal:AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error();
+    const names = await response.json();
+    if (ticket !== loadingApps) return;
+    $("#app-options").removeAttribute("aria-busy");
+    installed = names;
+    drawApps();
+  } catch {
+    if (ticket === loadingApps) {
+      $("#app-options").removeAttribute("aria-busy");
+      $("#app-info").textContent = "Could not load apps. Reopen Open Apps to retry.";
+    }
+  }
+}
+$("#app-search").oninput = () => {
+  if (!$("#app-options").hasAttribute("aria-busy")) drawApps();
+};
+$("#app-search").onkeydown = event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    $("#app-options button")?.click();
+  }
+};
+$("#make-shortcut").onclick = () => {
+  const name = $("#shortcut-name").value.trim();
+  try {
+    if (!/^\w[\w -]{0,47}$/.test(name) || /\b(to|for|as|open)\b/i.test(name))
+      throw new Error("Use a short name such as Study mode.");
+    present("When I say " + name + ", " + command(), null);
+  } catch (error) { message("#error", error.message); }
+};
+$("#shortcut-name").onkeydown = event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    $("#make-shortcut").click();
+  }
+};

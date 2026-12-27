@@ -14,8 +14,15 @@ The **sun**, **monitor** and **moon** buttons in the header select Light, System
 | --- | --- |
 | Quick note | A single line of text for Notepad, up to 512 characters |
 | Calculate | A calculation such as `24 × 34` |
-| Arrange windows | An open app and a position, such as Calculator on the right |
+| Open Apps | Search for up to eight supported installed apps. Select them in launch order. Expand the shortcut option to name the combination and review it in Spotlight. |
+| WhatsApp | Choose Desktop or Web, contact or group, the exact saved name, and a message. |
+| Send Email | One Gmail recipient, an optional subject and a message. |
+| Play Media | A song or video title to play on YouTube. |
 | New task | A [supported command](native-hud.md#live-desktop-control) in your own words |
+
+For window positioning, use **New task** and enter a command such as `Move Calculator to the right`. The app picker orders frequently chosen apps first using local browser counts.
+
+Each widget defaults to **Do Now**. Choose **Schedule for Later** for a one-time draft, or choose **Repeat** to schedule multiple drafts. Keep TaskDive running. Each draft needs review. For WhatsApp and Gmail, sign in first and check the destination carefully. Pressing Enter in Spotlight sends the message.
 
 1. Choose **Open in TaskDive**. The command appears in the desktop bar. Read it and change it if necessary. A busy agent or an existing draft blocks a new draft.
 2. Press **Enter** in the bar to start. Keep the target visible. Use **Esc** to interrupt. Completed actions stay in effect. Handle approvals in TaskDive.

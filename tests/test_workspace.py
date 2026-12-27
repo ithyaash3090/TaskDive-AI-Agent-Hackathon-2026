@@ -41,7 +41,8 @@ def test_one_workflow_site_and_no_showcase_pages():
 
 
 @pytest.fixture
-def site():
+def site(monkeypatch):
+    monkeypatch.setattr("web.workspace.installed_apps", lambda: ["Calculator", "Notepad", "Paint", "WhatsApp"])
     store = TaskDiveMemoryStore(":memory:")
     drafts = []
     state = {"connected": True, "shortcut": True, "limit": 800}
@@ -96,9 +97,9 @@ def test_theme_follows_system_or_remembers_override(page, site):
     page.reload()
     expect(dark).to_be_checked()
     expect(html).to_have_css("color-scheme", "dark")
-    page.locator(".tile.windows").click()
+    page.locator(".tile.apps").click()
     expect(page.locator("dialog")).to_have_css("color-scheme", "dark")
-    expect(page.locator("#position")).to_have_css("color-scheme", "dark")
+    expect(page.locator("#when")).to_have_css("color-scheme", "dark")
     page.keyboard.press("Escape")
 
     page.get_by_role("radio", name="Light theme").check()
@@ -210,9 +211,9 @@ def test_shortcuts_and_local_assets(page, site, width, theme):
     field.fill("7 × 6")
     page.keyboard.press("Enter")
     expect(page.locator("dialog")).not_to_be_visible()
-    page.locator(".tile.windows").click()
-    page.locator("#application").select_option(label="Calculator")
-    page.locator("#position").select_option("right")
+    page.locator(".tile.apps").click()
+    page.locator("#app-search").fill("calc")
+    page.locator(".app-choice").click()
     page.locator("#editor .primary").click()
     expect(page.locator("dialog")).not_to_be_visible()
     page.locator("#spotlight").click()
@@ -221,7 +222,7 @@ def test_shortcuts_and_local_assets(page, site, width, theme):
         'Open Notepad and type "Buy milk"',
         "Open Calculator and calculate 24*34*(65-55)+43",
         "Open Calculator and calculate 7*6",
-        "Move Calculator to the right",
+        "Open Calculator",
         "",
     ]
     assert all(request.startswith(root + "/") for request in requests)
@@ -335,7 +336,7 @@ def test_hero_follows_system_preference_without_controls(page, site):
     page.add_init_script("localStorage.setItem('taskdive.motion', 'off')")
     page.goto(root)
     expect(page.locator(".art-tools, #effects")).to_have_count(0)
-    expect(page.locator(".tile .lines")).to_have_count(3)
+    expect(page.locator(".tile .lines")).to_have_count(6)
     expect(page.locator("#particles")).to_be_visible()
     page.emulate_media(reduced_motion="reduce")
     expect(page.locator("#particles")).to_be_hidden()
@@ -349,10 +350,10 @@ def test_workflow_previews_match_only_valid_drafts(page, site):
     root, _, drafts, _ = site
     page.goto(root)
     preview = page.locator("#preview")
-    page.locator(".tile.windows").click()
-    page.locator("#application").select_option(label="Paint")
-    page.locator("#position").select_option("maximize")
-    expect(preview).to_have_text("Maximize Paint")
+    page.locator(".tile.apps").click()
+    page.locator(".app-choice", has_text="Paint").click()
+    page.locator(".app-choice", has_text="Notepad").click()
+    expect(preview).to_have_text("Open Paint and Notepad")
     page.keyboard.press("Escape")
     page.locator(".tile.note").click()
     expect(preview).to_be_hidden()
@@ -491,13 +492,13 @@ def test_saved_work_is_explicit_and_reusable_when_offline(page, site):
     expect(page.locator("#error")).to_contain_text("offline")
     expect(page.locator("#command")).to_have_value("Launch Paint")
     assert not page.evaluate("localStorage.length")
-    page.locator("summary").click()
+    page.locator("#save-info summary").click()
     page.locator("#save").click()
     page.reload()
     page.locator("#saved").click()
     page.get_by_text("Launch Paint").click()
     page.locator("#command").fill("Open Paint")
-    page.locator("summary").click()
+    page.locator("#save-info summary").click()
     page.locator("#save").click()
     page.get_by_text("Open Paint").click()
     state.update(connected=True, error="TaskDive is busy.")
@@ -558,7 +559,10 @@ def test_workflow_names_above_fold_on_laptops(page, site, width, height):
     page.goto(root)
     page.evaluate("document.fonts.ready")
     names = page.locator(".tile strong")
-    expect(names).to_have_count(3)
+    expect(names).to_have_count(6)
+    for name in names.all()[:3]:
+        expect(name).to_be_in_viewport(ratio=1)
+    page.get_by_role("link", name="Show workflows").click()
     for name in names.all():
         expect(name).to_be_in_viewport(ratio=1)
     assert not drafts
@@ -658,3 +662,73 @@ def test_recurring_task(page, site):
     expect(page.locator(".badge")).to_have_text("Cancelled")
     assert not store.schedules()
     assert page.request.post(root + "/api/schedules/list", data={}).status == 403
+
+
+def test_messaging_media_and_app_shortcuts(page, site):
+    from taskdive.agents.personal import ScheduledCommand
+    from taskdive.enclave import PIIEnclave
+
+    root, _, drafts, _ = site
+    page.goto(root)
+    expect(page.locator("footer")).not_to_contain_text("Runs on this PC")
+    assert page.request.post(root + "/api/apps", data={}).status == 403
+    page.locator(".tile.apps").click()
+    page.locator(".app-choice", has_text="WhatsApp").click()
+    page.locator(".app-choice", has_text="Paint").click()
+    page.locator("#shortcut-tools summary").click()
+    page.locator("#shortcut-name").fill("Morning desk")
+    page.locator("#make-shortcut").click()
+    expect(page.locator("dialog")).not_to_be_visible()
+    assert drafts.pop() == "When I say Morning desk, Open WhatsApp and Paint"
+    page.locator(".tile.apps").click()
+    page.locator(".app-choice", has_text="WhatsApp").click()
+    page.locator(".app-choice", has_text="Paint").click()
+    page.locator("#editor .primary").click()
+    expect(page.locator("dialog")).not_to_be_visible()
+    steps = ScheduledCommand(drafts.pop()).plan(PIIEnclave())
+    assert [step.value for step in steps] == ["whatsapp", "paint"]
+    page.locator(".tile.whatsapp").click()
+    page.locator("#chat-type").select_option("Group")
+    page.locator("#chat-app").select_option("WhatsApp Web")
+    page.locator("#recipient").fill("Blue Team Lab")
+    page.locator("#command").fill("Meet at 3")
+    page.locator("#editor .primary").click()
+    expect(page.locator("dialog")).not_to_be_visible()
+    msg = ScheduledCommand(drafts.pop()).plan(PIIEnclave())[0]
+    assert msg.group and msg.web and msg.recipient == "Blue Team Lab" and msg.text == "Meet at 3"
+    page.locator(".tile.email").click()
+    page.locator("#address").fill("alex@example.com")
+    page.locator("#subject").fill("Schedule")
+    page.locator("#command").fill("See you at 4!")
+    page.locator("#editor .primary").click()
+    expect(page.locator("dialog")).not_to_be_visible()
+    mail = ScheduledCommand(drafts.pop()).plan(PIIEnclave())[0]
+    assert (mail.recipient, mail.subject, mail.text) == ("alex@example.com", "Schedule", "See you at 4!")
+    page.locator(".tile.media").click()
+    page.locator("#command").fill("jazz piano")
+    page.locator("#editor .primary").click()
+    expect(page.locator("dialog")).not_to_be_visible()
+    video = ScheduledCommand(drafts.pop()).plan(PIIEnclave())[0]
+    assert (video.app, video.title) == ("YouTube", "jazz piano")
+
+
+def test_one_time_widget_schedule(page, site):
+    from datetime import datetime
+
+    root, store, drafts, _ = site
+    page.goto(root)
+    page.locator(".tile.whatsapp").click()
+    page.locator("#recipient").fill("Alex Smith")
+    page.locator("#command").fill("Hi")
+    page.locator("#when").select_option("later")
+    page.locator("#start").fill("2099-06-02")
+    page.locator("#at").fill("13:00")
+    page.locator("#editor .primary").click()
+    expect(page.locator("dialog")).not_to_be_visible()
+    expect(page.locator("#scheduled span")).to_have_text("1")
+    expect(page.locator("#recurring span")).to_have_text("0")
+    assert not drafts
+    now = datetime(2099, 6, 2, 13)
+    assert store.claim_draft(now) == 'Send "Hi" to Alex Smith on WhatsApp'
+    assert store.claim_draft(now) is None
+    assert not store.schedules()
