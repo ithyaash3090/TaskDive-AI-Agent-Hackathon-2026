@@ -907,7 +907,17 @@ class WhatsAppSender:
             return None
         if not any(n.Name == filename for n in nodes):
             return None
+        buttons = []
         for node in nodes:
+            if node.ControlTypeName == "ButtonControl":
+                # WhatsApp Desktop includes the attachment count in the
+                # accessible name, even though the button shows only an arrow.
+                if node.Name in {"Send", "Send 1 selected"}:
+                    buttons.append(node)
+                elif re.fullmatch(r"Send \d+ selected", node.Name, re.I):
+                    raise DesktopError(
+                        "Expected one WhatsApp attachment. Nothing sent."
+                    )
             if node.ControlTypeName == "EditControl" and (
                 "caption" in node.Name.lower() or node.Name.startswith("Type a message")
             ):
@@ -920,11 +930,7 @@ class WhatsAppSender:
                 re.I,
             ):
                 raise DesktopError("Multiple attachments detected. Nothing sent.")
-        return _one(
-            n
-            for n in nodes
-            if n.ControlTypeName == "ButtonControl" and n.Name == "Send"
-        )
+        return _one(buttons)
 
     def send_note(self, recipient, web, path, text):
         """Only attach the output of this run to one exact personal chat."""
@@ -980,16 +986,27 @@ class WhatsAppSender:
             raise DesktopError("Attachment or chat changed. Nothing sent.")
         self._check()
         uncertain = "File submission unconfirmed. Check WhatsApp before retrying."
+
+        def preview_closed():
+            # The filename can stay visible in the outgoing chat bubble.
+            # Wait for the preview controls to disappear, not the filename.
+            if not self._chat(name):
+                return False
+            return not any(
+                (
+                    n.ControlTypeName == "ButtonControl"
+                    and (
+                        n.Name in {"Add file", "Send"}
+                        or re.fullmatch(r"Send \d+ selected", n.Name)
+                    )
+                )
+                or (n.ControlTypeName == "EditControl" and "caption" in n.Name.lower())
+                for n in self._attachment_nodes()
+            )
+
         try:
             button.GetInvokePattern().Invoke()
-            self.desktop.wait(
-                lambda: (
-                    self._chat(name)
-                    and not any(n.Name == path.name for n in self._attachment_nodes())
-                ),
-                uncertain,
-                12,
-            )
+            self.desktop.wait(preview_closed, uncertain, 12)
         except Exception as exc:
             raise DesktopError(uncertain) from exc
         return f"Submitted Documents/TaskDive/{path.name} to WhatsApp"
