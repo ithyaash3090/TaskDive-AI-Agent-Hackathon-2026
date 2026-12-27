@@ -214,6 +214,15 @@ def desktop_steps(command, enclave, *, foreground=None):
         r"^(?:type|write|enter|insert|jot down|note down)\b", req.task, re.I
     ) and re.fullmatch(r"note ?pad|text editor", req.app, re.I):
         return compile_command(normalized, None, enclave).steps
+    if re.search(
+        r"\b(?:new|fresh|blank|empty)\s+(?:one|tab|tabs|workbook|workbooks|spreadsheet|spreadsheets|sheet|sheets|document|documents|doc|docs|docx|presentation|presentations|ppt|ppts|pptx|deck|decks|slide|slides)\b",
+        req.task,
+        re.I,
+    ):
+        try:
+            return compile_command(normalized, None, enclave).steps
+        except DesktopError:
+            pass
     controls = _controls(req, foreground)
     if controls:
         return [controls]
